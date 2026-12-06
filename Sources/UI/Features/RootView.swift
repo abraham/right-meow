@@ -227,6 +227,7 @@ public struct RootView: View {
             }
         }
         .focusable()
+        .focusEffectDisabled()
         .onKeyPress { press in
             handleKeyPress(press)
         }

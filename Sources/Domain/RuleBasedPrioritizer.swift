@@ -1,0 +1,568 @@
+import Foundation
+
+/// Pure, deterministic, explainable max-primary + bounded-additive prioritization engine
+/// implementing `docs/prioritization-engine.md`.
+public struct RuleBasedPrioritizer: TaskPrioritizing {
+    private static let secondaryScale: Double = 0.35
+    private static let secondaryCap: Double = 35.0
+    private static let minTimeAdjustment: Double = -15.0
+    private static let maxTimeAdjustment: Double = 18.0
+
+    private let deduplicator: TaskDeduplicator
+
+    public init(deduplicator: TaskDeduplicator = TaskDeduplicator()) {
+        self.deduplicator = deduplicator
+    }
+
+    public func rank(
+        items: [TaskItem],
+        context: RankingContext,
+        policy: RankingPolicy
+    ) -> [RankedTask] {
+        assertNotMainThread()
+
+        let deduplicated = deduplicator.deduplicate(items)
+        let eligible = deduplicated.filter { isEligible($0, context: context, policy: policy) }
+
+        let evaluated = eligible.map { item in
+            evaluate(item, context: context, policy: policy)
+        }
+
+        return evaluated.sorted { lhs, rhs in
+            compare(lhs, rhs)
+        }.map(\.rankedTask)
+    }
+
+    // MARK: - Stage 3: Eligibility Gate
+
+    private func isEligible(_ item: TaskItem, context: RankingContext, policy: RankingPolicy) -> Bool {
+        guard context.scope.matches(repoOwner: item.repoOwner) else { return false }
+        guard !context.snoozedIDs.contains(item.canonicalID) else { return false }
+        guard !context.skippedIDs.contains(item.canonicalID) else { return false }
+
+        // Drop closed/merged items unless an unread notification explicitly requires attention.
+        if !item.isOpen && item.notificationThreadID == nil {
+            return false
+        }
+
+        // Drop non-actionable standalone Copilot sessions (queued, in_progress, cancelled).
+        if item.kind == .copilotSession,
+           let state = item.copilotState,
+           state == .queued || state == .inProgress || state == .cancelled {
+            return false
+        }
+
+        // If draft PRs are excluded by policy, drop quiet drafts with no direct mention or active blocker.
+        if !policy.includeDraftPRs,
+           item.prHealth?.isDraft == true,
+           !item.sources.contains(.directMention),
+           !hasActivePRBlocker(item) {
+            return false
+        }
+
+        return true
+    }
+
+    // MARK: - Stage 4 & 5: Signal Extraction & Scoring
+
+    private struct SignalMatch {
+        let signalID: String
+        let weight: Double
+        let badgeText: String
+        let severity: ReasonSeverity
+        let category: SignalCategory
+    }
+
+    private struct EvaluatedTask {
+        let rankedTask: RankedTask
+        let primarySignalScore: Double
+    }
+
+    private func evaluate(
+        _ item: TaskItem,
+        context: RankingContext,
+        policy: RankingPolicy
+    ) -> EvaluatedTask {
+        let isUserPR = isAuthoredOrAssignedPR(item, currentUserLogin: context.currentUserLogin)
+        let isDraft = item.prHealth?.isDraft ?? false
+
+        var signals: [SignalMatch] = []
+
+        // 1. Copilot cloud agent signals
+        if let copilotState = item.copilotState {
+            let presetBoost: Double = (policy.preset == .shipMyPRs) ? 10 : 0
+            let toggleScale: Double = policy.prioritizeCopilotSessions ? 1.0 : 0.45
+            switch copilotState {
+            case .waitingForUser:
+                signals.append(SignalMatch(
+                    signalID: "copilot.waiting_for_user",
+                    weight: (95 + presetBoost) * toggleScale,
+                    badgeText: "Copilot waiting for you",
+                    severity: .critical,
+                    category: .copilot
+                ))
+            case .completed:
+                signals.append(SignalMatch(
+                    signalID: "copilot.completed_review",
+                    weight: (70 + presetBoost) * toggleScale,
+                    badgeText: "Copilot ready for review",
+                    severity: .high,
+                    category: .copilot
+                ))
+            case .failed, .timedOut:
+                signals.append(SignalMatch(
+                    signalID: "copilot.failed",
+                    weight: (68 + presetBoost) * toggleScale,
+                    badgeText: "Copilot task failed",
+                    severity: .high,
+                    category: .copilot
+                ))
+            case .queued, .inProgress, .idle, .cancelled, .unknown:
+                break
+            }
+        }
+
+        // 2. Authored / Assigned PR health signals
+        var matchedPRBlocker = false
+        var matchedReadyToMerge = false
+        if item.kind == .pullRequest && item.isOpen && isUserPR, let health = item.prHealth {
+            let shipBoost: Double = (policy.preset == .shipMyPRs) ? 15 : 0
+            let blockerScale: Double = policy.prioritizePRBlockers ? 1.0 : 0.50
+
+            if health.mergeableState == .known(.conflicting) {
+                matchedPRBlocker = true
+                signals.append(SignalMatch(
+                    signalID: "pr.authored.merge_conflict",
+                    weight: (90 + shipBoost) * blockerScale,
+                    badgeText: "Merge conflict",
+                    severity: .critical,
+                    category: .prBlocker
+                ))
+            }
+            if case .known(.failing(let count)) = health.checksState {
+                matchedPRBlocker = true
+                let label = count == 1 ? "1 check failing" : "\(count) checks failing"
+                signals.append(SignalMatch(
+                    signalID: "pr.authored.ci_failing",
+                    weight: (85 + shipBoost) * blockerScale,
+                    badgeText: label,
+                    severity: .critical,
+                    category: .prBlocker
+                ))
+            }
+            if health.reviewDecision == .known(.changesRequested) {
+                matchedPRBlocker = true
+                signals.append(SignalMatch(
+                    signalID: "pr.authored.changes_requested",
+                    weight: (80 + shipBoost) * blockerScale,
+                    badgeText: "Changes requested",
+                    severity: .high,
+                    category: .prBlocker
+                ))
+            }
+            if !isDraft,
+               health.reviewDecision == .known(.approved),
+               health.mergeableState == .known(.clean),
+               health.checksState == .known(.passing) {
+                matchedReadyToMerge = true
+                signals.append(SignalMatch(
+                    signalID: "pr.authored.ready_to_merge",
+                    weight: 62 + shipBoost,
+                    badgeText: "Ready to merge",
+                    severity: .high,
+                    category: .prShip
+                ))
+            }
+        }
+
+        // 3. PR Review Requests (open, non-draft)
+        let hasDirectReview = item.sources.contains(.reviewRequestedDirectly)
+        let hasTeamReview = item.sources.contains {
+            if case .reviewRequestedViaTeam = $0 { return true }
+            return false
+        }
+        if item.kind == .pullRequest && item.isOpen && !isDraft {
+            let teamBoost: Double = (policy.preset == .unblockTeam) ? 15 : 0
+            let reviewScale: Double = policy.boostMentionsAndReviews ? 1.0 : 0.70
+            if hasDirectReview {
+                signals.append(SignalMatch(
+                    signalID: "pr.review_requested.direct",
+                    weight: (75 + teamBoost) * reviewScale,
+                    badgeText: "Review requested",
+                    severity: .high,
+                    category: .review
+                ))
+            } else if hasTeamReview {
+                signals.append(SignalMatch(
+                    signalID: "pr.review_requested.team",
+                    weight: (45 + teamBoost) * reviewScale,
+                    badgeText: "Team review requested",
+                    severity: .normal,
+                    category: .review
+                ))
+            }
+        }
+
+        // 4. Direct @mention
+        if item.sources.contains(.directMention) && !item.lastActivityByCurrentUser {
+            let teamBoost: Double = (policy.preset == .unblockTeam) ? 10 : 0
+            let mentionScale: Double = policy.boostMentionsAndReviews ? 1.0 : 0.70
+            signals.append(SignalMatch(
+                signalID: "mention.direct",
+                weight: (65 + teamBoost) * mentionScale,
+                badgeText: "Direct mention",
+                severity: .high,
+                category: .mention
+            ))
+        }
+
+        // 5. Ownership / Assignment
+        let triageIssueBoost: Double = (policy.preset == .inboxTriage) ? 10 : 0
+        if item.kind == .issue && item.isOpen && item.sources.contains(.assignedIssue) {
+            signals.append(SignalMatch(
+                signalID: "issue.assigned",
+                weight: 50 + triageIssueBoost,
+                badgeText: "Assigned to you",
+                severity: .normal,
+                category: .assigned
+            ))
+        }
+        if item.kind == .pullRequest && item.isOpen && item.sources.contains(.assignedPR) && !matchedPRBlocker {
+            signals.append(SignalMatch(
+                signalID: "pr.assigned.open",
+                weight: 42 + triageIssueBoost,
+                badgeText: "Assigned PR",
+                severity: .normal,
+                category: .assigned
+            ))
+        }
+
+        // 6. Unread notifications (highest-value notification reason)
+        let notifReasons: [NotificationReason] = item.sources.compactMap { source in
+            if case .unreadNotification(let reason) = source { return reason }
+            return nil
+        }
+        if !notifReasons.isEmpty {
+            let triageNotifBoost: Double = (policy.preset == .inboxTriage) ? 15 : 0
+            let highValueReasons: Set<NotificationReason> = [.author, .comment, .ciActivity, .assign, .mention, .reviewRequested]
+            if notifReasons.contains(where: { highValueReasons.contains($0) }) {
+                signals.append(SignalMatch(
+                    signalID: "notif.unread.author_or_comment",
+                    weight: 35 + triageNotifBoost,
+                    badgeText: "Unread activity",
+                    severity: .normal,
+                    category: .notification
+                ))
+            } else {
+                signals.append(SignalMatch(
+                    signalID: "notif.unread.subscribed",
+                    weight: 15 + triageNotifBoost,
+                    badgeText: "Subscribed update",
+                    severity: .info,
+                    category: .notification
+                ))
+            }
+        }
+
+        // Sort matched signals descending by weight (stable on signalID).
+        signals.sort { lhs, rhs in
+            if abs(lhs.weight - rhs.weight) > 0.001 {
+                return lhs.weight > rhs.weight
+            }
+            return lhs.signalID < rhs.signalID
+        }
+
+        // Max-primary + bounded-additive secondary accumulation
+        let primarySignal = signals.first
+        let primaryScore = primarySignal?.weight ?? 0
+        var components: [ScoreComponent] = []
+        if let primary = primarySignal {
+            components.append(ScoreComponent(
+                signalID: primary.signalID,
+                delta: primary.weight,
+                explanation: primary.badgeText,
+                category: primary.category
+            ))
+        }
+
+        var rawSecondary: Double = 0
+        for secondary in signals.dropFirst() {
+            let scaled = secondary.weight * Self.secondaryScale
+            rawSecondary += scaled
+            components.append(ScoreComponent(
+                signalID: secondary.signalID,
+                delta: scaled,
+                explanation: secondary.badgeText,
+                category: secondary.category
+            ))
+        }
+        let boundedSecondary = min(rawSecondary, Self.secondaryCap)
+
+        // Modifiers & dampeners (§6.2)
+        let modifiers = evaluateModifiers(
+            item: item,
+            context: context,
+            isUserPR: isUserPR,
+            hasDirectReview: hasDirectReview,
+            hasTeamReview: hasTeamReview,
+            matchedPRBlocker: matchedPRBlocker,
+            matchedReadyToMerge: matchedReadyToMerge
+        )
+        let modifiersSum = modifiers.reduce(0) { $0 + $1.delta }
+        components.append(contentsOf: modifiers)
+
+        // Time dynamics: freshness + anti-starvation + passive decay (§6.3)
+        let timeComponent = evaluateTimeDynamics(
+            item: item,
+            context: context,
+            primarySignalID: primarySignal?.signalID,
+            isReviewRequest: (hasDirectReview || hasTeamReview) && item.kind == .pullRequest && !isDraft
+        )
+        if abs(timeComponent.delta) > 0.001 {
+            components.append(timeComponent)
+        }
+
+        let totalScore = primaryScore + boundedSecondary + modifiersSum + timeComponent.delta
+
+        // Top 1–3 concise UI RankingReasons ordered by signal impact.
+        var reasons = signals.prefix(3).map {
+            RankingReason(badgeText: $0.badgeText, severity: $0.severity, signalID: $0.signalID)
+        }
+        if reasons.isEmpty {
+            reasons = [RankingReason(badgeText: "Needs attention", severity: .info, signalID: "fallback.open")]
+        }
+
+        let ranked = RankedTask(
+            item: item,
+            deterministicScore: totalScore,
+            finalScore: totalScore,
+            components: components,
+            reasons: reasons
+        )
+        return EvaluatedTask(rankedTask: ranked, primarySignalScore: primaryScore)
+    }
+
+    private func evaluateModifiers(
+        item: TaskItem,
+        context: RankingContext,
+        isUserPR: Bool,
+        hasDirectReview: Bool,
+        hasTeamReview: Bool,
+        matchedPRBlocker: Bool,
+        matchedReadyToMerge: Bool
+    ) -> [ScoreComponent] {
+        var result: [ScoreComponent] = []
+
+        // 1. Multi-source convergence (+6 per extra independent actionable channel, cap +12)
+        let independentChannels = countIndependentActionableChannels(item)
+        if independentChannels >= 2 {
+            let bonus = min(Double(independentChannels - 1) * 6.0, 12.0)
+            result.append(ScoreComponent(
+                signalID: "mod.multi_source",
+                delta: bonus,
+                explanation: "Multiple signals (\(independentChannels) sources)",
+                category: .modifier
+            ))
+        }
+
+        // 2. Snooze wake bump (+15 within 2 hours of expiration)
+        if let wokeAt = item.snoozeExpiredAt {
+            let elapsed = context.now.timeIntervalSince(wokeAt)
+            if elapsed >= 0 && elapsed <= 7_200 {
+                result.append(ScoreComponent(
+                    signalID: "mod.snooze_woke",
+                    delta: 15,
+                    explanation: "Snooze expired",
+                    category: .modifier
+                ))
+            }
+        }
+
+        // 3. Small PR quick-win (+8 for review requests <= 150 lines changed)
+        if (hasDirectReview || hasTeamReview),
+           let add = item.prHealth?.additions,
+           let del = item.prHealth?.deletions,
+           (add + del) <= 150 {
+            result.append(ScoreComponent(
+                signalID: "mod.small_pr_quick_win",
+                delta: 8,
+                explanation: "Quick small PR review",
+                category: .modifier
+            ))
+        }
+
+        // 4. Draft PR dampener (-35)
+        if item.prHealth?.isDraft == true {
+            result.append(ScoreComponent(
+                signalID: "mod.draft_pr",
+                delta: -35,
+                explanation: "Draft PR",
+                category: .modifier
+            ))
+        }
+
+        // 5. Bot author dampener (-20, never applied to Copilot cloud agent tasks)
+        if item.isAuthorBot && item.copilotState == nil {
+            result.append(ScoreComponent(
+                signalID: "mod.bot_author",
+                delta: -20,
+                explanation: "Bot-authored",
+                category: .modifier
+            ))
+        }
+
+        // 6. Self-last-actor dampener (-25 when waiting on someone else with no active blocker/Copilot action)
+        let hasActionableCopilot = item.copilotState == .waitingForUser
+            || item.copilotState == .completed
+            || item.copilotState == .failed
+            || item.copilotState == .timedOut
+        if item.lastActivityByCurrentUser && !matchedPRBlocker && !matchedReadyToMerge && !hasActionableCopilot {
+            result.append(ScoreComponent(
+                signalID: "mod.self_last_actor",
+                delta: -25,
+                explanation: "Waiting on reply",
+                category: .modifier
+            ))
+        }
+
+        // 7. Review requested on someone else's PR whose CI is failing (-15 unless directly mentioned)
+        if (hasDirectReview || hasTeamReview),
+           !isUserPR,
+           case .known(.failing) = item.prHealth?.checksState,
+           !item.sources.contains(.directMention) {
+            result.append(ScoreComponent(
+                signalID: "mod.review_ci_failing",
+                delta: -15,
+                explanation: "Author's CI is failing",
+                category: .modifier
+            ))
+        }
+
+        return result
+    }
+
+    private func evaluateTimeDynamics(
+        item: TaskItem,
+        context: RankingContext,
+        primarySignalID: String?,
+        isReviewRequest: Bool
+    ) -> ScoreComponent {
+        let referenceDate = item.lastHumanActivityAt ?? item.updatedAt
+        let age = max(context.now.timeIntervalSince(referenceDate), 0)
+
+        var total: Double = 0
+        var notes: [String] = []
+
+        // 1. Freshness boost (0 to +15)
+        let freshness: Double
+        if age <= 3_600 {
+            freshness = 15
+        } else if age <= 21_600 {
+            freshness = 10
+        } else if age <= 86_400 {
+            freshness = 5
+        } else if age <= 259_200 {
+            freshness = 2
+        } else {
+            freshness = 0
+        }
+        if freshness > 0 {
+            total += freshness
+            notes.append("recent")
+        }
+
+        // 2. Anti-starvation for overdue review requests (> 48h: +3/day, cap +12)
+        if isReviewRequest && age > 172_800 {
+            let daysOverdue = (age - 172_800) / 86_400
+            let agingBoost = min(daysOverdue * 3.0, 12.0)
+            total += agingBoost
+            notes.append("overdue review")
+        }
+
+        // 3. Stale assigned issue decay (> 14 days untouched without direct mention: -5)
+        if item.kind == .issue,
+           item.sources.contains(.assignedIssue),
+           !item.sources.contains(.directMention),
+           age > 1_209_600 {
+            total -= 5
+            notes.append("stale backlog")
+        }
+
+        // 4. Passive subscribed notification decay (> 3 days: -3/day down to -15)
+        if primarySignalID == "notif.unread.subscribed" && age > 259_200 {
+            let daysStale = (age - 259_200) / 86_400
+            let decay = min(daysStale * 3.0, 15.0)
+            total -= decay
+            notes.append("aging notification")
+        }
+
+        let clamped = min(max(total, Self.minTimeAdjustment), Self.maxTimeAdjustment)
+        return ScoreComponent(
+            signalID: "time.adjustment",
+            delta: clamped,
+            explanation: notes.isEmpty ? "Time neutral" : notes.joined(separator: ", "),
+            category: .time
+        )
+    }
+
+    // MARK: - Stage 6.4: Deterministic Tie-Breaking
+
+    private func compare(_ lhs: EvaluatedTask, _ rhs: EvaluatedTask) -> Bool {
+        if abs(lhs.rankedTask.finalScore - rhs.rankedTask.finalScore) > 0.001 {
+            return lhs.rankedTask.finalScore > rhs.rankedTask.finalScore
+        }
+        if abs(lhs.primarySignalScore - rhs.primarySignalScore) > 0.001 {
+            return lhs.primarySignalScore > rhs.primarySignalScore
+        }
+        if lhs.rankedTask.item.isAuthorBot != rhs.rankedTask.item.isAuthorBot {
+            return !lhs.rankedTask.item.isAuthorBot
+        }
+        let lDate = lhs.rankedTask.item.lastHumanActivityAt ?? lhs.rankedTask.item.updatedAt
+        let rDate = rhs.rankedTask.item.lastHumanActivityAt ?? rhs.rankedTask.item.updatedAt
+        if lDate != rDate {
+            return lDate > rDate
+        }
+        if let lDiff = diffSize(for: lhs.rankedTask.item),
+           let rDiff = diffSize(for: rhs.rankedTask.item),
+           lDiff != rDiff {
+            return lDiff < rDiff
+        }
+        return lhs.rankedTask.item.canonicalID < rhs.rankedTask.item.canonicalID
+    }
+
+    // MARK: - Helpers
+
+    private func isAuthoredOrAssignedPR(_ item: TaskItem, currentUserLogin: String) -> Bool {
+        item.sources.contains(.authoredPR)
+            || item.sources.contains(.assignedPR)
+            || item.authorLogin.caseInsensitiveCompare(currentUserLogin) == .orderedSame
+    }
+
+    private func hasActivePRBlocker(_ item: TaskItem) -> Bool {
+        guard let health = item.prHealth else { return false }
+        if health.mergeableState == .known(.conflicting) { return true }
+        if case .known(.failing) = health.checksState { return true }
+        if health.reviewDecision == .known(.changesRequested) { return true }
+        return false
+    }
+
+    private func diffSize(for item: TaskItem) -> Int? {
+        guard let add = item.prHealth?.additions, let del = item.prHealth?.deletions else { return nil }
+        return add + del
+    }
+
+    private func countIndependentActionableChannels(_ item: TaskItem) -> Int {
+        var channels = Set<String>()
+        for source in item.sources {
+            switch source {
+            case .authoredPR, .assignedPR: channels.insert("pr_owner")
+            case .assignedIssue: channels.insert("issue_owner")
+            case .reviewRequestedDirectly, .reviewRequestedViaTeam: channels.insert("review")
+            case .directMention: channels.insert("mention")
+            case .unreadNotification: channels.insert("notification")
+            case .copilotAgentTask: channels.insert("copilot")
+            }
+        }
+        return channels.count
+    }
+}

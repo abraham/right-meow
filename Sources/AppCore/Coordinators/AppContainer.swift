@@ -122,6 +122,9 @@ public actor AppContainer: AppCoreDriving {
         await workspaceCoordinator.setObserver { [weak self] workspaceState in
             await self?.applyWorkspaceState(workspaceState)
         }
+        await workspaceCoordinator.setFocusPinProvider { [weak self] in
+            await self?.isActionFocusPinned() ?? false
+        }
         let prefs = await preferencesStore.load()
         let entries = (try? await activityLogStore.recentEntries(filter: .all, limit: 500)) ?? []
         currentState = AppCoreSnapshot(
@@ -131,6 +134,10 @@ public actor AppContainer: AppCoreDriving {
             activity: ActivityLogCoreState(isVisible: prefs.sidebarVisible, entries: entries)
         )
         _ = await authCoordinator.bootstrap()
+    }
+
+    private func isActionFocusPinned() -> Bool {
+        currentState.action.isFocusPinned
     }
 
     public func handleUnauthorized(reason: AuthFailureReason = .tokenExpiredOrRevoked) async {
@@ -319,6 +326,10 @@ public actor AppContainer: AppCoreDriving {
 
         case .refreshWorkspace:
             await workspaceCoordinator.refresh(trigger: .manual)
+
+        case .updateRankingPolicy(let policy):
+            _ = await preferencesStore.update { $0.rankingPolicy = policy }
+            await workspaceCoordinator.rerankLocally(trigger: .postAction)
 
         case .openExternalURL(let url):
             try? await urlOpener.openExternalURL(url)

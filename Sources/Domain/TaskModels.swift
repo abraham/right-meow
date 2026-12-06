@@ -226,19 +226,22 @@ public struct RankedTask: Identifiable, Equatable, Sendable {
     public let finalScore: Double
     public let components: [ScoreComponent]
     public let reasons: [RankingReason]
+    public let aiAnnotation: AIAnnotation?
 
     public init(
         item: TaskItem,
         deterministicScore: Double,
         finalScore: Double? = nil,
         components: [ScoreComponent] = [],
-        reasons: [RankingReason] = []
+        reasons: [RankingReason] = [],
+        aiAnnotation: AIAnnotation? = nil
     ) {
         self.item = item
         self.deterministicScore = deterministicScore
         self.finalScore = finalScore ?? deterministicScore
         self.components = components
         self.reasons = reasons
+        self.aiAnnotation = aiAnnotation
     }
 }
 

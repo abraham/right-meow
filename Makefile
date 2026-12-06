@@ -1,16 +1,19 @@
-.PHONY: build test run clean
-
-CLT_TESTING_PLUGINS := /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing
-SWIFT_TEST_FLAGS := $(if $(wildcard $(CLT_TESTING_PLUGINS)/libTestingMacros.dylib),-Xswiftc -plugin-path -Xswiftc $(CLT_TESTING_PLUGINS),)
+.PHONY: build test lint run clean ci-local
 
 build:
 	swift build
 
 test:
-	swift test $(SWIFT_TEST_FLAGS)
+	./scripts/run-tests.sh
+
+lint:
+	gh actions-lock --verify
+	./scripts/check-fixtures-redacted.sh
 
 run:
 	swift run RightMeow
 
 clean:
 	swift package clean
+
+ci-local: lint build test

@@ -105,6 +105,7 @@ private actor AppCoreBridge {
         let githubClient = GitHubClient(
             transport: transport,
             clientID: config.oauthClientID,
+            tokenProvider: { try? await tokenStore.loadSession()?.accessToken },
             traceHandler: { trace in
                 await activityLogStore.append(
                     ActivityEntry(

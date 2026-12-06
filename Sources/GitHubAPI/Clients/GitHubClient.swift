@@ -1,19 +1,29 @@
 public import Domain
 
-/// Scaffold client enforcing off-main execution; full REST/GraphQL endpoints are wired in Step 2.
+/// Unified facade delegating Auth, Sync, and Action protocols to specialized internal clients.
 public actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActionProviding {
-    private let transport: any HTTPTransport
     private let authClient: GitHubAuthClient
-    private let traceHandler: @Sendable (APITraceEvent) async -> Void
+    private let syncClient: GitHubSyncClient
 
     public init(
         transport: any HTTPTransport,
         clientID: String,
+        tokenProvider: @escaping GitHubRequestExecutor.TokenProvider = { nil },
+        rateLimitTracker: RateLimitTracker = RateLimitTracker(),
         traceHandler: @escaping @Sendable (APITraceEvent) async -> Void = { _ in }
     ) {
-        self.transport = transport
-        self.authClient = GitHubAuthClient(transport: transport, clientID: clientID, traceHandler: traceHandler)
-        self.traceHandler = traceHandler
+        self.authClient = GitHubAuthClient(
+            transport: transport,
+            clientID: clientID,
+            traceHandler: traceHandler
+        )
+        let executor = GitHubRequestExecutor(
+            transport: transport,
+            rateLimitTracker: rateLimitTracker,
+            tokenProvider: tokenProvider,
+            traceHandler: traceHandler
+        )
+        self.syncClient = GitHubSyncClient(executor: executor)
     }
 
     public func requestDeviceCode(scopes: [String] = GitHubAuthClient.defaultRequestedScopes) async throws -> DeviceCodeChallenge {
@@ -32,32 +42,27 @@ public actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActio
         try await authClient.fetchOrganizations(token: token)
     }
 
-    public func fetchWorkspaceItems(scope: WorkspaceScope, currentUserLogin: String) async throws -> [TaskItem] {
-        assertNotMainThread()
-        return []
+    public func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch {
+        try await syncClient.fetchWorkspaceWork(scope: scope, currentUserLogin: currentUserLogin)
     }
 
-    public func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<[TaskItem]> {
-        assertNotMainThread()
-        return .modified([], validator: nil)
+    public func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> {
+        try await syncClient.fetchNotifications(validator: validator)
     }
 
-    public func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<[TaskItem]> {
-        assertNotMainThread()
-        return .modified([], validator: nil)
+    public func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> {
+        try await syncClient.fetchCopilotTasks(scope: scope, validator: validator)
     }
 
     public func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability {
-        assertNotMainThread()
-        return RepoCapability(repoFullName: "\(owner)/\(repo)".lowercased(), copilotAvailable: false)
+        try await syncClient.fetchRepoCopilotCapability(owner: owner, repo: repo)
     }
 
     public func fetchWorkspaceRepositories(
         scope: WorkspaceScope,
         validator: HTTPValidator?
     ) async throws -> ConditionalResponse<[RepositorySummary]> {
-        assertNotMainThread()
-        return .modified([], validator: nil)
+        try await syncClient.fetchWorkspaceRepositories(scope: scope, validator: validator)
     }
 
     public func fetchRepoBranches(
@@ -65,8 +70,7 @@ public actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActio
         repo: String,
         validator: HTTPValidator?
     ) async throws -> ConditionalResponse<[String]> {
-        assertNotMainThread()
-        return .modified([], validator: nil)
+        try await syncClient.fetchRepoBranches(owner: owner, repo: repo, validator: validator)
     }
 
     public func postComment(owner: String, repo: String, number: Int, body: String) async throws {

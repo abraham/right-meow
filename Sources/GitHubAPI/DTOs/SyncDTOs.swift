@@ -1,0 +1,260 @@
+import Foundation
+
+// MARK: - GraphQL Workspace Work DTOs
+
+struct GraphQLRequestPayload: Encodable {
+    let query: String
+    let variables: [String: String]
+}
+
+struct GraphQLResponseErrorDTO: Decodable {
+    let type: String?
+    let message: String
+}
+
+struct GraphQLRateLimitDTO: Decodable {
+    let cost: Int?
+    let remaining: Int
+    let resetAt: String?
+}
+
+struct PageInfoDTO: Decodable {
+    let hasNextPage: Bool
+    let endCursor: String?
+}
+
+struct SearchConnectionDTO: Decodable {
+    let pageInfo: PageInfoDTO
+    let nodes: [WorkNodeDTO?]
+}
+
+struct WorkspaceWorkGraphQLResponseDTO: Decodable {
+    struct DataDTO: Decodable {
+        let authoredPRs: SearchConnectionDTO?
+        let assignedPRs: SearchConnectionDTO?
+        let reviewRequestedPRs: SearchConnectionDTO?
+        let assignedIssues: SearchConnectionDTO?
+        let mentionedItems: SearchConnectionDTO?
+        let rateLimit: GraphQLRateLimitDTO?
+    }
+
+    let data: DataDTO?
+    let errors: [GraphQLResponseErrorDTO]?
+}
+
+struct SingleSearchGraphQLResponseDTO: Decodable {
+    struct DataDTO: Decodable {
+        let search: SearchConnectionDTO?
+        let rateLimit: GraphQLRateLimitDTO?
+    }
+
+    let data: DataDTO?
+    let errors: [GraphQLResponseErrorDTO]?
+}
+
+struct ActorDTO: Decodable {
+    let login: String?
+    let typeName: String?
+
+    enum CodingKeys: String, CodingKey {
+        case login
+        case typeName = "__typename"
+    }
+}
+
+struct RepositoryRefDTO: Decodable {
+    struct OwnerDTO: Decodable {
+        let login: String
+    }
+    let name: String
+    let owner: OwnerDTO
+}
+
+struct CommentConnectionDTO: Decodable {
+    struct CommentNodeDTO: Decodable {
+        let author: ActorDTO?
+        let updatedAt: String
+    }
+    let nodes: [CommentNodeDTO?]
+}
+
+struct ReviewRequestConnectionDTO: Decodable {
+    struct ReviewRequestNodeDTO: Decodable {
+        struct RequestedReviewerDTO: Decodable {
+            let typeName: String?
+            let login: String?
+            let slug: String?
+
+            enum CodingKeys: String, CodingKey {
+                case typeName = "__typename"
+                case login
+                case slug
+            }
+        }
+        let requestedReviewer: RequestedReviewerDTO?
+    }
+    let nodes: [ReviewRequestNodeDTO?]
+}
+
+struct ReviewThreadConnectionDTO: Decodable {
+    struct ThreadNodeDTO: Decodable {
+        let isResolved: Bool
+    }
+    let nodes: [ThreadNodeDTO?]
+}
+
+struct CommitChecksConnectionDTO: Decodable {
+    struct CommitWrapperDTO: Decodable {
+        struct CommitDTO: Decodable {
+            struct StatusCheckRollupDTO: Decodable {
+                struct ContextsDTO: Decodable {
+                    struct ContextNodeDTO: Decodable {
+                        let typeName: String?
+                        let conclusion: String?
+                        let status: String?
+                        let state: String?
+
+                        enum CodingKeys: String, CodingKey {
+                            case typeName = "__typename"
+                            case conclusion
+                            case status
+                            case state
+                        }
+                    }
+                    let nodes: [ContextNodeDTO?]
+                }
+                let state: String?
+                let contexts: ContextsDTO?
+            }
+            let statusCheckRollup: StatusCheckRollupDTO?
+        }
+        let commit: CommitDTO?
+    }
+    let nodes: [CommitWrapperDTO?]
+}
+
+struct WorkNodeDTO: Decodable {
+    let typeName: String?
+    let number: Int?
+    let title: String?
+    let url: String?
+    let state: String?
+    let isDraft: Bool?
+    let updatedAt: String?
+    let additions: Int?
+    let deletions: Int?
+    let repository: RepositoryRefDTO?
+    let author: ActorDTO?
+    let mergeable: String?
+    let mergeStateStatus: String?
+    let reviewDecision: String?
+    let reviewRequests: ReviewRequestConnectionDTO?
+    let commits: CommitChecksConnectionDTO?
+    let reviewThreads: ReviewThreadConnectionDTO?
+    let comments: CommentConnectionDTO?
+
+    enum CodingKeys: String, CodingKey {
+        case typeName = "__typename"
+        case number, title, url, state, isDraft, updatedAt, additions, deletions
+        case repository, author, mergeable, mergeStateStatus, reviewDecision
+        case reviewRequests, commits, reviewThreads, comments
+    }
+}
+
+// MARK: - REST Notification DTOs
+
+struct NotificationDTO: Decodable {
+    struct SubjectDTO: Decodable {
+        let title: String
+        let url: String?
+        let type: String
+    }
+
+    struct RepoDTO: Decodable {
+        struct OwnerDTO: Decodable {
+            let login: String
+        }
+        let name: String
+        let fullName: String?
+        let htmlURL: String?
+        let owner: OwnerDTO
+
+        enum CodingKeys: String, CodingKey {
+            case name
+            case fullName = "full_name"
+            case htmlURL = "html_url"
+            case owner
+        }
+    }
+
+    let id: String
+    let reason: String
+    let unread: Bool
+    let updatedAt: String
+    let subject: SubjectDTO
+    let repository: RepoDTO
+
+    enum CodingKeys: String, CodingKey {
+        case id, reason, unread
+        case updatedAt = "updated_at"
+        case subject, repository
+    }
+}
+
+// MARK: - REST Copilot Cloud Agent Task DTOs
+
+struct CopilotTasksEnvelopeDTO: Decodable {
+    let tasks: [CopilotTaskDTO]
+}
+
+struct CopilotTaskDTO: Decodable {
+    struct RepoInfoDTO: Decodable {
+        let id: Int?
+        let name: String?
+        let fullName: String?
+        let owner: OwnerDTO?
+
+        struct OwnerDTO: Decodable {
+            let login: String
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case id, name, owner
+            case fullName = "full_name"
+        }
+    }
+
+    struct ArtifactDTO: Decodable {
+        struct ArtifactDataDTO: Decodable {
+            let id: Int?
+            let number: Int?
+            let htmlURL: String?
+
+            enum CodingKeys: String, CodingKey {
+                case id, number
+                case htmlURL = "html_url"
+            }
+        }
+        let provider: String?
+        let type: String?
+        let data: ArtifactDataDTO?
+    }
+
+    let id: String
+    let name: String?
+    let prompt: String?
+    let state: String?
+    let url: String?
+    let htmlURL: String?
+    let repository: RepoInfoDTO?
+    let artifacts: [ArtifactDTO]?
+    let createdAt: String?
+    let updatedAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, prompt, state, url, repository, artifacts
+        case htmlURL = "html_url"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+    }
+}

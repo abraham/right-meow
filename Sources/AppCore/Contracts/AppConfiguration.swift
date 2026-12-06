@@ -6,11 +6,18 @@ public struct AppConfiguration: Equatable, Sendable {
     public let oauthClientID: String
     public let appVersion: String
     public let isUITesting: Bool
+    public let enableBackgroundPolling: Bool
 
-    public init(oauthClientID: String, appVersion: String = "0.1.0", isUITesting: Bool = false) {
+    public init(
+        oauthClientID: String,
+        appVersion: String = "0.1.0",
+        isUITesting: Bool = false,
+        enableBackgroundPolling: Bool = true
+    ) {
         self.oauthClientID = oauthClientID
         self.appVersion = appVersion
         self.isUITesting = isUITesting
+        self.enableBackgroundPolling = enableBackgroundPolling
     }
 }
 

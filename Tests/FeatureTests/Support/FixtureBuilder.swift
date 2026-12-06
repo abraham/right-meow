@@ -1,0 +1,169 @@
+import Foundation
+
+/// Fluent, secret-free JSON fixture builders for Cucumber scenarios.
+public enum FixtureBuilder {
+    public static func graphQLPRNode(
+        owner: String,
+        repo: String,
+        number: Int,
+        title: String,
+        author: String = "abraham",
+        isBot: Bool = false,
+        isDraft: Bool = false,
+        mergeable: String = "MERGEABLE",
+        mergeStateStatus: String = "CLEAN",
+        checksState: String = "SUCCESS",
+        failingCheckCount: Int = 0,
+        reviewDecision: String? = nil,
+        directReviewer: String? = nil,
+        teamReviewerSlug: String? = nil,
+        updatedAt: String = "2026-12-06T11:50:00Z"
+    ) -> String {
+        let reviewerNodes: [String] = [
+            directReviewer.map { user in #"{ "requestedReviewer": { "__typename": "User", "login": ""# + user + #"" } }"# },
+            teamReviewerSlug.map { slug in #"{ "requestedReviewer": { "__typename": "Team", "slug": ""# + slug + #"" } }"# },
+        ].compactMap { $0 }
+
+        let checkContextNodes: [String] = (0..<failingCheckCount).map { _ in
+            #"{ "__typename": "CheckRun", "conclusion": "FAILURE", "status": "COMPLETED" }"#
+        }
+        let reviewDecisionJSON = reviewDecision.map { "\"\($0)\"" } ?? "null"
+        let authorType = isBot ? "Bot" : "User"
+
+        return """
+        {
+          "__typename": "PullRequest",
+          "number": \(number),
+          "title": "\(escape(title))",
+          "url": "https://github.com/\(owner)/\(repo)/pull/\(number)",
+          "state": "OPEN",
+          "isDraft": \(isDraft ? "true" : "false"),
+          "updatedAt": "\(updatedAt)",
+          "additions": 80,
+          "deletions": 20,
+          "repository": { "name": "\(repo)", "owner": { "login": "\(owner)" } },
+          "author": { "login": "\(author)", "__typename": "\(authorType)" },
+          "mergeable": "\(mergeable)",
+          "mergeStateStatus": "\(mergeStateStatus)",
+          "reviewDecision": \(reviewDecisionJSON),
+          "reviewRequests": { "nodes": [\(reviewerNodes.joined(separator: ","))] },
+          "commits": {
+            "nodes": [
+              {
+                "commit": {
+                  "statusCheckRollup": {
+                    "state": "\(checksState)",
+                    "contexts": { "nodes": [\(checkContextNodes.joined(separator: ","))] }
+                  }
+                }
+              }
+            ]
+          },
+          "reviewThreads": { "nodes": [] },
+          "comments": { "nodes": [] }
+        }
+        """
+    }
+
+    public static func graphQLIssueNode(
+        owner: String,
+        repo: String,
+        number: Int,
+        title: String,
+        author: String = "sara",
+        updatedAt: String = "2026-12-06T11:50:00Z"
+    ) -> String {
+        """
+        {
+          "__typename": "Issue",
+          "number": \(number),
+          "title": "\(escape(title))",
+          "url": "https://github.com/\(owner)/\(repo)/issues/\(number)",
+          "state": "OPEN",
+          "updatedAt": "\(updatedAt)",
+          "repository": { "name": "\(repo)", "owner": { "login": "\(owner)" } },
+          "author": { "login": "\(author)", "__typename": "User" },
+          "comments": { "nodes": [] }
+        }
+        """
+    }
+
+    public static func workspaceWorkGraphQLJSON(
+        authoredPRs: [String] = [],
+        assignedPRs: [String] = [],
+        reviewRequestedPRs: [String] = [],
+        assignedIssues: [String] = [],
+        mentionedItems: [String] = [],
+        errors: [String] = []
+    ) -> String {
+        let errorsFragment = errors.isEmpty ? "" : ", \"errors\": [\(errors.joined(separator: ","))]"
+        return """
+        {
+          "data": {
+            "rateLimit": { "cost": 2, "remaining": 4998, "resetAt": "2026-12-06T13:00:00Z" },
+            "authoredPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(authoredPRs.joined(separator: ","))] },
+            "assignedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(assignedPRs.joined(separator: ","))] },
+            "reviewRequestedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(reviewRequestedPRs.joined(separator: ","))] },
+            "assignedIssues": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(assignedIssues.joined(separator: ","))] },
+            "mentionedItems": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(mentionedItems.joined(separator: ","))] }
+          }\(errorsFragment)
+        }
+        """
+    }
+
+    public static func copilotTasksEnvelopeJSON(tasks: [String]) -> String {
+        "{\"tasks\":[\(tasks.joined(separator: ","))]}"
+    }
+
+    public static func copilotTaskJSON(
+        id: String,
+        owner: String,
+        repo: String,
+        name: String,
+        state: String,
+        linkedPRNumber: Int? = nil,
+        updatedAt: String = "2026-12-06T11:55:00Z"
+    ) -> String {
+        let artifact = linkedPRNumber.map { num in
+            "{\"provider\":\"github\",\"type\":\"pull\",\"data\":{\"id\":\(num)}}"
+        } ?? ""
+        return """
+        {
+          "id": "\(id)",
+          "name": "\(escape(name))",
+          "state": "\(state)",
+          "html_url": "https://github.com/\(owner)/\(repo)/copilot/tasks/\(id)",
+          "artifacts": [\(artifact)],
+          "updated_at": "\(updatedAt)"
+        }
+        """
+    }
+
+    public static func repoCopilotCapabilityJSON(
+        copilotAvailable: Bool,
+        defaultBranch: String = "main",
+        customAgents: [String] = []
+    ) -> String {
+        let actors = copilotAvailable
+            ? #"{"login":"copilot-swe-agent","__typename":"Bot","id":"BOT_COPILOT"}"#
+            : #"{"login":"abraham","__typename":"User"}"#
+        let entries = customAgents.map { slug in "{\"name\":\"\(slug).agent.md\"}" }.joined(separator: ",")
+        return """
+        {
+          "data": {
+            "repository": {
+              "id": "R_1",
+              "defaultBranchRef": { "name": "\(defaultBranch)" },
+              "suggestedActors": { "nodes": [\(actors)] },
+              "customAgentsTree": { "entries": [\(entries)] }
+            }
+          }
+        }
+        """
+    }
+
+    private static func escape(_ s: String) -> String {
+        s.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+    }
+}

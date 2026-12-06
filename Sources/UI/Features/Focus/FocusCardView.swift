@@ -12,10 +12,10 @@ public struct FocusCardView: View {
     private let isSnoozePopoverPresented: Binding<Bool>
     private let onOpenOnGitHub: (URL) -> Void
     private let onOpenComposer: (InlineComposerMode) -> Void
-    private let onComposerModeChange: (InlineComposerMode) -> Void
-    private let onComposerDraftChange: (String) -> Void
-    private let onSubmitComposer: () -> Void
-    private let onCloseComposer: () -> Void
+    private let onComposerModeChange: @MainActor (InlineComposerMode) -> Void
+    private let onComposerDraftChange: @MainActor (String) -> Void
+    private let onSubmitComposer: @MainActor () -> Void
+    private let onCloseComposer: @MainActor () -> Void
     private let onCloseOrReopen: () -> Void
     private let onMarkRead: () -> Void
     private let onDelegateToCopilot: () -> Void
@@ -31,10 +31,10 @@ public struct FocusCardView: View {
         isSnoozePopoverPresented: Binding<Bool> = .constant(false),
         onOpenOnGitHub: @escaping (URL) -> Void,
         onOpenComposer: @escaping (InlineComposerMode) -> Void = { _ in },
-        onComposerModeChange: @escaping (InlineComposerMode) -> Void = { _ in },
-        onComposerDraftChange: @escaping (String) -> Void = { _ in },
-        onSubmitComposer: @escaping () -> Void = {},
-        onCloseComposer: @escaping () -> Void = {},
+        onComposerModeChange: @escaping @MainActor (InlineComposerMode) -> Void = { _ in },
+        onComposerDraftChange: @escaping @MainActor (String) -> Void = { _ in },
+        onSubmitComposer: @escaping @MainActor () -> Void = {},
+        onCloseComposer: @escaping @MainActor () -> Void = {},
         onCloseOrReopen: @escaping () -> Void = {},
         onMarkRead: @escaping () -> Void = {},
         onDelegateToCopilot: @escaping () -> Void = {},

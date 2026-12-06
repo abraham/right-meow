@@ -281,7 +281,9 @@ public actor AppContainer: AppCoreDriving {
                 )
             )
             await publishState()
-            await syncScheduler.setAuthenticated(true)
+            if configuration.enableBackgroundPolling {
+                await syncScheduler.setAuthenticated(true)
+            }
             await workspaceCoordinator.selectWorkspace(
                 targetScope,
                 currentUserLogin: user.login,

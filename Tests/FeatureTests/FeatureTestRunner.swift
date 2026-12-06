@@ -1,0 +1,38 @@
+import Foundation
+import Testing
+
+/// Discovers and executes all `.feature` files under `<repoRoot>/Features/`, exporting `build/cucumber-report.json`.
+@Suite("Cucumber Feature Specifications")
+struct FeatureTestRunner {
+    static func repositoryRootURL(from filePath: String = #filePath) -> URL {
+        // Tests/FeatureTests/FeatureTestRunner.swift -> 3 levels up = repo root
+        URL(fileURLWithPath: filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+    }
+
+    @Test("All Gherkin features in Features/ execute cleanly")
+    func runAllFeatureFiles() async throws {
+        let rootURL = Self.repositoryRootURL()
+        let featuresDir = rootURL.appendingPathComponent("Features", isDirectory: true)
+        let reportURL = rootURL.appendingPathComponent("build/cucumber-report.json")
+
+        let fm = FileManager.default
+        let featureURLs = ((try? fm.contentsOfDirectory(at: featuresDir, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "feature" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+
+        let features: [GherkinFeature] = try featureURLs.map { url in
+            let text = try String(contentsOf: url, encoding: .utf8)
+            return try GherkinParser.parse(contents: text, uri: "Features/\(url.lastPathComponent)")
+        }
+
+        let registry = StepRegistry()
+        let runner = CucumberRunner(registry: registry)
+        let summary = try await runner.run(features: features, reportOutputURL: reportURL)
+
+        #expect(summary.failures.isEmpty, "Cucumber failures:\n\(summary.failures.joined(separator: "\n"))")
+        #expect(fm.fileExists(atPath: reportURL.path))
+    }
+}

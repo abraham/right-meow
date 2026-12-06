@@ -1,5 +1,5 @@
 public import SwiftUI
-public import Domain
+import Domain
 
 /// Screen 14: Standard macOS tabbed Settings window (`⌘,`, `docs/design.md`).
 public struct SettingsView: View {

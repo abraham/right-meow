@@ -1,4 +1,4 @@
-public import Foundation
+import Foundation
 
 public struct AIAnnotation: Equatable, Sendable {
     public let rationale: String

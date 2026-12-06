@@ -5,16 +5,16 @@ public import Domain
 public struct CloseReopenConfirmationSheet: View {
     private let state: CloseReopenConfirmationState
     private let actionState: ActionState
-    private let onReasonChange: (CloseReasonOption) -> Void
-    private let onConfirm: () -> Void
-    private let onCancel: () -> Void
+    private let onReasonChange: @MainActor (CloseReasonOption) -> Void
+    private let onConfirm: @MainActor () -> Void
+    private let onCancel: @MainActor () -> Void
 
     public init(
         state: CloseReopenConfirmationState,
         actionState: ActionState,
-        onReasonChange: @escaping (CloseReasonOption) -> Void,
-        onConfirm: @escaping () -> Void,
-        onCancel: @escaping () -> Void
+        onReasonChange: @escaping @MainActor (CloseReasonOption) -> Void,
+        onConfirm: @escaping @MainActor () -> Void,
+        onCancel: @escaping @MainActor () -> Void
     ) {
         self.state = state
         self.actionState = actionState
@@ -51,7 +51,10 @@ public struct CloseReopenConfirmationSheet: View {
                         .font(.callout.weight(.medium))
                     Picker(
                         "Close Reason",
-                        selection: Binding(get: { state.issueCloseReason }, set: onReasonChange)
+                        selection: Binding(
+                            get: { state.issueCloseReason },
+                            set: { newReason in onReasonChange(newReason) }
+                        )
                     ) {
                         ForEach(CloseReasonOption.allCases, id: \.self) { option in
                             Text(option.rawValue).tag(option)

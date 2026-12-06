@@ -65,7 +65,7 @@ Single-letter shortcuts are active on the Focus Stage and **automatically suppre
 ## Screen 1: Onboarding & Sign-In
 
 - **State:** `AuthViewState.signedOut` (no valid session in Keychain).
-- **Rules:** Clearly explain every requested GitHub permission before starting OAuth Device Flow; reassure that tokens live solely in macOS Keychain and are never logged. Displays the `/\_/\` cat mark with subtle blink flourish.
+- **Rules:** Clearly explain every requested GitHub permission before starting OAuth Device Flow; reassure that tokens live solely in macOS Keychain. Displays the `/\_/\` cat mark with subtle blink flourish.
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────────┐
@@ -85,7 +85,7 @@ Single-letter shortcuts are active on the Focus Stage and **automatically suppre
 │   │  • notifications  Read and mark notifications as read           │   │
 │   │  • read:org       List organizations for the workspace switcher │   │
 │   │                                                                 │   │
-│   │ Tokens are stored locally in macOS Keychain and never logged.   │   │
+│   │ Tokens are stored locally in macOS Keychain.                    │   │
 │   └─────────────────────────────────────────────────────────────────┘   │
 │                                                                         │
 │                   [  Sign in with GitHub  →  ]                          │

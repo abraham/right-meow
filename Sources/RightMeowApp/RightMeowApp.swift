@@ -169,6 +169,10 @@ private actor AppCoreBridge {
         case .clearActivityLog: .clearActivityLog
         case .skipFocusedTask: .skipFocusedTask
         case .openExternalURL(let url): .openExternalURL(url)
+        case .submitComment, .submitPRReview, .confirmCloseOrReopen, .undoCloseReopen,
+             .markNotificationRead, .submitCopilotDelegation, .snoozeFocusedTask, .unsnoozeTask:
+            // ActionCoordinator & GitHubActionClient wiring arrives in the next step.
+            .refreshWorkspace
         }
         await container.handle(coreIntent)
     }

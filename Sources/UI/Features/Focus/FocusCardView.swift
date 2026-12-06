@@ -6,16 +6,58 @@ public struct FocusCardView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let card: FocusCardSnapshot
+    private let snoozedCount: Int
+    private let actionState: ActionState
+    private let inlineComposer: InlineComposerState?
+    private let isSnoozePopoverPresented: Binding<Bool>
     private let onOpenOnGitHub: (URL) -> Void
+    private let onOpenComposer: (InlineComposerMode) -> Void
+    private let onComposerModeChange: (InlineComposerMode) -> Void
+    private let onComposerDraftChange: (String) -> Void
+    private let onSubmitComposer: () -> Void
+    private let onCloseComposer: () -> Void
+    private let onCloseOrReopen: () -> Void
+    private let onMarkRead: () -> Void
+    private let onDelegateToCopilot: () -> Void
+    private let onSnoozePreset: (SnoozePreset) -> Void
+    private let onManageSnoozed: () -> Void
     private let onSkip: () -> Void
 
     public init(
         card: FocusCardSnapshot,
+        snoozedCount: Int = 0,
+        actionState: ActionState = .idle,
+        inlineComposer: InlineComposerState? = nil,
+        isSnoozePopoverPresented: Binding<Bool> = .constant(false),
         onOpenOnGitHub: @escaping (URL) -> Void,
+        onOpenComposer: @escaping (InlineComposerMode) -> Void = { _ in },
+        onComposerModeChange: @escaping (InlineComposerMode) -> Void = { _ in },
+        onComposerDraftChange: @escaping (String) -> Void = { _ in },
+        onSubmitComposer: @escaping () -> Void = {},
+        onCloseComposer: @escaping () -> Void = {},
+        onCloseOrReopen: @escaping () -> Void = {},
+        onMarkRead: @escaping () -> Void = {},
+        onDelegateToCopilot: @escaping () -> Void = {},
+        onSnoozePreset: @escaping (SnoozePreset) -> Void = { _ in },
+        onManageSnoozed: @escaping () -> Void = {},
         onSkip: @escaping () -> Void
     ) {
         self.card = card
+        self.snoozedCount = snoozedCount
+        self.actionState = actionState
+        self.inlineComposer = inlineComposer
+        self.isSnoozePopoverPresented = isSnoozePopoverPresented
         self.onOpenOnGitHub = onOpenOnGitHub
+        self.onOpenComposer = onOpenComposer
+        self.onComposerModeChange = onComposerModeChange
+        self.onComposerDraftChange = onComposerDraftChange
+        self.onSubmitComposer = onSubmitComposer
+        self.onCloseComposer = onCloseComposer
+        self.onCloseOrReopen = onCloseOrReopen
+        self.onMarkRead = onMarkRead
+        self.onDelegateToCopilot = onDelegateToCopilot
+        self.onSnoozePreset = onSnoozePreset
+        self.onManageSnoozed = onManageSnoozed
         self.onSkip = onSkip
     }
 
@@ -31,6 +73,18 @@ public struct FocusCardView: View {
             }
             Divider()
             actionBar
+
+            if let composer = inlineComposer, composer.taskID == card.id {
+                InlineComposerView(
+                    state: composer,
+                    actionState: actionState,
+                    onModeChange: onComposerModeChange,
+                    onDraftChange: onComposerDraftChange,
+                    onSubmit: onSubmitComposer,
+                    onCancel: onCloseComposer
+                )
+                .transition(Motion.drawerTransition(edge: .bottom, reduceMotion: reduceMotion))
+            }
         }
         .padding(24)
         .frame(maxWidth: Theme.cardMaxWidth, alignment: .leading)
@@ -39,6 +93,7 @@ public struct FocusCardView: View {
             RoundedRectangle(cornerRadius: Theme.cardCornerRadius)
                 .stroke(borderTint, lineWidth: 1)
         )
+        .animation(Motion.resolve(Motion.drawer, reduceMotion: reduceMotion), value: inlineComposer?.taskID)
     }
 
     private var borderTint: Color {
@@ -201,30 +256,79 @@ public struct FocusCardView: View {
                 .tracking(0.6)
 
             HStack(spacing: 8) {
-                Button("Comment") {}
-                    .buttonStyle(.bordered)
-                    .disabled(true)
+                Button("Comment") {
+                    onOpenComposer(.commentOnly)
+                }
+                .buttonStyle(.bordered)
 
                 if card.kind == .pullRequest {
-                    Button("Approve") {}
-                        .buttonStyle(.bordered)
-                        .disabled(true)
-                    Button("Request Changes") {}
-                        .buttonStyle(.bordered)
-                        .disabled(true)
-                    Button(card.isOpen ? "Close PR" : "Reopen PR") {}
-                        .buttonStyle(.bordered)
-                        .disabled(true)
+                    Button("Approve") {
+                        onOpenComposer(.approve)
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button("Request Changes") {
+                        onOpenComposer(.requestChanges)
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button(card.isOpen ? "Close PR" : "Reopen PR") {
+                        onCloseOrReopen()
+                    }
+                    .buttonStyle(.bordered)
                 } else if card.kind == .issue {
-                    Button(card.isOpen ? "Close Issue" : "Reopen Issue") {}
-                        .buttonStyle(.bordered)
-                        .disabled(true)
-                    Button("Assign to Copilot") {}
-                        .buttonStyle(.bordered)
-                        .disabled(true)
+                    Button(card.isOpen ? "Close Issue" : "Reopen Issue") {
+                        onCloseOrReopen()
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button {
+                        onDelegateToCopilot()
+                    } label: {
+                        Label("Assign to Copilot", systemImage: "sparkles")
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                if card.hasUnreadNotification {
+                    Button {
+                        onMarkRead()
+                    } label: {
+                        Label("Mark Read", systemImage: "checkmark")
+                    }
+                    .buttonStyle(.bordered)
                 }
 
                 Spacer(minLength: 8)
+
+                Button {
+                    isSnoozePopoverPresented.wrappedValue.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "clock")
+                        Text("Snooze")
+                        Image(systemName: "chevron.down")
+                            .font(.caption2)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .popover(isPresented: isSnoozePopoverPresented, arrowEdge: .bottom) {
+                    SnoozePopoverView(
+                        snoozedCount: snoozedCount,
+                        onSelectPreset: { preset in
+                            isSnoozePopoverPresented.wrappedValue = false
+                            onSnoozePreset(preset)
+                        },
+                        onSkipSession: {
+                            isSnoozePopoverPresented.wrappedValue = false
+                            onSkip()
+                        },
+                        onManageSnoozed: {
+                            isSnoozePopoverPresented.wrappedValue = false
+                            onManageSnoozed()
+                        }
+                    )
+                }
 
                 Button {
                     onSkip()

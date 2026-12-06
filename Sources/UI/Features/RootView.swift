@@ -16,172 +16,31 @@ public struct RootView: View {
                 ProgressView("Starting Right Meow...")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .signedOut:
-                onboardingView
+                OnboardingView {
+                    store.send(.startDeviceSignIn)
+                }
             case .verifyingDevice(let challenge, let pollStatus):
-                deviceVerificationView(challenge: challenge, pollStatus: pollStatus)
+                DeviceVerificationView(
+                    challenge: challenge,
+                    pollStatus: pollStatus,
+                    didCopyCode: store.didRecentlyCopyDeviceCode,
+                    onCopyCode: { store.send(.copyDeviceCode) },
+                    onOpenBrowser: { store.send(.openDeviceVerificationPage) },
+                    onRequestNewCode: { store.send(.startDeviceSignIn) },
+                    onCancel: { store.send(.cancelSignIn) }
+                )
             case .reauthenticationRequired(let previousUser, let reason):
-                reauthenticationView(previousUser: previousUser, reason: reason)
+                ReauthenticationView(
+                    previousUser: previousUser,
+                    reason: reason,
+                    onReauthenticate: { store.send(.startDeviceSignIn) },
+                    onSignOut: { store.send(.signOut) }
+                )
             case .signedIn:
                 authenticatedShell
             }
         }
         .frame(minWidth: 700, minHeight: 540)
-    }
-
-    private var onboardingView: some View {
-        VStack(spacing: 22) {
-            CatMascotView(mood: .curious)
-            Text("Focus on one GitHub task at a time.")
-                .font(.title2.weight(.semibold))
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Permissions requested via GitHub OAuth Device Flow:")
-                    .font(.subheadline.weight(.medium))
-                scopeRow("repo", "Read/act on issues, PRs, reviews & Copilot")
-                scopeRow("notifications", "Read and mark notifications as read")
-                scopeRow("read:org", "List organizations for the workspace switcher")
-                Divider()
-                    .padding(.vertical, 4)
-                Text("Tokens are stored locally in macOS Keychain and never logged.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(16)
-            .frame(maxWidth: 520, alignment: .leading)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-
-            Button("Sign in with GitHub") {
-                store.send(.startDeviceSignIn)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-        }
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func scopeRow(_ scope: String, _ description: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(scope)
-                .font(.caption.monospaced().weight(.semibold))
-                .frame(width: 110, alignment: .leading)
-            Text(description)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private func deviceVerificationView(challenge: DeviceCodeChallenge, pollStatus: DevicePollStatus) -> some View {
-        VStack(spacing: 20) {
-            Text("Connect your GitHub account")
-                .font(.title2.weight(.semibold))
-
-            VStack(spacing: 8) {
-                Text("1. Copy this verification code:")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                HStack(spacing: 12) {
-                    Text(challenge.userCode)
-                        .font(.system(.title2, design: .monospaced).weight(.bold))
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 10)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-                    Button("Copy") {
-                        store.send(.copyDeviceCode)
-                    }
-                    .buttonStyle(.bordered)
-                }
-            }
-
-            VStack(spacing: 8) {
-                Text("2. Authorize in your browser:")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Button("Open github.com/login/device") {
-                    store.send(.openDeviceVerificationPage)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-            }
-
-            switch pollStatus {
-            case .waiting:
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("Waiting for GitHub authorization...")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-            case .expired:
-                VStack(spacing: 8) {
-                    Text("Verification code expired.")
-                        .foregroundStyle(Theme.warning)
-                    Button("Request New Code") {
-                        store.send(.startDeviceSignIn)
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-            case .denied:
-                VStack(spacing: 8) {
-                    Text("GitHub authorization was denied.")
-                        .foregroundStyle(Theme.blocker)
-                    Button("Try Again") {
-                        store.send(.startDeviceSignIn)
-                    }
-                }
-            case .failed(let message):
-                VStack(spacing: 8) {
-                    Text(message)
-                        .font(.callout)
-                        .foregroundStyle(Theme.blocker)
-                    Button("Try Again") {
-                        store.send(.startDeviceSignIn)
-                    }
-                }
-            }
-
-            Button("Cancel") {
-                store.send(.cancelSignIn)
-            }
-            .buttonStyle(.borderless)
-        }
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func reauthenticationView(previousUser: AuthenticatedUser, reason: AuthFailureReason) -> some View {
-        let explanation: String = switch reason {
-        case .tokenExpiredOrRevoked:
-            "Your GitHub OAuth session expired or was revoked. Your local snoozes and drafts are preserved."
-        case .ssoRequired(let org):
-            "SAML SSO authorization is required\(org.map { " for \($0)" } ?? ""). Your local snoozes and drafts are preserved."
-        }
-        return VStack(spacing: 16) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.largeTitle)
-                .foregroundStyle(Theme.warning)
-            Text("Re-authenticate @\(previousUser.login)")
-                .font(.title2.weight(.semibold))
-            Text(explanation)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 460)
-
-            HStack(spacing: 12) {
-                Button("Re-authenticate with GitHub") {
-                    store.send(.startDeviceSignIn)
-                }
-                .buttonStyle(.borderedProminent)
-                Button("Sign Out") {
-                    store.send(.signOut)
-                }
-                .buttonStyle(.bordered)
-            }
-        }
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var authenticatedShell: some View {
@@ -199,15 +58,52 @@ public struct RootView: View {
         .animation(Motion.resolve(Motion.drawer, reduceMotion: reduceMotion), value: store.snapshot.activityLog.isVisible)
         .toolbar {
             ToolbarItem(placement: .navigation) {
-                Menu(store.snapshot.activeScope?.displayTitle ?? "Workspace") {
-                    ForEach(store.snapshot.workspaces) { workspace in
-                        Button(workspace.scope.displayTitle) {
-                            store.send(.selectWorkspace(workspace.scope))
-                        }
+                Button {
+                    store.toggleWorkspaceSwitcher()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                        Text(store.snapshot.activeScope?.displayTitle ?? "Workspace")
+                            .font(.callout.weight(.medium))
                     }
                 }
+                .popover(
+                    isPresented: Binding(
+                        get: { store.isWorkspaceSwitcherPresented },
+                        set: { store.isWorkspaceSwitcherPresented = $0 }
+                    ),
+                    arrowEdge: .bottom
+                ) {
+                    WorkspaceSwitcherPopover(
+                        activeScope: store.snapshot.activeScope,
+                        workspaces: store.snapshot.workspaces,
+                        onSelect: { scope in
+                            store.isWorkspaceSwitcherPresented = false
+                            store.send(.selectWorkspace(scope))
+                        }
+                    )
+                }
+                .accessibilityLabel("Switch workspace")
             }
+
             ToolbarItemGroup(placement: .primaryAction) {
+                headerSyncStatus
+
+                if headerWarningCount > 0 {
+                    Button {
+                        openActivityLogErrors()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(Theme.warning)
+                            Text("\(headerWarningCount)")
+                                .font(Typography.counterMono)
+                        }
+                    }
+                    .accessibilityLabel("View \(headerWarningCount) sync warnings")
+                }
+
                 Button {
                     store.send(.refreshWorkspace)
                 } label: {
@@ -225,6 +121,49 @@ public struct RootView: View {
         }
     }
 
+    @ViewBuilder
+    private var headerSyncStatus: some View {
+        switch store.snapshot.workspaceState {
+        case .initial, .loading:
+            HStack(spacing: 6) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("Syncing...")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        case .success(_, let metadata):
+            if metadata.isRefreshing {
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Refreshing...")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else if metadata.lastUpdated != nil {
+                Text("Synced")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        case .failure:
+            Text("Sync failed")
+                .font(.caption)
+                .foregroundStyle(Theme.blocker)
+        }
+    }
+
+    private var headerWarningCount: Int {
+        switch store.snapshot.workspaceState {
+        case .success(_, let metadata):
+            metadata.partialWarnings.count
+        case .failure(_, let previous, _) where previous != nil:
+            1
+        default:
+            0
+        }
+    }
+
     private var focusStage: some View {
         AsyncContentView(
             state: store.snapshot.workspaceState,
@@ -235,74 +174,114 @@ public struct RootView: View {
                 FocusCardSkeletonView(statusMessage: message ?? "Syncing sources...")
             },
             success: { queue, metadata in
-                VStack(spacing: 16) {
-                    let warningSignature = metadata.partialWarnings.map(\.id).joined(separator: "|")
-                    if !metadata.partialWarnings.isEmpty && store.dismissedWarningSignature != warningSignature {
-                        PartialWarningBanner(
-                            warnings: metadata.partialWarnings,
-                            onDetails: {
-                                store.send(.selectActivityFilter(.errors))
-                                if !store.snapshot.activityLog.isVisible {
-                                    store.send(.toggleSidebar)
-                                }
-                            },
-                            onDismiss: {
-                                withAnimation(Motion.resolve(Motion.snap, reduceMotion: reduceMotion)) {
-                                    store.dismissWarnings(signature: warningSignature)
-                                }
-                            }
-                        )
-                        .transition(Motion.bannerTransition(reduceMotion: reduceMotion))
-                    }
-
-                    if let card = queue.focusedCard {
-                        VStack(alignment: .leading, spacing: 14) {
-                            Text("\(card.kindLabel) · \(card.repositoryFullName)")
-                                .font(Typography.metaMono)
-                                .foregroundStyle(.secondary)
-                            Text(card.title)
-                                .font(Typography.cardTitle)
-                        }
-                        .padding(24)
-                        .frame(maxWidth: Theme.cardMaxWidth, alignment: .leading)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.cardCornerRadius))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Theme.cardCornerRadius)
-                                .stroke(Theme.hairline, lineWidth: 1)
-                        )
-                        .id(card.id)
-                        .transition(Motion.cardTransition(reduceMotion: reduceMotion))
-                    } else {
-                        VStack(spacing: 14) {
-                            CatMascotView(mood: .happy)
-                            CompletionBurstView()
-                            Text("All caught up in \(queue.scopeTitle)")
-                                .font(Typography.cardTitle)
-                            Button("Check Again") {
-                                store.send(.refreshWorkspace)
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    }
-                }
-                .padding(28)
-                .animation(Motion.resolve(Motion.cardSwap, reduceMotion: reduceMotion), value: queue.focusedCard?.id)
+                loadedFocusStage(queue: queue, metadata: metadata, inlineFailure: nil)
             },
-            failure: { error, _, retry in
-                ErrorRecoveryView(
-                    error: error,
-                    retry: retry,
-                    onRetry: { store.send(.refreshWorkspace) },
-                    onOpenActivityLog: {
-                        store.send(.selectActivityFilter(.errors))
-                        if !store.snapshot.activityLog.isVisible {
-                            store.send(.toggleSidebar)
-                        }
-                    }
-                )
+            failure: { error, previous, retry in
+                if let cachedQueue = previous {
+                    loadedFocusStage(
+                        queue: cachedQueue,
+                        metadata: LoadMetadata(
+                            isRefreshing: false,
+                            partialWarnings: [
+                                PartialWarning(id: "fatal-fallback:\(error.title)", source: "sync", message: "\(error.title): \(error.message)"),
+                            ],
+                            isFromCache: true
+                        ),
+                        inlineFailure: (error, retry)
+                    )
+                } else {
+                    ErrorRecoveryView(
+                        error: error,
+                        retry: retry,
+                        onRetry: { handleRetry(retry) },
+                        onOpenActivityLog: openActivityLogErrors
+                    )
+                }
             }
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func loadedFocusStage(
+        queue: FocusQueueSnapshot,
+        metadata: LoadMetadata,
+        inlineFailure: (UIErrorDisplay, RetryDescriptor)?
+    ) -> some View {
+        VStack(spacing: 16) {
+            let warningSignature = metadata.partialWarnings.map(\.id).joined(separator: "|")
+            if !metadata.partialWarnings.isEmpty && store.dismissedWarningSignature != warningSignature {
+                PartialWarningBanner(
+                    warnings: metadata.partialWarnings,
+                    onDetails: openActivityLogErrors,
+                    onDismiss: {
+                        withAnimation(Motion.resolve(Motion.snap, reduceMotion: reduceMotion)) {
+                            store.dismissWarnings(signature: warningSignature)
+                        }
+                    }
+                )
+                .transition(Motion.bannerTransition(reduceMotion: reduceMotion))
+            }
+
+            if let card = queue.focusedCard {
+                FocusCardView(
+                    card: card,
+                    onOpenOnGitHub: { url in store.send(.openExternalURL(url)) },
+                    onSkip: { store.send(.skipFocusedTask) }
+                )
+                .id(card.id)
+                .transition(Motion.cardTransition(reduceMotion: reduceMotion))
+
+                queueFooter(queue: queue, isDegraded: !metadata.partialWarnings.isEmpty || inlineFailure != nil)
+            } else {
+                InboxZeroView(
+                    scopeTitle: queue.scopeTitle,
+                    snoozedCount: queue.snoozedCount,
+                    onCheckAgain: { store.send(.refreshWorkspace) }
+                )
+            }
+        }
+        .padding(28)
+        .animation(Motion.resolve(Motion.cardSwap, reduceMotion: reduceMotion), value: queue.focusedCard?.id)
+    }
+
+    private func queueFooter(queue: FocusQueueSnapshot, isDegraded: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text("1 of \(queue.totalQueuedCount) queued in \(queue.scopeTitle)")
+                .font(Typography.counterMono)
+                .foregroundStyle(.secondary)
+                .contentTransition(.numericText())
+
+            if let nextUp = queue.nextUpSummary {
+                Text("· Next up: \(nextUp)")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            } else if isDegraded {
+                Text("· showing cached + partial live results")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .frame(maxWidth: Theme.cardMaxWidth, alignment: .leading)
+        .padding(.horizontal, 4)
+    }
+
+    private func handleRetry(_ retry: RetryDescriptor) {
+        switch retry.kind {
+        case .refresh:
+            store.send(.refreshWorkspace)
+        case .reauthenticate:
+            store.send(.startDeviceSignIn)
+        case .openSSO(let url):
+            store.send(.openExternalURL(url))
+        }
+    }
+
+    private func openActivityLogErrors() {
+        store.send(.selectActivityFilter(.errors))
+        if !store.snapshot.activityLog.isVisible {
+            store.send(.toggleSidebar)
+        }
     }
 
     private var activitySidebar: some View {

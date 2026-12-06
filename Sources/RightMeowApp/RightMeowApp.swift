@@ -36,6 +36,11 @@ struct RightMeowApp: App {
         .defaultSize(width: 900, height: 660)
         .commands {
             CommandMenu("Focus") {
+                Button("Switch Workspace") {
+                    store.toggleWorkspaceSwitcher()
+                }
+                .keyboardShortcut("k", modifiers: .command)
+
                 Button("Refresh Workspace") {
                     store.send(.refreshWorkspace)
                 }
@@ -163,6 +168,7 @@ private actor AppCoreBridge {
         case .selectActivityFilter(let filter): .selectActivityFilter(filter)
         case .clearActivityLog: .clearActivityLog
         case .skipFocusedTask: .skipFocusedTask
+        case .openExternalURL(let url): .openExternalURL(url)
         }
         await container.handle(coreIntent)
     }

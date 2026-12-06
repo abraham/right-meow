@@ -20,6 +20,7 @@ public actor ScenarioHTTPTransport: HTTPTransport {
     private var copilotTasksResponse: HTTPResponse = HTTPResponse(statusCode: 200, body: Data(#"{"tasks":[]}"#.utf8))
     private var repoCapabilityJSONByRepo: [String: String] = [:]
     private var customRouteOverrides: [(method: String, pathSuffix: String, response: HTTPResponse)] = []
+    private var queuedRoutes: [(method: String, pathSuffix: String, responses: [HTTPResponse])] = []
     private var recordedCalls: [RecordedCall] = []
 
     // Optional async gate to pause WorkspaceWorkQuery mid-flight (testing SWR isRefreshing state).
@@ -43,6 +44,20 @@ public actor ScenarioHTTPTransport: HTTPTransport {
         customRouteOverrides.insert((method.uppercased(), pathSuffix, response), at: 0)
     }
 
+    public func enqueueRoute(method: String, pathSuffix: String, responses: [HTTPResponse]) {
+        queuedRoutes.removeAll { $0.method == method.uppercased() && $0.pathSuffix == pathSuffix }
+        queuedRoutes.append((method.uppercased(), pathSuffix, responses))
+    }
+
+    public func clearWorkNodes() {
+        authoredPRNodes.removeAll()
+        assignedPRNodes.removeAll()
+        reviewPRNodes.removeAll()
+        assignedIssueNodes.removeAll()
+        mentionedNodes.removeAll()
+        graphQLErrors.removeAll()
+    }
+
     public func holdNextWorkQuery() {
         shouldHoldNextWorkRequest = true
     }
@@ -61,7 +76,14 @@ public actor ScenarioHTTPTransport: HTTPTransport {
         let bodyText = String(decoding: request.body ?? Data(), as: UTF8.self)
         recordedCalls.append(RecordedCall(method: request.method.uppercased(), path: request.url.path, bodyText: bodyText))
 
-        // 1. Check explicit scenario route overrides first.
+        // 0. Check queued sequential route responses first (e.g. Device Flow polling).
+        if let idx = queuedRoutes.firstIndex(where: {
+            $0.method == request.method.uppercased() && request.url.path.hasSuffix($0.pathSuffix) && !$0.responses.isEmpty
+        }) {
+            return queuedRoutes[idx].responses.removeFirst()
+        }
+
+        // 1. Check explicit scenario route overrides.
         for override in customRouteOverrides where override.method == request.method.uppercased() && request.url.path.hasSuffix(override.pathSuffix) {
             return override.response
         }

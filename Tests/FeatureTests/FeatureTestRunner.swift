@@ -29,9 +29,16 @@ struct FeatureTestRunner {
         }
 
         let registry = StepRegistry()
+        AuthSteps.register(into: registry)
+        GitHubDataSteps.register(into: registry)
+        FocusQueueSteps.register(into: registry)
+        ActionSteps.register(into: registry)
+        ActivityLogSteps.register(into: registry)
+
         let runner = CucumberRunner(registry: registry)
         let summary = try await runner.run(features: features, reportOutputURL: reportURL)
 
+        #expect(summary.scenariosRun >= 16, "Expected all 7 .feature files to execute scenarios")
         #expect(summary.failures.isEmpty, "Cucumber failures:\n\(summary.failures.joined(separator: "\n"))")
         #expect(fm.fileExists(atPath: reportURL.path))
     }

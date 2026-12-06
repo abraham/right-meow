@@ -39,7 +39,7 @@ public actor AppContainer: AppCoreDriving {
         tokenStore: any TokenStore,
         urlOpener: any URLOpening,
         clipboardCopier: any ClipboardCopying,
-        prioritizer: any TaskPrioritizing = BaselineTaskPrioritizer(),
+        prioritizer: any TaskPrioritizing = RuleBasedPrioritizer(),
         aiPipeline: any AIPipelineExecuting = DisabledAIPipeline(),
         sleep: @escaping AuthCoordinator.SleepFunction = { seconds in
             try await Task.sleep(for: .seconds(seconds))

@@ -43,7 +43,7 @@ public actor WorkspaceCoordinator {
         validatorStore: any HTTPValidatorStore,
         userStateStore: any UserStateStore,
         preferencesStore: any PreferencesStore,
-        prioritizer: any TaskPrioritizing = BaselineTaskPrioritizer(),
+        prioritizer: any TaskPrioritizing = RuleBasedPrioritizer(),
         isFocusPinned: @escaping @Sendable () async -> Bool = { false },
         onUnauthorized: @escaping @Sendable (AuthFailureReason) async -> Void = { _ in },
         now: @escaping NowFunction = Date.init,

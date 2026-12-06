@@ -33,9 +33,17 @@ public actor GitHubAuthClient: GitHubAuthProviding {
 
     public func requestDeviceCode(scopes: [String] = GitHubAuthClient.defaultRequestedScopes) async throws -> DeviceCodeChallenge {
         assertNotMainThread()
+        let trimmedClientID = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedClientID.isEmpty else {
+            throw GitHubAPIError.validationFailed(
+                message: "GitHub OAuth Client ID is not configured. Set RIGHT_MEOW_GITHUB_CLIENT_ID (or RightMeowGitHubClientID in Info.plist) to a GitHub App or OAuth App Client ID with Device Flow enabled.",
+                details: []
+            )
+        }
+
         let url = webBaseURL.appendingPathComponent("login/device/code")
         let body = Self.formEncoded([
-            ("client_id", clientID),
+            ("client_id", trimmedClientID),
             ("scope", scopes.joined(separator: " ")),
         ])
         let request = HTTPRequest(
@@ -50,7 +58,22 @@ public actor GitHubAuthClient: GitHubAuthProviding {
         )
 
         let response = try await executeWithTrace(request, operation: "POST /login/device/code")
+        if response.statusCode == 404 {
+            throw GitHubAPIError.validationFailed(
+                message: "GitHub rejected the OAuth Client ID (HTTP 404). Verify RIGHT_MEOW_GITHUB_CLIENT_ID and ensure Device Flow is enabled on your GitHub OAuth App or GitHub App.",
+                details: []
+            )
+        }
         try Self.throwIfHTTPFailure(response, path: "/login/device/code")
+
+        if let oauthError = try? JSONDecoder().decode(OAuthErrorBodyDTO.self, from: response.body),
+           let code = oauthError.error, !code.isEmpty {
+            let detail = oauthError.errorDescription ?? code
+            throw GitHubAPIError.validationFailed(
+                message: "GitHub Device Flow error (\(code)): \(detail)",
+                details: []
+            )
+        }
 
         let dto: DeviceCodeResponseDTO
         do {
@@ -241,8 +264,8 @@ public actor GitHubAuthClient: GitHubAuthProviding {
 
     private static func throwIfHTTPFailure(_ response: HTTPResponse, path: String) throws {
         guard response.statusCode >= 400 else { return }
-        let message = (try? JSONDecoder().decode(ErrorBodyDTO.self, from: response.body))?.message
-            ?? "HTTP \(response.statusCode)"
+        let errorDTO = try? JSONDecoder().decode(ErrorBodyDTO.self, from: response.body)
+        let message = errorDTO?.message ?? errorDTO?.errorDescription ?? errorDTO?.error ?? "HTTP \(response.statusCode)"
 
         switch response.statusCode {
         case 401:
@@ -358,6 +381,24 @@ private struct OrgDTO: Decodable {
     let login: String
 }
 
+private struct OAuthErrorBodyDTO: Decodable {
+    let error: String?
+    let errorDescription: String?
+
+    enum CodingKeys: String, CodingKey {
+        case error
+        case errorDescription = "error_description"
+    }
+}
+
 private struct ErrorBodyDTO: Decodable {
     let message: String?
+    let error: String?
+    let errorDescription: String?
+
+    enum CodingKeys: String, CodingKey {
+        case message
+        case error
+        case errorDescription = "error_description"
+    }
 }

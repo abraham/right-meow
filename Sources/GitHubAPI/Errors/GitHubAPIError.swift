@@ -10,7 +10,7 @@ public struct GraphQLErrorItem: Equatable, Sendable {
     }
 }
 
-public enum GitHubAPIError: Error, Equatable, Sendable {
+public enum GitHubAPIError: Error, LocalizedError, Equatable, Sendable {
     case unauthorized(message: String)
     case ssoRequired(organization: String?, authorizationURL: URL?)
     case rateLimited(resource: String, resetAt: Date?, isSecondary: Bool)
@@ -22,4 +22,38 @@ public enum GitHubAPIError: Error, Equatable, Sendable {
     case network(code: Int, message: String)
     case decoding(endpoint: String, message: String)
     case notImplemented(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .unauthorized(let message):
+            return message
+        case .ssoRequired(let organization, _):
+            if let organization {
+                return "SAML SSO authorization is required for \(organization)."
+            }
+            return "SAML SSO authorization is required."
+        case .rateLimited(let resource, _, _):
+            return "GitHub API rate limit reached for \(resource)."
+        case .forbidden(let message, let missingScope):
+            if let missingScope {
+                return "\(message) (missing scope: \(missingScope))"
+            }
+            return message
+        case .notFound(let path):
+            return "GitHub endpoint not found (\(path))."
+        case .validationFailed(let message, let details):
+            if details.isEmpty { return message }
+            return "\(message): \(details.joined(separator: "; "))"
+        case .serverError(let statusCode, let message):
+            return message ?? "GitHub server error (HTTP \(statusCode))."
+        case .graphQLErrors(let items):
+            return items.map(\.message).joined(separator: "; ")
+        case .network(_, let message):
+            return message
+        case .decoding(let endpoint, let message):
+            return "Failed to decode response from \(endpoint): \(message)"
+        case .notImplemented(let detail):
+            return detail
+        }
+    }
 }

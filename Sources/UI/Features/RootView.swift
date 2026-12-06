@@ -44,18 +44,113 @@ public struct RootView: View {
     }
 
     private var authenticatedShell: some View {
-        HStack(spacing: 0) {
-            focusStage
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        ZStack(alignment: .bottom) {
+            HStack(spacing: 0) {
+                focusStage
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            if store.snapshot.activityLog.isVisible {
-                Divider()
-                activitySidebar
-                    .frame(width: Theme.sidebarDefaultWidth)
-                    .transition(Motion.drawerTransition(edge: .trailing, reduceMotion: reduceMotion))
+                if store.snapshot.activityLog.isVisible {
+                    Divider()
+                    activitySidebar
+                        .frame(width: Theme.sidebarDefaultWidth)
+                        .transition(Motion.drawerTransition(edge: .trailing, reduceMotion: reduceMotion))
+                }
+            }
+
+            if let toast = store.undoReopenToast {
+                UndoReopenToastView(
+                    toast: toast,
+                    onUndoReopen: {
+                        store.dismissUndoReopenToast()
+                        store.send(.undoCloseReopen(taskID: toast.taskID))
+                    },
+                    onDismiss: {
+                        store.dismissUndoReopenToast()
+                    }
+                )
+                .padding(.bottom, 18)
+                .transition(Motion.bannerTransition(reduceMotion: reduceMotion))
             }
         }
         .animation(Motion.resolve(Motion.drawer, reduceMotion: reduceMotion), value: store.snapshot.activityLog.isVisible)
+        .animation(Motion.resolve(Motion.snap, reduceMotion: reduceMotion), value: store.undoReopenToast)
+        .sheet(
+            isPresented: Binding(
+                get: { store.closeReopenConfirmation != nil },
+                set: { if !$0 { store.closeReopenConfirmation = nil } }
+            )
+        ) {
+            if let confirmation = store.closeReopenConfirmation {
+                CloseReopenConfirmationSheet(
+                    state: confirmation,
+                    actionState: store.snapshot.actionState,
+                    onReasonChange: { reason in
+                        store.closeReopenConfirmation?.issueCloseReason = reason
+                    },
+                    onConfirm: {
+                        store.send(
+                            .confirmCloseOrReopen(
+                                taskID: confirmation.taskID,
+                                isClosing: confirmation.isClosing,
+                                reason: confirmation.kind == .issue && confirmation.isClosing ? confirmation.issueCloseReason : nil
+                            )
+                        )
+                        if confirmation.isClosing {
+                            let label = confirmation.number.map { "#\($0)" } ?? confirmation.entityWord
+                            store.showUndoReopenToast(for: confirmation.taskID, label: label)
+                        }
+                        store.closeReopenConfirmation = nil
+                    },
+                    onCancel: {
+                        store.closeReopenConfirmation = nil
+                    }
+                )
+            }
+        }
+        .sheet(
+            isPresented: Binding(
+                get: { store.copilotDelegation != nil },
+                set: { if !$0 { store.copilotDelegation = nil } }
+            )
+        ) {
+            if let delegation = store.copilotDelegation {
+                CopilotDelegationSheet(
+                    state: delegation,
+                    actionState: store.snapshot.actionState,
+                    onUpdate: { mutate in
+                        guard var updated = store.copilotDelegation else { return }
+                        mutate(&updated)
+                        store.copilotDelegation = updated
+                    },
+                    onSubmit: {
+                        guard let current = store.copilotDelegation else { return }
+                        store.send(.submitCopilotDelegation(current.makeSubmission()))
+                    },
+                    onOpenSettingsURL: { url in
+                        store.send(.openExternalURL(url))
+                    },
+                    onDismiss: {
+                        store.copilotDelegation = nil
+                    }
+                )
+            }
+        }
+        .sheet(
+            isPresented: Binding(
+                get: { store.isManageSnoozedPresented },
+                set: { store.isManageSnoozedPresented = $0 }
+            )
+        ) {
+            ManageSnoozedSheet(
+                items: store.snoozedItems,
+                onWakeItem: { id in
+                    store.send(.unsnoozeTask(id))
+                },
+                onDismiss: {
+                    store.isManageSnoozedPresented = false
+                }
+            )
+        }
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button {
@@ -225,7 +320,49 @@ public struct RootView: View {
             if let card = queue.focusedCard {
                 FocusCardView(
                     card: card,
+                    snoozedCount: queue.snoozedCount,
+                    actionState: store.snapshot.actionState,
+                    inlineComposer: store.inlineComposer,
+                    isSnoozePopoverPresented: Binding(
+                        get: { store.isSnoozePopoverPresented },
+                        set: { store.isSnoozePopoverPresented = $0 }
+                    ),
                     onOpenOnGitHub: { url in store.send(.openExternalURL(url)) },
+                    onOpenComposer: { mode in
+                        store.openInlineComposer(for: card, mode: mode)
+                    },
+                    onComposerModeChange: { mode in
+                        store.inlineComposer?.mode = mode
+                    },
+                    onComposerDraftChange: { text in
+                        store.inlineComposer?.draftText = text
+                    },
+                    onSubmitComposer: {
+                        guard let composer = store.inlineComposer else { return }
+                        if composer.isPR && composer.mode != .commentOnly {
+                            store.send(.submitPRReview(taskID: composer.taskID, mode: composer.mode, body: composer.draftText))
+                        } else {
+                            store.send(.submitComment(taskID: composer.taskID, body: composer.draftText))
+                        }
+                    },
+                    onCloseComposer: {
+                        store.closeInlineComposer()
+                    },
+                    onCloseOrReopen: {
+                        store.openCloseReopenConfirmation(for: card)
+                    },
+                    onMarkRead: {
+                        store.send(.markNotificationRead(taskID: card.id))
+                    },
+                    onDelegateToCopilot: {
+                        store.openCopilotDelegation(for: card)
+                    },
+                    onSnoozePreset: { preset in
+                        store.send(.snoozeFocusedTask(taskID: card.id, until: preset.targetDate(from: Date())))
+                    },
+                    onManageSnoozed: {
+                        store.isManageSnoozedPresented = true
+                    },
                     onSkip: { store.send(.skipFocusedTask) }
                 )
                 .id(card.id)
@@ -236,7 +373,13 @@ public struct RootView: View {
                 InboxZeroView(
                     scopeTitle: queue.scopeTitle,
                     snoozedCount: queue.snoozedCount,
-                    onCheckAgain: { store.send(.refreshWorkspace) }
+                    onCheckAgain: { store.send(.refreshWorkspace) },
+                    onNewCopilotTask: {
+                        store.openCopilotDelegation(for: nil)
+                    },
+                    onViewSnoozed: {
+                        store.isManageSnoozedPresented = true
+                    }
                 )
             }
         }

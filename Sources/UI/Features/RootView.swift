@@ -529,37 +529,26 @@ public struct RootView: View {
     }
 
     private var activitySidebar: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Activity Log")
-                    .font(.headline)
-                Spacer()
-                Button("Clear") {
-                    store.send(.clearActivityLog)
-                }
-                .buttonStyle(.borderless)
+        ActivitySidebarView(
+            snapshot: store.snapshot.activityLog,
+            expandedEntryIDs: store.expandedActivityEntryIDs,
+            didCopyLog: store.didRecentlyCopyActivityLog,
+            onSelectFilter: { filter in
+                store.send(.selectActivityFilter(filter))
+            },
+            onToggleExpand: { id in
+                store.toggleExpandedActivityEntry(id)
+            },
+            onCopyLog: {
+                store.send(.copyActivityLog)
+            },
+            onClearLog: {
+                store.expandedActivityEntryIDs.removeAll()
+                store.send(.clearActivityLog)
+            },
+            onClose: {
+                store.send(.toggleSidebar)
             }
-            .padding([.top, .horizontal], 12)
-
-            if store.snapshot.activityLog.entries.isEmpty {
-                Spacer()
-                Text("No activity recorded yet.")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                Spacer()
-            } else {
-                List(store.snapshot.activityLog.entries) { entry in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(entry.timestampText) · \(entry.categoryLabel)")
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                        Text(entry.summary)
-                            .font(.callout)
-                    }
-                }
-                .listStyle(.plain)
-            }
-        }
-        .background(.regularMaterial)
+        )
     }
 }

@@ -36,6 +36,7 @@ public enum AppIntent: Equatable, Sendable {
     case unsnoozeAll
     case toggleSidebar
     case selectActivityFilter(ActivityFilter)
+    case copyActivityLog
     case clearActivityLog
     case skipFocusedTask
     case openExternalURL(URL)

@@ -408,6 +408,99 @@ struct WorkspaceAndSchedulerTests {
         _ = await refreshCounter.value
         _ = await snoozeCounter.value
     }
+
+    @Test("Monotonic epoch cancellation discards stale workspace responses after rapid workspace switching")
+    func monotonicEpochCancellationOnRapidSwitch() async throws {
+        let personal = WorkspaceScope.personal(ownerLogin: "abraham")
+        let org = WorkspaceScope.organization(login: "acme-org")
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let personalTask = TaskItem(
+            canonicalID: TaskCanonicalID("issue:abraham/right-meow#101"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .issue,
+            number: 101,
+            title: "Stale Personal Issue",
+            url: URL(string: "https://github.com/abraham/right-meow/issues/101")!,
+            authorLogin: "sara",
+            sources: [.assignedIssue],
+            updatedAt: now
+        )
+        let orgTask = TaskItem(
+            canonicalID: TaskCanonicalID("pr:acme-org/api#700"),
+            repoOwner: "acme-org",
+            repoName: "api",
+            kind: .pullRequest,
+            number: 700,
+            title: "Active Org PR",
+            url: URL(string: "https://github.com/acme-org/api/pull/700")!,
+            authorLogin: "sara",
+            sources: [.reviewRequestedDirectly],
+            updatedAt: now
+        )
+
+        let slowPersonalGate = Gate()
+        let syncClient = ControllableSyncClient(
+            workHandler: { scope, _ in
+                if scope == personal {
+                    await slowPersonalGate.wait()
+                    return WorkspaceWorkBatch(assignedIssues: [personalTask])
+                }
+                return WorkspaceWorkBatch(reviewRequestedPRs: [orgTask])
+            }
+        )
+
+        let cache = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.epoch.\(UUID().uuidString)")
+        await prefs.resetToDefaults()
+        let recorder = StateRecorder()
+
+        let coordinator = WorkspaceCoordinator(
+            syncClient: syncClient,
+            cacheStore: cache,
+            validatorStore: cache,
+            userStateStore: userDB,
+            preferencesStore: prefs,
+            now: { now },
+            observer: { await recorder.record($0) }
+        )
+
+        // Start slow Personal load (epoch 1), then immediately switch to acme-org (epoch 2).
+        await coordinator.selectWorkspace(
+            personal,
+            currentUserLogin: "abraham",
+            workspaces: [WorkspaceSummary(scope: personal), WorkspaceSummary(scope: org)],
+            trigger: .workspaceSwitch
+        )
+        await coordinator.selectWorkspace(
+            org,
+            currentUserLogin: "abraham",
+            workspaces: [WorkspaceSummary(scope: personal), WorkspaceSummary(scope: org)],
+            trigger: .workspaceSwitch
+        )
+        await coordinator.waitForActiveSync()
+
+        // Release the slow epoch 1 response after epoch 2 has already settled.
+        await slowPersonalGate.open()
+        try await Task.sleep(for: .milliseconds(25))
+
+        guard let finalState = await recorder.states.last else {
+            Issue.record("Expected recorded workspace states")
+            return
+        }
+        #expect(finalState.activeScope == org)
+        if case .success(let queue, let meta) = finalState.loadState {
+            #expect(!meta.isRefreshing)
+            #expect(queue.scope == org)
+            #expect(queue.focusedTask?.item.number == 700)
+        } else {
+            Issue.record("Expected settled acme-org .success state")
+        }
+
+        await prefs.resetToDefaults()
+    }
 }
 
 private final class LockedDate: @unchecked Sendable {

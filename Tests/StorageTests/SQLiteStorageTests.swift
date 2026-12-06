@@ -233,6 +233,129 @@ struct SQLiteStorageTests {
         #expect(snoozes.first?.title == "Keep me safe")
     }
 
+    @Test("SecretRedactor scrubs GitHub tokens, Bearer headers, query tokens, JWTs, and PEM private keys")
+    func secretRedactorComprehensiveScrubbing() {
+        let classic = "ghp" + "_" + String(repeating: "a", count: 24)
+        let oauth = "gho" + "_" + String(repeating: "b", count: 24)
+        let fineGrained = "github" + "_pat_" + String(repeating: "c", count: 24)
+        let jwt = "eyJabcdefghij.eyJklmnopqrst.uvwxyz0123456789"
+        let bearerValue = "secret_bearer_token_987654321"
+        let authHeader = "Authorization: " + "Bearer " + bearerValue
+        let pemHeader = "-----BEGIN " + "RSA PRIVATE KEY-----"
+        let pemFooter = "-----END " + "RSA PRIVATE KEY-----"
+        let sample = """
+        classic=\(classic)
+        oauth=\(oauth)
+        fg=\(fineGrained)
+        \(authHeader)
+        access_token=raw_access_token_xyz
+        jwt=\(jwt)
+        \(pemHeader)
+        MIIEowIBAAKCAQEA
+        \(pemFooter)
+        """
+
+        let redacted = SecretRedactor.redact(sample)
+        #expect(!redacted.contains(classic))
+        #expect(!redacted.contains(oauth))
+        #expect(!redacted.contains(fineGrained))
+        #expect(!redacted.contains(bearerValue))
+        #expect(!redacted.contains("raw_access_token_xyz"))
+        #expect(!redacted.contains(jwt))
+        #expect(!redacted.contains("MIIEowIBAAKCAQEA"))
+        #expect(redacted.contains("[REDACTED]"))
+    }
+
+    @Test("GitHubCacheDatabase applies write-through optimistic patches and purgeAllCachedData wipes all tables")
+    func optimisticPatchesAndFullPurge() async throws {
+        let db = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let scope = WorkspaceScope.personal(ownerLogin: "abraham")
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let task = TaskItem(
+            canonicalID: TaskCanonicalID("issue:abraham/right-meow#42"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .issue,
+            number: 42,
+            title: "Original Issue",
+            url: URL(string: "https://github.com/abraham/right-meow/issues/42")!,
+            authorLogin: "sara",
+            sources: [.assignedIssue],
+            isOpen: true,
+            updatedAt: now,
+            notificationThreadID: "thread-42"
+        )
+        let notifTask = TaskItem(
+            canonicalID: task.canonicalID,
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .issue,
+            number: 42,
+            title: "Original Issue",
+            url: task.url,
+            authorLogin: "sara",
+            sources: [.unreadNotification(reason: .assign)],
+            isOpen: true,
+            updatedAt: now,
+            notificationThreadID: "thread-42"
+        )
+        try await db.applySourceSync(
+            accountLogin: "abraham",
+            scope: scope,
+            sourceKind: "assigned_issue",
+            items: [task],
+            syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now, isTruncated: false)
+        )
+        try await db.applySourceSync(
+            accountLogin: "abraham",
+            scope: scope,
+            sourceKind: "notifications",
+            items: [notifTask],
+            syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now, isTruncated: false)
+        )
+
+        // 1. Mark notification read clears notificationThreadID & notifications slice while keeping assigned_issue
+        try await db.applyOptimisticPatch(.markNotificationRead(canonicalID: task.canonicalID, scope: scope))
+        var loaded = try await db.loadWorkspaceSnapshot(scope: scope).items
+        #expect(loaded.first?.notificationThreadID == nil)
+        #expect(loaded.first?.sources == [.assignedIssue])
+
+        // 2. Copilot assignment records .queued state and links copilot_tasks source
+        try await db.applyOptimisticPatch(
+            .recordCopilotAssigned(
+                canonicalID: task.canonicalID,
+                scope: scope,
+                taskID: "issue-42",
+                updatedAt: now.addingTimeInterval(60)
+            )
+        )
+        loaded = try await db.loadWorkspaceSnapshot(scope: scope).items
+        #expect(loaded.first?.copilotState == .queued)
+        #expect(loaded.first?.sources.contains(.copilotAgentTask(taskID: "issue-42")) == true)
+
+        // 3. Close and reopen toggle isOpen cleanly
+        try await db.applyOptimisticPatch(.setOpenState(canonicalID: task.canonicalID, isOpen: false, updatedAt: now.addingTimeInterval(120)))
+        #expect(try await db.loadWorkspaceSnapshot(scope: scope).items.first?.isOpen == false)
+        try await db.applyOptimisticPatch(.setOpenState(canonicalID: task.canonicalID, isOpen: true, updatedAt: now.addingTimeInterval(180)))
+        #expect(try await db.loadWorkspaceSnapshot(scope: scope).items.first?.isOpen == true)
+
+        // 4. purgeAllCachedData wipes cached tasks and validators completely
+        let validator = HTTPValidatorRecord(
+            cacheKey: "personal:abraham|notifications",
+            scopeKey: scope.scopeKey,
+            sourceKind: "notifications",
+            requestFingerprint: "GET /notifications",
+            etag: "\"e1\"",
+            fetchedAt: now,
+            nextEligibleAt: now.addingTimeInterval(60)
+        )
+        try await db.upsert(validator)
+        try await db.purgeAllCachedData()
+        #expect(try await db.loadWorkspaceSnapshot(scope: scope).items.isEmpty)
+        #expect(try await db.validator(for: validator.cacheKey) == nil)
+    }
+
     private func makeTask(number: Int, sources: Set<TaskSource>, now: Date) -> TaskItem {
         TaskItem(
             canonicalID: TaskCanonicalID("issue:abraham/right-meow#\(number)"),

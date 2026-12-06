@@ -131,4 +131,28 @@ struct GitHubAuthClientTests {
         let orgs = try await client.fetchOrganizations(token: "gho_test")
         #expect(orgs.map(\.scope.ownerLogin) == ["acme-org", "zeta-org"])
     }
+
+    @Test("Device flow maps expired_token and access_denied terminal poll states without leaking secrets in traces")
+    func deviceFlowTerminalErrorsAndTraceRedaction() async throws {
+        let transport = QueuedHTTPTransport(responses: [
+            HTTPResponse(statusCode: 200, body: Data(#"{"error":"expired_token"}"#.utf8)),
+            HTTPResponse(statusCode: 200, body: Data(#"{"error":"access_denied"}"#.utf8)),
+        ])
+        let traces = TraceRecorder()
+        let client = GitHubAuthClient(
+            transport: transport,
+            clientID: "Iv1.testclient",
+            traceHandler: { await traces.record($0) }
+        )
+
+        #expect(try await client.pollDeviceTokenOnce(deviceCode: "secret_dc_1") == .expiredToken)
+        #expect(try await client.pollDeviceTokenOnce(deviceCode: "secret_dc_2") == .accessDenied)
+
+        let events = await traces.events
+        #expect(events.count == 2)
+        for event in events {
+            #expect(!event.operation.contains("secret_dc_"))
+            #expect(!(event.errorSummary?.contains("secret_dc_") ?? false))
+        }
+    }
 }

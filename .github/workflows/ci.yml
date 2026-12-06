@@ -28,7 +28,7 @@ jobs:
         run: |
           gh extension install github/gh-actions-lock --pin v0.5.1
           gh actions-lock --verify
-      - name: Scan test fixtures for accidental secrets
+      - name: Verify fixtures are redacted & Gherkin syntax is valid
         run: ./scripts/check-fixtures-redacted.sh
 
   build-and-test:

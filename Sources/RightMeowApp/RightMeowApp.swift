@@ -145,7 +145,13 @@ actor AppCoreBridge {
             return
         }
 
-        let clientID = ProcessInfo.processInfo.environment["RIGHT_MEOW_GITHUB_CLIENT_ID"] ?? ""
+        let envClientID = ProcessInfo.processInfo.environment["RIGHT_MEOW_GITHUB_CLIENT_ID"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let plistClientID = (Bundle.main.object(forInfoDictionaryKey: "RightMeowGitHubClientID") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let clientID = !envClientID.isEmpty
+            ? envClientID
+            : (!plistClientID.isEmpty ? plistClientID : AppConfiguration.defaultOAuthClientID)
         let config = AppConfiguration(oauthClientID: clientID, isUITesting: false)
         let transport = URLSessionHTTPTransport()
 

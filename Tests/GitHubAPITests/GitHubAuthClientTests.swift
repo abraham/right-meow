@@ -155,4 +155,39 @@ struct GitHubAuthClientTests {
             #expect(!(event.errorSummary?.contains("secret_dc_") ?? false))
         }
     }
+
+    @Test("requestDeviceCode fails clearly when clientID is empty or GitHub returns device_flow_disabled")
+    func deviceCodeMissingClientIDAndOAuthError() async throws {
+        let transport = QueuedHTTPTransport(responses: [
+            HTTPResponse(
+                statusCode: 200,
+                body: Data(#"{"error":"device_flow_disabled","error_description":"Device flow is not enabled for this OAuth application."}"#.utf8)
+            ),
+            HTTPResponse(statusCode: 404, body: Data(#"{"error":"Not Found"}"#.utf8)),
+        ])
+
+        let unconfiguredClient = GitHubAuthClient(transport: transport, clientID: "   ")
+        do {
+            _ = try await unconfiguredClient.requestDeviceCode()
+            Issue.record("Expected validationFailed when clientID is empty")
+        } catch let error as GitHubAPIError {
+            #expect(error.localizedDescription.contains("RIGHT_MEOW_GITHUB_CLIENT_ID"))
+        }
+        #expect(await transport.recordedRequests.isEmpty)
+
+        let configuredClient = GitHubAuthClient(transport: transport, clientID: "Iv1.disabled")
+        do {
+            _ = try await configuredClient.requestDeviceCode()
+            Issue.record("Expected validationFailed on device_flow_disabled")
+        } catch let error as GitHubAPIError {
+            #expect(error.localizedDescription.contains("Device flow is not enabled"))
+        }
+
+        do {
+            _ = try await configuredClient.requestDeviceCode()
+            Issue.record("Expected validationFailed on HTTP 404 invalid client ID")
+        } catch let error as GitHubAPIError {
+            #expect(error.localizedDescription.contains("HTTP 404"))
+        }
+    }
 }

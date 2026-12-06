@@ -46,6 +46,7 @@ APP_MACOS="$APP_CONTENTS/MacOS"
 ZIP_NAME="RightMeow-${VERSION}-macos.zip"
 ZIP_PATH="$BUILD_DIR/$ZIP_NAME"
 SHA_PATH="$ZIP_PATH.sha256"
+GITHUB_CLIENT_ID="${RIGHT_MEOW_GITHUB_CLIENT_ID:-Ov23ctLPYoMlc3t2I4pm}"
 
 echo "==> Building RightMeow release binary (arm64, version ${VERSION}, build ${BUILD_NUMBER})..."
 swift build -c release --arch arm64 --product RightMeow
@@ -89,6 +90,8 @@ cat > "$APP_CONTENTS/Info.plist" <<PLIST
   <string>26.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>RightMeowGitHubClientID</key>
+  <string>${GITHUB_CLIENT_ID}</string>
 </dict>
 </plist>
 PLIST

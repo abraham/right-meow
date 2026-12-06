@@ -34,49 +34,51 @@ public struct DeviceVerificationView: View {
             Text("Connect your GitHub account")
                 .font(.title2.weight(.semibold))
 
-            VStack(spacing: 10) {
-                Text("1. Copy this verification code:")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+            if !challenge.deviceCode.isEmpty {
+                VStack(spacing: 10) {
+                    Text("1. Copy this verification code:")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
 
-                HStack(spacing: 12) {
-                    Text(challenge.userCode)
-                        .font(Typography.deviceCode)
-                        .tracking(2)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 12)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .stroke(Theme.hairline, lineWidth: 1)
-                        )
-                        .textSelection(.enabled)
-                        .accessibilityIdentifier(UIAccessibilityID.deviceVerificationUserCode)
+                    HStack(spacing: 12) {
+                        Text(challenge.userCode)
+                            .font(Typography.deviceCode)
+                            .tracking(2)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 12)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .stroke(Theme.hairline, lineWidth: 1)
+                            )
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier(UIAccessibilityID.deviceVerificationUserCode)
 
-                    Button(action: onCopyCode) {
-                        HStack(spacing: 5) {
-                            Image(systemName: didCopyCode ? "checkmark" : "doc.on.doc")
-                            Text(didCopyCode ? "Copied" : "Copy")
+                        Button(action: onCopyCode) {
+                            HStack(spacing: 5) {
+                                Image(systemName: didCopyCode ? "checkmark" : "doc.on.doc")
+                                Text(didCopyCode ? "Copied" : "Copy")
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier(UIAccessibilityID.deviceVerificationCopyButton)
+                    }
+                }
+
+                VStack(spacing: 10) {
+                    Text("2. Authorize in your browser:")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+
+                    Button(action: onOpenBrowser) {
+                        HStack(spacing: 6) {
+                            Text("Open github.com/login/device")
+                            Image(systemName: "arrow.up.right")
                         }
                     }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier(UIAccessibilityID.deviceVerificationCopyButton)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
                 }
-            }
-
-            VStack(spacing: 10) {
-                Text("2. Authorize in your browser:")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-
-                Button(action: onOpenBrowser) {
-                    HStack(spacing: 6) {
-                        Text("Open github.com/login/device")
-                        Image(systemName: "arrow.up.right")
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
             }
 
             statusView

@@ -34,7 +34,7 @@ public struct OnboardingView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "lock.shield")
                         .foregroundStyle(.secondary)
-                    Text("Tokens are stored locally in macOS Keychain and never logged.")
+                    Text("Tokens are stored locally in macOS Keychain.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

@@ -11,34 +11,123 @@ public struct UIErrorDisplay: Equatable, Sendable {
     }
 }
 
+public struct ContextBulletSnapshot: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let symbolName: String
+    public let plainText: String
+    public let markdownText: AttributedString?
+    public let tone: ReasonSeverity
+
+    public init(
+        id: String,
+        symbolName: String,
+        plainText: String,
+        markdownText: AttributedString? = nil,
+        tone: ReasonSeverity = .info
+    ) {
+        self.id = id
+        self.symbolName = symbolName
+        self.plainText = plainText
+        self.markdownText = markdownText
+        self.tone = tone
+    }
+}
+
+public struct FocusedTaskDetailInput: Equatable, Sendable {
+    public let headRefName: String?
+    public let baseRefName: String?
+    public let failingCheckNames: [String]
+    public let latestCommentAuthor: String?
+    public let latestCommentBody: String?
+    public let latestCommentUpdatedAt: Date?
+    public let bodyMarkdown: String?
+    public let authorAvatarData: Data?
+
+    public init(
+        headRefName: String? = nil,
+        baseRefName: String? = nil,
+        failingCheckNames: [String] = [],
+        latestCommentAuthor: String? = nil,
+        latestCommentBody: String? = nil,
+        latestCommentUpdatedAt: Date? = nil,
+        bodyMarkdown: String? = nil,
+        authorAvatarData: Data? = nil
+    ) {
+        self.headRefName = headRefName
+        self.baseRefName = baseRefName
+        self.failingCheckNames = failingCheckNames
+        self.latestCommentAuthor = latestCommentAuthor
+        self.latestCommentBody = latestCommentBody
+        self.latestCommentUpdatedAt = latestCommentUpdatedAt
+        self.bodyMarkdown = bodyMarkdown
+        self.authorAvatarData = authorAvatarData
+    }
+}
+
 public struct FocusCardSnapshot: Identifiable, Equatable, Sendable {
     public let id: TaskCanonicalID
+    public let kind: TaskKind
     public let kindLabel: String
     public let repositoryFullName: String
+    public let number: Int?
     public let title: String
     public let url: URL
+    public let isOpen: Bool
+    public let isDraft: Bool
+    public let relativeUpdatedText: String
+    public let diffSummary: String?
+    public let failingChecksSummary: String?
+    public let copilotState: CopilotSessionState?
     public let reasons: [RankingReason]
+    public let contextBullets: [ContextBulletSnapshot]
+    public let markdownSnippet: AttributedString?
     public let sourceLabels: [String]
     public let hasUnreadNotification: Bool
+    public let authorAvatar: DecodedAvatar?
+    public let aiRationale: String?
 
     public init(
         id: TaskCanonicalID,
+        kind: TaskKind = .issue,
         kindLabel: String,
         repositoryFullName: String,
+        number: Int? = nil,
         title: String,
         url: URL,
+        isOpen: Bool = true,
+        isDraft: Bool = false,
+        relativeUpdatedText: String = "",
+        diffSummary: String? = nil,
+        failingChecksSummary: String? = nil,
+        copilotState: CopilotSessionState? = nil,
         reasons: [RankingReason],
+        contextBullets: [ContextBulletSnapshot] = [],
+        markdownSnippet: AttributedString? = nil,
         sourceLabels: [String],
-        hasUnreadNotification: Bool
+        hasUnreadNotification: Bool,
+        authorAvatar: DecodedAvatar? = nil,
+        aiRationale: String? = nil
     ) {
         self.id = id
+        self.kind = kind
         self.kindLabel = kindLabel
         self.repositoryFullName = repositoryFullName
+        self.number = number
         self.title = title
         self.url = url
+        self.isOpen = isOpen
+        self.isDraft = isDraft
+        self.relativeUpdatedText = relativeUpdatedText
+        self.diffSummary = diffSummary
+        self.failingChecksSummary = failingChecksSummary
+        self.copilotState = copilotState
         self.reasons = reasons
+        self.contextBullets = contextBullets
+        self.markdownSnippet = markdownSnippet
         self.sourceLabels = sourceLabels
         self.hasUnreadNotification = hasUnreadNotification
+        self.authorAvatar = authorAvatar
+        self.aiRationale = aiRationale
     }
 }
 
@@ -154,10 +243,12 @@ public struct DisplaySnapshotBuilder: Sendable {
     public func buildFocusQueue(
         scope: WorkspaceScope,
         rankedTasks: [RankedTask],
-        snoozedCount: Int
+        snoozedCount: Int,
+        focusedDetail: FocusedTaskDetailInput? = nil,
+        now: Date = Date()
     ) -> FocusQueueSnapshot {
         assertNotMainThread()
-        let focusedCard = rankedTasks.first.map(buildCard)
+        let focusedCard = rankedTasks.first.map { buildCard(from: $0, detail: focusedDetail, now: now) }
         let nextUpSummary = rankedTasks.dropFirst().first.map { next in
             "\(kindBadge(for: next.item)) (\(next.item.repoOwner)/\(next.item.repoName))"
         }
@@ -199,17 +290,155 @@ public struct DisplaySnapshotBuilder: Sendable {
         )
     }
 
-    private func buildCard(from ranked: RankedTask) -> FocusCardSnapshot {
+    // MARK: - Off-Main Formatting Helpers
+
+    public func formatRelativeTime(_ date: Date, relativeTo now: Date) -> String {
+        assertNotMainThread()
+        let seconds = Int(max(now.timeIntervalSince(date), 0))
+        if seconds < 5 { return "just now" }
+        if seconds < 60 { return "\(seconds)s ago" }
+        let minutes = seconds / 60
+        if minutes < 60 { return "\(minutes)m ago" }
+        let hours = minutes / 60
+        if hours < 24 { return "\(hours)h ago" }
+        let days = hours / 24
+        return "\(days)d ago"
+    }
+
+    public func formatDiffSummary(additions: Int?, deletions: Int?) -> String? {
+        assertNotMainThread()
+        guard let additions, let deletions else { return nil }
+        return "+\(additions) / -\(deletions)"
+    }
+
+    public func formatFailingChecksSummary(_ names: [String]) -> String? {
+        assertNotMainThread()
+        guard !names.isEmpty else { return nil }
+        if names.count <= 3 {
+            return names.joined(separator: ", ")
+        }
+        let head = names.prefix(3).joined(separator: ", ")
+        return "\(head) +\(names.count - 3) more"
+    }
+
+    public func parseMarkdownSnippet(_ raw: String, maxLength: Int = 500) -> AttributedString {
+        assertNotMainThread()
+        let normalized = raw
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let clipped: String
+        if normalized.count > maxLength {
+            clipped = String(normalized.prefix(maxLength)).trimmingCharacters(in: .whitespacesAndNewlines) + "…"
+        } else {
+            clipped = normalized
+        }
+        let options = AttributedString.MarkdownParsingOptions(
+            interpretedSyntax: .inlineOnlyPreservingWhitespace
+        )
+        if let parsed = try? AttributedString(markdown: clipped, options: options) {
+            return parsed
+        }
+        return AttributedString(clipped)
+    }
+
+    private func buildCard(
+        from ranked: RankedTask,
+        detail: FocusedTaskDetailInput?,
+        now: Date
+    ) -> FocusCardSnapshot {
         let item = ranked.item
+        let relativeTime = formatRelativeTime(item.lastHumanActivityAt ?? item.updatedAt, relativeTo: now)
+        let diff = formatDiffSummary(additions: item.prHealth?.additions, deletions: item.prHealth?.deletions)
+        let failingChecks = formatFailingChecksSummary(detail?.failingCheckNames ?? [])
+        let sourceLabels = item.sources.map(sourceLabel).sorted()
+
+        var bullets: [ContextBulletSnapshot] = []
+        if let head = detail?.headRefName, let base = detail?.baseRefName {
+            let suffix = diff.map { "  (\($0))" } ?? ""
+            bullets.append(ContextBulletSnapshot(
+                id: "branch",
+                symbolName: "arrow.triangle.branch",
+                plainText: "Branch: \(head) → \(base)\(suffix)",
+                tone: .info
+            ))
+        } else if let diff {
+            bullets.append(ContextBulletSnapshot(
+                id: "diff",
+                symbolName: "plusminus",
+                plainText: "Changes: \(diff)",
+                tone: .info
+            ))
+        }
+
+        if let failingChecks {
+            bullets.append(ContextBulletSnapshot(
+                id: "failing-checks",
+                symbolName: "xmark.octagon.fill",
+                plainText: "Failing: \(failingChecks)",
+                tone: .critical
+            ))
+        }
+
+        if let copilotState = item.copilotState {
+            bullets.append(ContextBulletSnapshot(
+                id: "copilot-state",
+                symbolName: "sparkles",
+                plainText: "Copilot state: \(copilotState.rawValue) (updated \(relativeTime))",
+                tone: copilotState == .waitingForUser ? .critical : .high
+            ))
+        }
+
+        if let commentAuthor = detail?.latestCommentAuthor,
+           let commentBody = detail?.latestCommentBody,
+           !commentBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let commentAge = detail?.latestCommentUpdatedAt.map { " (\(formatRelativeTime($0, relativeTo: now)))" } ?? ""
+            let prefix = "@\(commentAuthor)\(commentAge): "
+            let parsedComment = parseMarkdownSnippet(prefix + commentBody, maxLength: 220)
+            bullets.append(ContextBulletSnapshot(
+                id: "latest-comment",
+                symbolName: "text.bubble",
+                plainText: prefix + commentBody,
+                markdownText: parsedComment,
+                tone: .normal
+            ))
+        }
+
+        if !sourceLabels.isEmpty {
+            bullets.append(ContextBulletSnapshot(
+                id: "sources",
+                symbolName: "tray.full",
+                plainText: "Sources: \(sourceLabels.joined(separator: " · "))",
+                tone: .info
+            ))
+        }
+
+        let markdownSnippet = detail?.bodyMarkdown
+            .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+            .map { parseMarkdownSnippet($0, maxLength: 420) }
+
+        let decodedAvatar = detail?.authorAvatarData.flatMap { AvatarImageDecoder.decodeDownsampled(from: $0, maxPixelSize: 64) }
+
         return FocusCardSnapshot(
             id: item.canonicalID,
+            kind: item.kind,
             kindLabel: kindBadge(for: item),
             repositoryFullName: "\(item.repoOwner)/\(item.repoName)",
+            number: item.number,
             title: item.title,
             url: item.url,
+            isOpen: item.isOpen,
+            isDraft: item.prHealth?.isDraft ?? false,
+            relativeUpdatedText: relativeTime,
+            diffSummary: diff,
+            failingChecksSummary: failingChecks,
+            copilotState: item.copilotState,
             reasons: Array(ranked.reasons.prefix(3)),
-            sourceLabels: item.sources.map(sourceLabel).sorted(),
-            hasUnreadNotification: item.notificationThreadID != nil
+            contextBullets: bullets,
+            markdownSnippet: markdownSnippet,
+            sourceLabels: sourceLabels,
+            hasUnreadNotification: item.notificationThreadID != nil,
+            authorAvatar: decodedAvatar,
+            aiRationale: ranked.aiAnnotation?.rationale
         )
     }
 

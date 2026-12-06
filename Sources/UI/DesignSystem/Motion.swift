@@ -11,4 +11,28 @@ public enum Motion {
     public static func resolve(_ animation: Animation, reduceMotion: Bool) -> Animation {
         reduceMotion ? reduced : animation
     }
+
+    public static func cardTransition(reduceMotion: Bool) -> AnyTransition {
+        if reduceMotion {
+            return .opacity
+        }
+        return .asymmetric(
+            insertion: .scale(scale: 0.98).combined(with: .opacity),
+            removal: .move(edge: .leading).combined(with: .scale(scale: 0.97)).combined(with: .opacity)
+        )
+    }
+
+    public static func drawerTransition(edge: Edge = .trailing, reduceMotion: Bool) -> AnyTransition {
+        if reduceMotion {
+            return .opacity
+        }
+        return .move(edge: edge).combined(with: .opacity)
+    }
+
+    public static func bannerTransition(reduceMotion: Bool) -> AnyTransition {
+        if reduceMotion {
+            return .opacity
+        }
+        return .move(edge: .top).combined(with: .opacity)
+    }
 }

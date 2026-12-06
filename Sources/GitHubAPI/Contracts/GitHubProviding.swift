@@ -149,10 +149,60 @@ public protocol GitHubAuthProviding: Sendable {
     func fetchOrganizations(token: String) async throws -> [WorkspaceSummary]
 }
 
+public struct PaginatedItems<Value: Sendable>: Sendable {
+    public let items: [Value]
+    public let pagesFetched: Int
+    public let isTruncated: Bool
+
+    public init(items: [Value], pagesFetched: Int = 1, isTruncated: Bool = false) {
+        self.items = items
+        self.pagesFetched = pagesFetched
+        self.isTruncated = isTruncated
+    }
+}
+
+public struct WorkspaceWorkBatch: Equatable, Sendable {
+    public let authoredPRs: [TaskItem]
+    public let assignedPRs: [TaskItem]
+    public let reviewRequestedPRs: [TaskItem]
+    public let assignedIssues: [TaskItem]
+    public let mentionedItems: [TaskItem]
+    public let isTruncatedBySource: [String: Bool]
+    public let partialErrors: [GitHubAPIError]
+    public let rateLimitCost: Int?
+    public let rateLimitRemaining: Int?
+
+    public var allItems: [TaskItem] {
+        authoredPRs + assignedPRs + reviewRequestedPRs + assignedIssues + mentionedItems
+    }
+
+    public init(
+        authoredPRs: [TaskItem] = [],
+        assignedPRs: [TaskItem] = [],
+        reviewRequestedPRs: [TaskItem] = [],
+        assignedIssues: [TaskItem] = [],
+        mentionedItems: [TaskItem] = [],
+        isTruncatedBySource: [String: Bool] = [:],
+        partialErrors: [GitHubAPIError] = [],
+        rateLimitCost: Int? = nil,
+        rateLimitRemaining: Int? = nil
+    ) {
+        self.authoredPRs = authoredPRs
+        self.assignedPRs = assignedPRs
+        self.reviewRequestedPRs = reviewRequestedPRs
+        self.assignedIssues = assignedIssues
+        self.mentionedItems = mentionedItems
+        self.isTruncatedBySource = isTruncatedBySource
+        self.partialErrors = partialErrors
+        self.rateLimitCost = rateLimitCost
+        self.rateLimitRemaining = rateLimitRemaining
+    }
+}
+
 public protocol GitHubSyncProviding: Sendable {
-    func fetchWorkspaceItems(scope: WorkspaceScope, currentUserLogin: String) async throws -> [TaskItem]
-    func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<[TaskItem]>
-    func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<[TaskItem]>
+    func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
+    func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
+    func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
     func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability
     func fetchWorkspaceRepositories(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<[RepositorySummary]>
     func fetchRepoBranches(owner: String, repo: String, validator: HTTPValidator?) async throws -> ConditionalResponse<[String]>

@@ -1,0 +1,706 @@
+import Foundation
+import Testing
+import Domain
+import GitHubAPI
+
+private actor SyncMockTransport: HTTPTransport {
+    private var queue: [Result<HTTPResponse, any Error>]
+    private(set) var requests: [HTTPRequest] = []
+
+    init(responses: [HTTPResponse]) {
+        self.queue = responses.map { .success($0) }
+    }
+
+    init(results: [Result<HTTPResponse, any Error>]) {
+        self.queue = results
+    }
+
+    func send(_ request: HTTPRequest) async throws -> HTTPResponse {
+        requests.append(request)
+        guard !queue.isEmpty else {
+            return HTTPResponse(statusCode: 500)
+        }
+        return try queue.removeFirst().get()
+    }
+}
+
+@Suite("GitHubSyncClient Tests")
+struct GitHubSyncClientTests {
+    private func makeExecutor(
+        transport: any HTTPTransport,
+        tracker: RateLimitTracker = RateLimitTracker(),
+        now: Date = Date(timeIntervalSince1970: 1_700_000_000)
+    ) -> GitHubRequestExecutor {
+        GitHubRequestExecutor(
+            transport: transport,
+            rateLimitTracker: tracker,
+            tokenProvider: { "test-oauth-token" },
+            sleep: { _ in },
+            now: { now }
+        )
+    }
+
+    @Test("Batched 5-alias GraphQL query scopes Personal with user:<login> and decodes PRHealth, direct vs team reviews, and bots")
+    func batchedGraphQLWorkQuery() async throws {
+        let json = """
+        {
+          "data": {
+            "rateLimit": { "cost": 3, "remaining": 4997, "resetAt": "2026-12-06T15:00:00Z" },
+            "authoredPRs": {
+              "pageInfo": { "hasNextPage": false, "endCursor": null },
+              "nodes": [
+                {
+                  "__typename": "PullRequest",
+                  "number": 418,
+                  "title": "Fix org switch race",
+                  "url": "https://github.com/abraham/right-meow/pull/418",
+                  "state": "OPEN",
+                  "isDraft": false,
+                  "updatedAt": "2026-12-06T14:00:00Z",
+                  "additions": 142,
+                  "deletions": 38,
+                  "repository": { "name": "right-meow", "owner": { "login": "abraham" } },
+                  "author": { "login": "abraham", "__typename": "User" },
+                  "mergeable": "CONFLICTING",
+                  "mergeStateStatus": "DIRTY",
+                  "reviewDecision": "CHANGES_REQUESTED",
+                  "reviewRequests": { "nodes": [] },
+                  "commits": {
+                    "nodes": [
+                      {
+                        "commit": {
+                          "statusCheckRollup": {
+                            "state": "FAILURE",
+                            "contexts": {
+                              "nodes": [
+                                { "__typename": "CheckRun", "conclusion": "FAILURE", "status": "COMPLETED" },
+                                { "__typename": "CheckRun", "conclusion": "TIMED_OUT", "status": "COMPLETED" },
+                                { "__typename": "CheckRun", "conclusion": "SUCCESS", "status": "COMPLETED" }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "reviewThreads": { "nodes": [{ "isResolved": false }, { "isResolved": true }] },
+                  "comments": {
+                    "nodes": [{ "author": { "login": "octocat", "__typename": "User" }, "updatedAt": "2026-12-06T14:05:00Z" }]
+                  }
+                }
+              ]
+            },
+            "assignedPRs": {
+              "pageInfo": { "hasNextPage": false, "endCursor": null },
+              "nodes": [
+                {
+                  "__typename": "PullRequest",
+                  "number": 419,
+                  "title": "Bump deps",
+                  "url": "https://github.com/abraham/right-meow/pull/419",
+                  "state": "OPEN",
+                  "isDraft": true,
+                  "updatedAt": "2026-12-06T13:00:00Z",
+                  "repository": { "name": "right-meow", "owner": { "login": "abraham" } },
+                  "author": { "login": "dependabot", "__typename": "Bot" },
+                  "mergeable": "UNKNOWN",
+                  "mergeStateStatus": "UNKNOWN",
+                  "reviewDecision": null,
+                  "reviewRequests": { "nodes": [] },
+                  "commits": { "nodes": [] },
+                  "reviewThreads": { "nodes": [] },
+                  "comments": { "nodes": [] }
+                }
+              ]
+            },
+            "reviewRequestedPRs": {
+              "pageInfo": { "hasNextPage": false, "endCursor": null },
+              "nodes": [
+                {
+                  "__typename": "PullRequest",
+                  "number": 420,
+                  "title": "Team review PR",
+                  "url": "https://github.com/abraham/right-meow/pull/420",
+                  "state": "OPEN",
+                  "isDraft": false,
+                  "updatedAt": "2026-12-06T13:30:00Z",
+                  "repository": { "name": "right-meow", "owner": { "login": "abraham" } },
+                  "author": { "login": "sara", "__typename": "User" },
+                  "mergeable": "MERGEABLE",
+                  "mergeStateStatus": "CLEAN",
+                  "reviewDecision": "REVIEW_REQUIRED",
+                  "reviewRequests": {
+                    "nodes": [
+                      { "requestedReviewer": { "__typename": "Team", "slug": "platform-core" } }
+                    ]
+                  },
+                  "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS", "contexts": { "nodes": [] } } } }] },
+                  "reviewThreads": { "nodes": [] },
+                  "comments": { "nodes": [] }
+                }
+              ]
+            },
+            "assignedIssues": {
+              "pageInfo": { "hasNextPage": false, "endCursor": null },
+              "nodes": [
+                {
+                  "__typename": "Issue",
+                  "number": 101,
+                  "title": "Add keyboard shortcuts",
+                  "url": "https://github.com/abraham/right-meow/issues/101",
+                  "state": "OPEN",
+                  "updatedAt": "2026-12-06T12:00:00Z",
+                  "repository": { "name": "right-meow", "owner": { "login": "abraham" } },
+                  "author": { "login": "abraham", "__typename": "User" },
+                  "comments": { "nodes": [] }
+                }
+              ]
+            },
+            "mentionedItems": {
+              "pageInfo": { "hasNextPage": false, "endCursor": null },
+              "nodes": []
+            }
+          }
+        }
+        """
+
+        let transport = SyncMockTransport(responses: [HTTPResponse(statusCode: 200, body: Data(json.utf8))])
+        let tracker = RateLimitTracker()
+        let client = GitHubSyncClient(executor: makeExecutor(transport: transport, tracker: tracker))
+
+        let batch = try await client.fetchWorkspaceWork(scope: .personal(ownerLogin: "abraham"), currentUserLogin: "abraham")
+
+        // Verify GraphQL request carried user:abraham qualifier.
+        let sentBody = try #require(await transport.requests.first?.body)
+        let sentText = String(decoding: sentBody, as: UTF8.self)
+        #expect(sentText.contains("user:abraham"))
+        #expect(batch.rateLimitCost == 3)
+        #expect(batch.rateLimitRemaining == 4997)
+        #expect(await tracker.snapshot(for: "graphql")?.remaining == 4997)
+
+        // Authored PR #418 health & signals
+        let pr418 = try #require(batch.authoredPRs.first)
+        #expect(pr418.canonicalID == TaskCanonicalID("pr:abraham/right-meow#418"))
+        #expect(pr418.prHealth?.mergeableState == .known(.conflicting))
+        #expect(pr418.prHealth?.checksState == .known(.failing(count: 2)))
+        #expect(pr418.prHealth?.reviewDecision == .known(.changesRequested))
+        #expect(pr418.prHealth?.hasUnresolvedReviewThreads == .known(true))
+        #expect(pr418.lastActivityByCurrentUser == false)
+
+        // Assigned PR #419 bot & UNKNOWN mergeable -> .unknown("computing")
+        let pr419 = try #require(batch.assignedPRs.first)
+        #expect(pr419.isAuthorBot == true)
+        #expect(pr419.prHealth?.isDraft == true)
+        #expect(pr419.prHealth?.mergeableState == .unknown(reason: "computing"))
+
+        // Review requested via team slug
+        let pr420 = try #require(batch.reviewRequestedPRs.first)
+        #expect(pr420.sources == [.reviewRequestedViaTeam(teamSlug: "platform-core")])
+        #expect(pr420.prHealth?.checksState == .known(.passing))
+
+        // Assigned issue #101
+        let issue101 = try #require(batch.assignedIssues.first)
+        #expect(issue101.canonicalID == TaskCanonicalID("issue:abraham/right-meow#101"))
+        #expect(issue101.lastActivityByCurrentUser == true)
+    }
+
+    @Test("GraphQL partial FORBIDDEN SAML SSO error returns valid data alongside partialErrors and cursor pagination respects maxGraphQLPages")
+    func graphQLPartialErrorsAndPaginationCap() async throws {
+        let page1 = """
+        {
+          "data": {
+            "rateLimit": { "cost": 2, "remaining": 4990, "resetAt": "2026-12-06T15:00:00Z" },
+            "authoredPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+            "assignedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+            "reviewRequestedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+            "assignedIssues": {
+              "pageInfo": { "hasNextPage": true, "endCursor": "cursor_1" },
+              "nodes": [
+                {
+                  "__typename": "Issue",
+                  "number": 1,
+                  "title": "First",
+                  "url": "https://github.com/acme-org/api/issues/1",
+                  "state": "OPEN",
+                  "updatedAt": "2026-12-06T12:00:00Z",
+                  "repository": { "name": "api", "owner": { "login": "acme-org" } },
+                  "author": { "login": "sara", "__typename": "User" },
+                  "comments": { "nodes": [] }
+                }
+              ]
+            },
+            "mentionedItems": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] }
+          },
+          "errors": [
+            { "type": "FORBIDDEN", "message": "Resource protected by organization SAML enforcement." }
+          ]
+        }
+        """
+        let page2 = """
+        {
+          "data": {
+            "rateLimit": { "cost": 1, "remaining": 4989, "resetAt": "2026-12-06T15:00:00Z" },
+            "search": {
+              "pageInfo": { "hasNextPage": true, "endCursor": "cursor_2" },
+              "nodes": [
+                {
+                  "__typename": "Issue",
+                  "number": 2,
+                  "title": "Second",
+                  "url": "https://github.com/acme-org/api/issues/2",
+                  "state": "OPEN",
+                  "updatedAt": "2026-12-06T12:00:00Z",
+                  "repository": { "name": "api", "owner": { "login": "acme-org" } },
+                  "author": { "login": "sara", "__typename": "User" },
+                  "comments": { "nodes": [] }
+                }
+              ]
+            }
+          }
+        }
+        """
+
+        let transport = SyncMockTransport(responses: [
+            HTTPResponse(statusCode: 200, body: Data(page1.utf8)),
+            HTTPResponse(statusCode: 200, body: Data(page2.utf8)),
+        ])
+        let client = GitHubSyncClient(executor: makeExecutor(transport: transport), maxGraphQLPages: 2)
+
+        let batch = try await client.fetchWorkspaceWork(scope: .organization(login: "acme-org"), currentUserLogin: "abraham")
+        #expect(batch.assignedIssues.map(\.number) == [1, 2])
+        #expect(batch.isTruncatedBySource["assigned_issue"] == true)
+        #expect(batch.partialErrors == [.ssoRequired(organization: nil, authorizationURL: nil)])
+    }
+
+    @Test("Conditional REST GET /notifications sends If-Modified-Since, returns .notModified on 304, and canonicalizes PR/Issue/Discussion subjects")
+    func notificationsConditionalAndCanonicalization() async throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let notifJSON = """
+        [
+          {
+            "id": "thread_1",
+            "reason": "mention",
+            "unread": true,
+            "updated_at": "2026-12-06T14:00:00Z",
+            "subject": {
+              "title": "Fix pagination race",
+              "url": "https://api.github.com/repos/abraham/right-meow/pulls/418",
+              "type": "PullRequest"
+            },
+            "repository": {
+              "name": "right-meow",
+              "html_url": "https://github.com/abraham/right-meow",
+              "owner": { "login": "abraham" }
+            }
+          },
+          {
+            "id": "thread_2",
+            "reason": "subscribed",
+            "unread": true,
+            "updated_at": "2026-12-06T13:00:00Z",
+            "subject": {
+              "title": "Release v1.0 discussion",
+              "url": null,
+              "type": "Discussion"
+            },
+            "repository": {
+              "name": "right-meow",
+              "html_url": "https://github.com/abraham/right-meow",
+              "owner": { "login": "abraham" }
+            }
+          }
+        ]
+        """
+
+        let transport = SyncMockTransport(responses: [
+            HTTPResponse(
+                statusCode: 200,
+                headers: [
+                    "Last-Modified": "Sun, 06 Dec 2026 14:00:00 GMT",
+                    "X-Poll-Interval": "90",
+                    "ETag": "\"notif-v1\"",
+                ],
+                body: Data(notifJSON.utf8)
+            ),
+            HTTPResponse(statusCode: 304),
+        ])
+        let client = GitHubSyncClient(executor: makeExecutor(transport: transport, now: now), now: { now })
+
+        let first = try await client.fetchNotifications(validator: nil)
+        guard case .modified(let page, let validator) = first else {
+            Issue.record("Expected .modified on first fetch")
+            return
+        }
+        #expect(page.items.count == 2)
+        #expect(page.items[0].canonicalID == TaskCanonicalID("pr:abraham/right-meow#418"))
+        #expect(page.items[0].url == URL(string: "https://github.com/abraham/right-meow/pull/418"))
+        #expect(page.items[0].notificationThreadID == "thread_1")
+        #expect(page.items[0].sources.contains(.directMention))
+        #expect(page.items[1].canonicalID == TaskCanonicalID("notif:thread_2"))
+        #expect(page.items[1].kind == .notificationOnly)
+        #expect(validator?.pollIntervalSeconds == 90)
+        #expect(validator?.nextEligibleAt == now.addingTimeInterval(90))
+
+        // Second call sends If-Modified-Since & ETag and receives 304.
+        let second = try await client.fetchNotifications(validator: validator)
+        if case .notModified = second {
+            #expect(true)
+        } else {
+            Issue.record("Expected .notModified on 304 response")
+        }
+        let secondHeaders = try #require(await transport.requests.last?.headers)
+        #expect(secondHeaders["If-Modified-Since"] == "Sun, 06 Dec 2026 14:00:00 GMT")
+        #expect(secondHeaders["If-None-Match"] == "\"notif-v1\"")
+    }
+
+    @Test("GET /agents/tasks filters by scope, links PR artifacts, handles unknown future states, and tightens TTL when active")
+    func copilotTasksMappingAndTTL() async throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let tasksJSON = """
+        {
+          "tasks": [
+            {
+              "id": "task-1",
+              "name": "Add Retry-After parsing",
+              "state": "waiting_for_user",
+              "html_url": "https://github.com/acme-org/api/copilot/tasks/task-1",
+              "artifacts": [
+                { "provider": "github", "type": "pull", "data": { "id": 892 } }
+              ],
+              "updated_at": "2026-12-06T14:10:00Z"
+            },
+            {
+              "id": "task-2",
+              "name": "Standalone planning task",
+              "state": "in_progress",
+              "url": "https://api.github.com/agents/repos/acme-org/api/tasks/task-2",
+              "artifacts": [],
+              "updated_at": "2026-12-06T14:11:00Z"
+            },
+            {
+              "id": "task-3",
+              "name": "Future state task",
+              "state": "needs_approval_v2",
+              "html_url": "https://github.com/acme-org/api/copilot/tasks/task-3",
+              "artifacts": [],
+              "updated_at": "2026-12-06T14:12:00Z"
+            },
+            {
+              "id": "task-other-org",
+              "name": "Should be filtered out",
+              "state": "waiting_for_user",
+              "html_url": "https://github.com/other-org/repo/copilot/tasks/task-other-org",
+              "artifacts": [],
+              "updated_at": "2026-12-06T14:12:00Z"
+            }
+          ]
+        }
+        """
+
+        let transport = SyncMockTransport(responses: [
+            HTTPResponse(statusCode: 200, headers: ["ETag": "\"cop-1\""], body: Data(tasksJSON.utf8)),
+        ])
+        let client = GitHubSyncClient(executor: makeExecutor(transport: transport, now: now), now: { now })
+
+        let response = try await client.fetchCopilotTasks(scope: .organization(login: "acme-org"), validator: nil)
+        guard case .modified(let page, let validator) = response else {
+            Issue.record("Expected .modified")
+            return
+        }
+
+        #expect(page.items.count == 3)
+        // task-1 linked to PR #892 merges into canonical PR key!
+        #expect(page.items[0].canonicalID == TaskCanonicalID("pr:acme-org/api#892"))
+        #expect(page.items[0].kind == .pullRequest)
+        #expect(page.items[0].copilotState == .waitingForUser)
+        #expect(page.items[0].linkedPRNumber == 892)
+        // task-2 standalone without PR
+        #expect(page.items[1].canonicalID == TaskCanonicalID("copilot:task-2"))
+        #expect(page.items[1].kind == .copilotSession)
+        #expect(page.items[1].copilotState == .inProgress)
+        // task-3 unknown future state decodes leniently without crashing
+        #expect(page.items[2].copilotState == .unknown)
+        // Active in_progress session tightens poll interval to 15s
+        #expect(validator?.pollIntervalSeconds == 15)
+    }
+
+    @Test("Idempotent reads retry transient 503 twice and succeed on attempt 3, while 429 never retries")
+    func transientRetryAndRateLimitNoRetry() async throws {
+        let retryTransport = SyncMockTransport(responses: [
+            HTTPResponse(statusCode: 503),
+            HTTPResponse(statusCode: 503),
+            HTTPResponse(statusCode: 200, body: Data("[]".utf8)),
+        ])
+        let retryClient = GitHubSyncClient(executor: makeExecutor(transport: retryTransport))
+        let res = try await retryClient.fetchNotifications(validator: nil)
+        if case .modified(let page, _) = res {
+            #expect(page.items.isEmpty)
+        } else {
+            Issue.record("Expected .modified after retries")
+        }
+        #expect(await retryTransport.requests.count == 3)
+
+        let rateLimitTransport = SyncMockTransport(responses: [
+            HTTPResponse(statusCode: 429, headers: ["Retry-After": "60"], body: Data(#"{"message":"Secondary rate limit"}"#.utf8)),
+        ])
+        let rlClient = GitHubSyncClient(executor: makeExecutor(transport: rateLimitTransport))
+        await #expect(throws: GitHubAPIError.self) {
+            _ = try await rlClient.fetchNotifications(validator: nil)
+        }
+        #expect(await rateLimitTransport.requests.count == 1)
+    }
+
+    @Test("GraphQL org query verifies org:<login>, direct user review request, mentionedItems, and throws on data-less GraphQL errors")
+    func graphQLDirectReviewMentionsAndFatalError() async throws {
+        let okJSON = """
+        {
+          "data": {
+            "rateLimit": { "cost": 2, "remaining": 4995, "resetAt": "2026-12-06T15:00:00Z" },
+            "authoredPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+            "assignedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+            "reviewRequestedPRs": {
+              "pageInfo": { "hasNextPage": false, "endCursor": null },
+              "nodes": [
+                {
+                  "__typename": "PullRequest",
+                  "number": 501,
+                  "title": "Direct review PR",
+                  "url": "https://github.com/acme-org/api/pull/501",
+                  "state": "OPEN",
+                  "isDraft": false,
+                  "updatedAt": "2026-12-06T14:00:00Z",
+                  "repository": { "name": "api", "owner": { "login": "acme-org" } },
+                  "author": { "login": "sara", "__typename": "User" },
+                  "mergeable": "MERGEABLE",
+                  "mergeStateStatus": "BEHIND",
+                  "reviewDecision": "APPROVED",
+                  "reviewRequests": {
+                    "nodes": [
+                      { "requestedReviewer": { "__typename": "User", "login": "ABRAHAM" } },
+                      { "requestedReviewer": { "__typename": "Team", "slug": "backend" } }
+                    ]
+                  },
+                  "commits": {
+                    "nodes": [
+                      {
+                        "commit": {
+                          "statusCheckRollup": {
+                            "state": "ERROR",
+                            "contexts": {
+                              "nodes": [
+                                { "__typename": "StatusContext", "state": "ERROR" }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "reviewThreads": { "nodes": [{ "isResolved": true }] },
+                  "comments": { "nodes": [] }
+                }
+              ]
+            },
+            "assignedIssues": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+            "mentionedItems": {
+              "pageInfo": { "hasNextPage": false, "endCursor": null },
+              "nodes": [
+                {
+                  "__typename": "Issue",
+                  "number": 884,
+                  "title": "Webhook 0-byte payload",
+                  "url": "https://github.com/acme-org/api/issues/884",
+                  "state": "OPEN",
+                  "updatedAt": "2026-12-06T14:15:00Z",
+                  "repository": { "name": "api", "owner": { "login": "acme-org" } },
+                  "author": { "login": "sara", "__typename": "User" },
+                  "comments": { "nodes": [] }
+                }
+              ]
+            }
+          }
+        }
+        """
+        let fatalGraphQLError = """
+        {
+          "data": null,
+          "errors": [{ "type": "RATE_LIMITED", "message": "API rate limit exceeded" }]
+        }
+        """
+
+        let transport = SyncMockTransport(responses: [
+            HTTPResponse(statusCode: 200, body: Data(okJSON.utf8)),
+            HTTPResponse(statusCode: 200, body: Data(fatalGraphQLError.utf8)),
+        ])
+        let client = GitHubSyncClient(executor: makeExecutor(transport: transport))
+
+        let batch = try await client.fetchWorkspaceWork(scope: .organization(login: "acme-org"), currentUserLogin: "abraham")
+        let sentBody = try #require(await transport.requests.first?.body)
+        #expect(String(decoding: sentBody, as: UTF8.self).contains("org:acme-org"))
+
+        let pr501 = try #require(batch.reviewRequestedPRs.first)
+        #expect(pr501.sources == [.reviewRequestedDirectly])
+        #expect(pr501.prHealth?.mergeableState == .known(.behind))
+        #expect(pr501.prHealth?.reviewDecision == .known(.approved))
+        #expect(pr501.prHealth?.checksState == .known(.failing(count: 1)))
+        #expect(pr501.prHealth?.hasUnresolvedReviewThreads == .known(false))
+
+        let issue884 = try #require(batch.mentionedItems.first)
+        #expect(issue884.canonicalID == TaskCanonicalID("issue:acme-org/api#884"))
+        #expect(issue884.sources == [.directMention])
+
+        // Data-less GraphQL error throws mapped error.
+        await #expect(throws: GitHubAPIError.rateLimited(resource: "graphql", resetAt: nil, isSecondary: false)) {
+            _ = try await client.fetchWorkspaceWork(scope: .organization(login: "acme-org"), currentUserLogin: "abraham")
+        }
+    }
+
+    @Test("GET /notifications clamps X-Poll-Interval to 60s, canonicalizes Issue URLs, and marks isTruncated at maxRESTPages")
+    func notificationsPaginationAndPollClamp() async throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let page1 = """
+        [
+          {
+            "id": "t1",
+            "reason": "assign",
+            "unread": true,
+            "updated_at": "2026-12-06T14:00:00Z",
+            "subject": {
+              "title": "Issue 884",
+              "url": "https://api.github.com/repos/acme-org/payments/issues/884",
+              "type": "Issue"
+            },
+            "repository": { "name": "payments", "owner": { "login": "acme-org" } }
+          }
+        ]
+        """
+        let page2 = """
+        [
+          {
+            "id": "t2",
+            "reason": "review_requested",
+            "unread": true,
+            "updated_at": "2026-12-06T14:01:00Z",
+            "subject": {
+              "title": "PR 900",
+              "url": "https://api.github.com/repos/acme-org/payments/pulls/900",
+              "type": "PullRequest"
+            },
+            "repository": { "name": "payments", "owner": { "login": "acme-org" } }
+          }
+        ]
+        """
+
+        let transport = SyncMockTransport(responses: [
+            HTTPResponse(
+                statusCode: 200,
+                headers: [
+                    "X-Poll-Interval": "15",
+                    "Link": #"<https://api.github.com/notifications?page=2>; rel="next""#,
+                ],
+                body: Data(page1.utf8)
+            ),
+            HTTPResponse(
+                statusCode: 200,
+                headers: [
+                    "Link": #"<https://api.github.com/notifications?page=3>; rel="next""#,
+                ],
+                body: Data(page2.utf8)
+            ),
+        ])
+        let client = GitHubSyncClient(executor: makeExecutor(transport: transport, now: now), maxRESTPages: 2, now: { now })
+
+        let res = try await client.fetchNotifications(validator: nil)
+        guard case .modified(let page, let validator) = res else {
+            Issue.record("Expected .modified")
+            return
+        }
+        #expect(page.pagesFetched == 2)
+        #expect(page.isTruncated == true)
+        #expect(page.items.count == 2)
+        #expect(page.items[0].canonicalID == TaskCanonicalID("issue:acme-org/payments#884"))
+        #expect(page.items[0].kind == .issue)
+        #expect(page.items[0].url == URL(string: "https://github.com/acme-org/payments/issues/884"))
+        #expect(page.items[1].sources.contains(.reviewRequestedDirectly))
+        // X-Poll-Interval: 15 clamped up to 60s minimum.
+        #expect(validator?.pollIntervalSeconds == 60)
+    }
+
+    @Test("GET /agents/tasks handles 304, 30s idle TTL, top-level array payload, and 403/404 errors without retrying")
+    func copilotTasks304ArrayAndErrors() async throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let arrayPayload = """
+        [
+          {
+            "id": "task-done",
+            "prompt": "Fix lint",
+            "state": "completed",
+            "repository": { "full_name": "abraham/right-meow" },
+            "updated_at": "2026-12-06T14:00:00Z"
+          }
+        ]
+        """
+
+        let transport = SyncMockTransport(responses: [
+            HTTPResponse(statusCode: 200, headers: ["ETag": "\"et-1\""], body: Data(arrayPayload.utf8)),
+            HTTPResponse(statusCode: 304),
+            HTTPResponse(statusCode: 404, body: Data(#"{"message":"Not Found"}"#.utf8)),
+        ])
+        let client = GitHubSyncClient(executor: makeExecutor(transport: transport, now: now), now: { now })
+        let scope = WorkspaceScope.personal(ownerLogin: "abraham")
+
+        let first = try await client.fetchCopilotTasks(scope: scope, validator: nil)
+        guard case .modified(let page, let validator) = first else {
+            Issue.record("Expected .modified")
+            return
+        }
+        #expect(page.items.count == 1)
+        #expect(page.items[0].copilotState == .completed)
+        #expect(validator?.pollIntervalSeconds == 30)
+
+        let second = try await client.fetchCopilotTasks(scope: scope, validator: validator)
+        if case .notModified = second {
+            #expect(true)
+        } else {
+            Issue.record("Expected .notModified")
+        }
+        #expect(await transport.requests[1].headers["If-None-Match"] == "\"et-1\"")
+
+        await #expect(throws: GitHubAPIError.notFound(path: "GET /agents/tasks")) {
+            _ = try await client.fetchCopilotTasks(scope: scope, validator: nil)
+        }
+        #expect(await transport.requests.count == 3)
+    }
+
+    @Test("GitHubRequestExecutor rejects missing token without sending HTTP and never retries non-idempotent writes")
+    func executorAuthAndNoWriteRetry() async throws {
+        let transport = SyncMockTransport(responses: [HTTPResponse(statusCode: 503)])
+        let noTokenExecutor = GitHubRequestExecutor(
+            transport: transport,
+            tokenProvider: { nil },
+            sleep: { _ in }
+        )
+        await #expect(throws: GitHubAPIError.unauthorized(message: "Missing GitHub OAuth token.")) {
+            _ = try await noTokenExecutor.execute(
+                method: "GET",
+                url: URL(string: "https://api.github.com/notifications")!,
+                operation: "GET /notifications",
+                isIdempotentRead: true
+            )
+        }
+        #expect(await transport.requests.isEmpty)
+
+        // Non-idempotent write makes strictly 1 attempt on 503 (never duplicates mutations).
+        let writeExecutor = makeExecutor(transport: transport)
+        await #expect(throws: GitHubAPIError.serverError(statusCode: 503, message: "HTTP 503")) {
+            _ = try await writeExecutor.execute(
+                method: "POST",
+                url: URL(string: "https://api.github.com/repos/a/b/issues/1/comments")!,
+                operation: "POST /repos/a/b/issues/1/comments",
+                body: Data(#"{"body":"hi"}"#.utf8),
+                isIdempotentRead: false
+            )
+        }
+        #expect(await transport.requests.count == 1)
+    }
+}

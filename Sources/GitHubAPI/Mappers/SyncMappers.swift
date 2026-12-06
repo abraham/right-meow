@@ -1,0 +1,392 @@
+import Foundation
+import Domain
+
+enum WorkAliasKind {
+    case authoredPR
+    case assignedPR
+    case reviewRequestedPR
+    case assignedIssue
+    case mentioned
+}
+
+enum SyncMappers {
+    static func parseISO8601(_ string: String?) -> Date? {
+        guard let string, !string.isEmpty else { return nil }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: string) {
+            return date
+        }
+        let standard = ISO8601DateFormatter()
+        standard.formatOptions = [.withInternetDateTime]
+        return standard.date(from: string)
+    }
+
+    static func mapGraphQLErrors(_ errors: [GraphQLResponseErrorDTO]) -> [GitHubAPIError] {
+        guard !errors.isEmpty else { return [] }
+        var mapped: [GitHubAPIError] = []
+        var generic: [GraphQLErrorItem] = []
+
+        for err in errors {
+            let lower = err.message.lowercased()
+            if err.type == "FORBIDDEN" && (lower.contains("saml") || lower.contains("sso")) {
+                mapped.append(.ssoRequired(organization: nil, authorizationURL: nil))
+            } else if err.type == "RATE_LIMITED" || lower.contains("rate limit") {
+                mapped.append(.rateLimited(resource: "graphql", resetAt: nil, isSecondary: false))
+            } else {
+                generic.append(GraphQLErrorItem(type: err.type, message: err.message))
+            }
+        }
+        if !generic.isEmpty {
+            mapped.append(.graphQLErrors(generic))
+        }
+        return mapped
+    }
+
+    static func mapWorkNode(
+        _ node: WorkNodeDTO,
+        alias: WorkAliasKind,
+        currentUserLogin: String
+    ) -> TaskItem? {
+        guard let repo = node.repository,
+              let number = node.number,
+              let title = node.title,
+              let urlStr = node.url,
+              let url = URL(string: urlStr),
+              let updatedAt = parseISO8601(node.updatedAt)
+        else {
+            return nil
+        }
+
+        let isPR = node.typeName == "PullRequest"
+        let kind: TaskKind = isPR ? .pullRequest : .issue
+        let ownerLower = repo.owner.login.lowercased()
+        let repoLower = repo.name.lowercased()
+        let canonicalID = TaskCanonicalID("\(isPR ? "pr" : "issue"):\(ownerLower)/\(repoLower)#\(number)")
+
+        let authorLogin = node.author?.login ?? "unknown"
+        let isAuthorBot = (node.author?.typeName == "Bot") || authorLogin.hasSuffix("[bot]")
+        let isOpen = (node.state?.uppercased() ?? "OPEN") == "OPEN"
+
+        let latestComment = node.comments?.nodes.compactMap { $0 }.last
+        let latestCommentDate = parseISO8601(latestComment?.updatedAt)
+        let latestCommentAuthor = latestComment?.author?.login
+        let latestCommentIsBot = (latestComment?.author?.typeName == "Bot")
+            || (latestCommentAuthor?.hasSuffix("[bot]") ?? false)
+
+        let lastHumanActivityAt: Date?
+        if let commentDate = latestCommentDate, !latestCommentIsBot {
+            lastHumanActivityAt = commentDate
+        } else if !isAuthorBot {
+            lastHumanActivityAt = updatedAt
+        } else {
+            lastHumanActivityAt = nil
+        }
+
+        let lastActorLogin = latestCommentAuthor ?? authorLogin
+        let lastActivityByCurrentUser = lastActorLogin.caseInsensitiveCompare(currentUserLogin) == .orderedSame
+
+        var sources: Set<TaskSource> = []
+        switch alias {
+        case .authoredPR:
+            sources.insert(.authoredPR)
+        case .assignedPR:
+            sources.insert(.assignedPR)
+        case .assignedIssue:
+            sources.insert(.assignedIssue)
+        case .mentioned:
+            sources.insert(.directMention)
+        case .reviewRequestedPR:
+            let reqSources = extractReviewRequestSources(
+                from: node.reviewRequests,
+                currentUserLogin: currentUserLogin
+            )
+            sources.formUnion(reqSources)
+        }
+
+        let prHealth: PRHealth? = isPR ? mapPRHealth(from: node) : nil
+
+        return TaskItem(
+            canonicalID: canonicalID,
+            repoOwner: repo.owner.login,
+            repoName: repo.name,
+            kind: kind,
+            number: number,
+            title: title,
+            url: url,
+            authorLogin: authorLogin,
+            isAuthorBot: isAuthorBot,
+            sources: sources,
+            isOpen: isOpen,
+            updatedAt: updatedAt,
+            lastHumanActivityAt: lastHumanActivityAt,
+            lastActivityByCurrentUser: lastActivityByCurrentUser,
+            prHealth: prHealth
+        )
+    }
+
+    private static func extractReviewRequestSources(
+        from connection: ReviewRequestConnectionDTO?,
+        currentUserLogin: String
+    ) -> Set<TaskSource> {
+        var result: Set<TaskSource> = []
+        let nodes = connection?.nodes.compactMap { $0 } ?? []
+        var foundDirect = false
+        var teamSlugs: [String] = []
+
+        for req in nodes {
+            guard let reviewer = req.requestedReviewer else { continue }
+            if reviewer.typeName == "User",
+               let login = reviewer.login,
+               login.caseInsensitiveCompare(currentUserLogin) == .orderedSame {
+                foundDirect = true
+            } else if reviewer.typeName == "Team", let slug = reviewer.slug, !slug.isEmpty {
+                teamSlugs.append(slug)
+            }
+        }
+
+        if foundDirect {
+            result.insert(.reviewRequestedDirectly)
+        } else if !teamSlugs.isEmpty {
+            for slug in teamSlugs {
+                result.insert(.reviewRequestedViaTeam(teamSlug: slug))
+            }
+        } else {
+            // Fallback if search matched review-requested:@me but list was truncated or team hidden.
+            result.insert(.reviewRequestedDirectly)
+        }
+        return result
+    }
+
+    private static func mapPRHealth(from node: WorkNodeDTO) -> PRHealth {
+        let mergeableState: SignalAvailability<MergeableState>
+        switch node.mergeable?.uppercased() {
+        case "CONFLICTING":
+            mergeableState = .known(.conflicting)
+        case "UNKNOWN":
+            mergeableState = .unknown(reason: "computing")
+        case "MERGEABLE":
+            switch node.mergeStateStatus?.uppercased() {
+            case "DIRTY": mergeableState = .known(.conflicting)
+            case "BEHIND": mergeableState = .known(.behind)
+            case "BLOCKED": mergeableState = .known(.blocked)
+            default: mergeableState = .known(.clean)
+            }
+        default:
+            mergeableState = .unknown(reason: "unavailable")
+        }
+
+        let rollup = node.commits?.nodes.compactMap { $0 }.last?.commit?.statusCheckRollup
+        let checksState: SignalAvailability<ChecksRollup>
+        if let state = rollup?.state?.uppercased() {
+            switch state {
+            case "SUCCESS":
+                checksState = .known(.passing)
+            case "FAILURE", "ERROR":
+                let failingCount = countFailingContexts(rollup?.contexts?.nodes.compactMap { $0 } ?? [])
+                checksState = .known(.failing(count: max(failingCount, 1)))
+            case "PENDING", "EXPECTED":
+                checksState = .known(.pending)
+            default:
+                checksState = .unknown(reason: state.lowercased())
+            }
+        } else {
+            checksState = .unknown(reason: "no_checks")
+        }
+
+        let reviewDecision: SignalAvailability<ReviewDecision>
+        switch node.reviewDecision?.uppercased() {
+        case "APPROVED":
+            reviewDecision = .known(.approved)
+        case "CHANGES_REQUESTED":
+            reviewDecision = .known(.changesRequested)
+        case "REVIEW_REQUIRED":
+            reviewDecision = .known(.reviewRequired)
+        default:
+            reviewDecision = .unknown(reason: "none")
+        }
+
+        let unresolvedThreads: SignalAvailability<Bool>
+        if let threads = node.reviewThreads?.nodes.compactMap({ $0 }) {
+            unresolvedThreads = .known(threads.contains { !$0.isResolved })
+        } else {
+            unresolvedThreads = .unknown(reason: "unavailable")
+        }
+
+        return PRHealth(
+            isDraft: node.isDraft ?? false,
+            mergeableState: mergeableState,
+            checksState: checksState,
+            reviewDecision: reviewDecision,
+            hasUnresolvedReviewThreads: unresolvedThreads,
+            additions: node.additions,
+            deletions: node.deletions
+        )
+    }
+
+    private static func countFailingContexts(
+        _ nodes: [CommitChecksConnectionDTO.CommitWrapperDTO.CommitDTO.StatusCheckRollupDTO.ContextsDTO.ContextNodeDTO]
+    ) -> Int {
+        var count = 0
+        for node in nodes {
+            if let conclusion = node.conclusion?.uppercased(),
+               ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"].contains(conclusion) {
+                count += 1
+            } else if let state = node.state?.uppercased(), ["FAILURE", "ERROR"].contains(state) {
+                count += 1
+            }
+        }
+        return count
+    }
+
+    static func mapNotification(_ dto: NotificationDTO) -> TaskItem? {
+        guard let updatedAt = parseISO8601(dto.updatedAt) else { return nil }
+        let owner = dto.repository.owner.login
+        let repo = dto.repository.name
+        let ownerLower = owner.lowercased()
+        let repoLower = repo.lowercased()
+
+        let reason = NotificationReason(rawValue: dto.reason) ?? .other
+        let parsedSubject = parseSubjectURL(dto.subject.url, subjectType: dto.subject.type, owner: owner, repo: repo)
+
+        let canonicalID: TaskCanonicalID
+        let kind: TaskKind
+        let number: Int?
+        let webURL: URL
+
+        if let parsed = parsedSubject {
+            kind = parsed.kind
+            number = parsed.number
+            canonicalID = TaskCanonicalID("\(parsed.kind == .pullRequest ? "pr" : "issue"):\(ownerLower)/\(repoLower)#\(parsed.number)")
+            webURL = parsed.webURL
+        } else {
+            kind = .notificationOnly
+            number = nil
+            canonicalID = TaskCanonicalID("notif:\(dto.id)")
+            webURL = dto.repository.htmlURL.flatMap(URL.init(string:))
+                ?? URL(string: "https://github.com/\(owner)/\(repo)")!
+        }
+
+        var sources: Set<TaskSource> = [.unreadNotification(reason: reason)]
+        if reason == .mention {
+            sources.insert(.directMention)
+        } else if reason == .reviewRequested {
+            sources.insert(.reviewRequestedDirectly)
+        }
+
+        return TaskItem(
+            canonicalID: canonicalID,
+            repoOwner: owner,
+            repoName: repo,
+            kind: kind,
+            number: number,
+            title: dto.subject.title,
+            url: webURL,
+            authorLogin: "github",
+            isAuthorBot: false,
+            sources: sources,
+            isOpen: true,
+            updatedAt: updatedAt,
+            lastHumanActivityAt: updatedAt,
+            notificationThreadID: dto.id
+        )
+    }
+
+    private static func parseSubjectURL(
+        _ subjectURL: String?,
+        subjectType: String,
+        owner: String,
+        repo: String
+    ) -> (kind: TaskKind, number: Int, webURL: URL)? {
+        guard let subjectURL, let url = URL(string: subjectURL) else { return nil }
+        let parts = url.pathComponents
+        guard let numStr = parts.last, let num = Int(numStr), parts.count >= 2 else { return nil }
+        let segment = parts[parts.count - 2].lowercased()
+
+        if segment == "pulls" || subjectType.lowercased() == "pullrequest" {
+            guard let web = URL(string: "https://github.com/\(owner)/\(repo)/pull/\(num)") else { return nil }
+            return (.pullRequest, num, web)
+        }
+        if segment == "issues" || subjectType.lowercased() == "issue" {
+            guard let web = URL(string: "https://github.com/\(owner)/\(repo)/issues/\(num)") else { return nil }
+            return (.issue, num, web)
+        }
+        return nil
+    }
+
+    static func mapCopilotTask(_ dto: CopilotTaskDTO, scope: WorkspaceScope) -> TaskItem? {
+        guard let repoIdentity = extractCopilotRepoIdentity(from: dto) else { return nil }
+        guard scope.matches(repoOwner: repoIdentity.owner) else { return nil }
+
+        let updatedAt = parseISO8601(dto.updatedAt) ?? parseISO8601(dto.createdAt) ?? Date()
+        let state = dto.state.flatMap(CopilotSessionState.init(rawValue:)) ?? .unknown
+        let linkedPR = dto.artifacts?
+            .first(where: { $0.type?.lowercased() == "pull" })
+            .flatMap { $0.data?.number ?? $0.data?.id }
+
+        let ownerLower = repoIdentity.owner.lowercased()
+        let repoLower = repoIdentity.name.lowercased()
+
+        let canonicalID: TaskCanonicalID
+        let kind: TaskKind
+        let number: Int?
+        let itemURL: URL
+
+        if let prNum = linkedPR {
+            canonicalID = TaskCanonicalID("pr:\(ownerLower)/\(repoLower)#\(prNum)")
+            kind = .pullRequest
+            number = prNum
+            itemURL = dto.htmlURL.flatMap(URL.init(string:))
+                ?? URL(string: "https://github.com/\(repoIdentity.owner)/\(repoIdentity.name)/pull/\(prNum)")!
+        } else {
+            canonicalID = TaskCanonicalID("copilot:\(dto.id)")
+            kind = .copilotSession
+            number = nil
+            itemURL = dto.htmlURL.flatMap(URL.init(string:))
+                ?? URL(string: "https://github.com/\(repoIdentity.owner)/\(repoIdentity.name)/copilot/tasks/\(dto.id)")!
+        }
+
+        return TaskItem(
+            canonicalID: canonicalID,
+            repoOwner: repoIdentity.owner,
+            repoName: repoIdentity.name,
+            kind: kind,
+            number: number,
+            title: dto.name ?? dto.prompt ?? "Copilot cloud agent task",
+            url: itemURL,
+            authorLogin: "copilot-swe-agent[bot]",
+            isAuthorBot: true,
+            sources: [.copilotAgentTask(taskID: dto.id)],
+            isOpen: state != .cancelled,
+            updatedAt: updatedAt,
+            lastHumanActivityAt: updatedAt,
+            copilotState: state,
+            linkedPRNumber: linkedPR
+        )
+    }
+
+    private static func extractCopilotRepoIdentity(from dto: CopilotTaskDTO) -> (owner: String, name: String)? {
+        if let fullName = dto.repository?.fullName {
+            let parts = fullName.split(separator: "/", maxSplits: 1).map(String.init)
+            if parts.count == 2 { return (parts[0], parts[1]) }
+        }
+        if let owner = dto.repository?.owner?.login, let name = dto.repository?.name {
+            return (owner, name)
+        }
+        // Parse from html_url: https://github.com/{owner}/{repo}/copilot/tasks/{id}
+        if let html = dto.htmlURL, let url = URL(string: html) {
+            let comps = url.pathComponents.filter { $0 != "/" }
+            if comps.count >= 2 {
+                return (comps[0], comps[1])
+            }
+        }
+        // Parse from API url: https://api.github.com/agents/repos/{owner}/{repo}/tasks/{id}
+        if let apiURL = dto.url, let url = URL(string: apiURL) {
+            let comps = url.pathComponents.filter { $0 != "/" }
+            if let reposIdx = comps.firstIndex(of: "repos"), comps.count > reposIdx + 2 {
+                return (comps[reposIdx + 1], comps[reposIdx + 2])
+            }
+        }
+        return nil
+    }
+}

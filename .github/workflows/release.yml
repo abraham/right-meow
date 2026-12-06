@@ -1,0 +1,196 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing version tag to package (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-archive:
+    runs-on: macos-26
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+    steps:
+      - name: Resolve and validate release tag
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$REF_NAME"
+          fi
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release tag: $TAG" >&2
+            exit 1
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify fixtures are redacted & Gherkin syntax is valid
+        run: ./scripts/check-fixtures-redacted.sh
+
+      - name: Run unit & Cucumber feature test suites
+        run: ./scripts/run-tests.sh
+
+      - name: Run macOS UI smoke suite
+        run: ./scripts/run-ui-smoke.sh
+
+      - name: Build, ad-hoc sign, and package Release .app archive
+        id: package
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          ./scripts/build-release-app.sh --version "$VERSION"
+          SHA256="$(awk '{print $1}' "build/RightMeow-${VERSION}-macos.zip.sha256")"
+          ./scripts/render-cask.sh --version "$VERSION" --sha256 "$SHA256" > build/right-meow.rb
+          ruby -c build/right-meow.rb
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-artifacts
+          path: |
+            build/RightMeow-*-macos.zip
+            build/RightMeow-*-macos.zip.sha256
+            build/right-meow.rb
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-release:
+    needs: [build-archive]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    concurrency:
+      group: deploy-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: release-artifacts
+          path: dist
+
+      - name: Verify checksum and prepare release notes
+        env:
+          TAG: ${{ needs.build-archive.outputs.tag }}
+          VERSION: ${{ needs.build-archive.outputs.version }}
+          SHA256: ${{ needs.build-archive.outputs.sha256 }}
+        run: |
+          (cd dist && sha256sum -c "RightMeow-${VERSION}-macos.zip.sha256")
+          cat > dist/RELEASE_NOTES.md <<EOF
+          ## Right Meow ${TAG}
+
+          ### Install via Homebrew Cask
+
+          \`\`\`bash
+          brew tap abraham/right-meow https://github.com/abraham/right-meow
+          brew install --cask abraham/right-meow/right-meow
+          \`\`\`
+
+          ### Upgrade
+
+          \`\`\`bash
+          brew upgrade --cask abraham/right-meow/right-meow
+          \`\`\`
+
+          ### First-Launch Gatekeeper Note (Un-Notarized v1 Build)
+
+          Right Meow is ad-hoc signed and not yet notarized with Apple. On macOS 26/27:
+          1. Open **Right Meow** once and click **Done** on the Gatekeeper alert.
+          2. Open **System Settings › Privacy & Security › Security** and click **Open Anyway**.
+
+          Or clear the quarantine attribute manually after installing or upgrading:
+          \`\`\`bash
+          xattr -dr com.apple.quarantine /Applications/RightMeow.app
+          \`\`\`
+
+          ### Checksum (SHA-256)
+          - \`RightMeow-${VERSION}-macos.zip\`: \`${SHA256}\`
+          EOF
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build-archive.outputs.tag }}
+          VERSION: ${{ needs.build-archive.outputs.version }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              "dist/RightMeow-${VERSION}-macos.zip" \
+              "dist/RightMeow-${VERSION}-macos.zip.sha256" \
+              dist/right-meow.rb \
+              --clobber
+            gh release edit "$TAG" --notes-file dist/RELEASE_NOTES.md
+          else
+            gh release create "$TAG" \
+              "dist/RightMeow-${VERSION}-macos.zip" \
+              "dist/RightMeow-${VERSION}-macos.zip.sha256" \
+              dist/right-meow.rb \
+              --title "Right Meow ${TAG}" \
+              --notes-file dist/RELEASE_NOTES.md
+          fi
+
+      - name: Open or update Homebrew Cask PR on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build-archive.outputs.tag }}
+          VERSION: ${{ needs.build-archive.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p Casks
+          cp dist/right-meow.rb Casks/right-meow.rb
+          if git diff --quiet Casks/right-meow.rb; then
+            echo "Casks/right-meow.rb is already up to date for ${TAG}."
+            exit 0
+          fi
+
+          BRANCH="chore/cask-${TAG}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add Casks/right-meow.rb
+          git commit -m "chore(cask): update right-meow to ${VERSION}"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/${BRANCH}" --force
+
+          EXISTING_PR="$(gh pr list --head "$BRANCH" --state open --json number -q '.[0].number')"
+          if [[ -n "$EXISTING_PR" ]]; then
+            echo "Updated existing PR #${EXISTING_PR} for ${BRANCH}."
+          else
+            gh pr create \
+              --base main \
+              --head "$BRANCH" \
+              --title "chore(cask): update right-meow to ${VERSION}" \
+              --body "Automated Homebrew Cask update for release \`${TAG}\`."
+          fi

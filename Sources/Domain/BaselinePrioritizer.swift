@@ -1,9 +1,13 @@
 import Foundation
 
-/// Baseline deterministic prioritizer enforcing scope, snooze/skip filtering, and recency ordering.
+/// Baseline deterministic prioritizer enforcing deduplication, scope, snooze/skip filtering, and ordering.
 /// Replaced/extended by the full max-primary + bounded-additive engine in Step 3.
 public struct BaselineTaskPrioritizer: TaskPrioritizing {
-    public init() {}
+    private let deduplicator: TaskDeduplicator
+
+    public init(deduplicator: TaskDeduplicator = TaskDeduplicator()) {
+        self.deduplicator = deduplicator
+    }
 
     public func rank(
         items: [TaskItem],
@@ -12,22 +16,15 @@ public struct BaselineTaskPrioritizer: TaskPrioritizing {
     ) -> [RankedTask] {
         assertNotMainThread()
 
-        // Deduplicate by canonicalID merging sources and newest timestamps.
-        var merged: [TaskCanonicalID: TaskItem] = [:]
-        for item in items {
-            guard context.scope.matches(repoOwner: item.repoOwner) else { continue }
-            guard !context.snoozedIDs.contains(item.canonicalID) else { continue }
-            guard !context.skippedIDs.contains(item.canonicalID) else { continue }
-            guard item.isOpen || item.notificationThreadID != nil else { continue }
-
-            if let existing = merged[item.canonicalID] {
-                merged[item.canonicalID] = merge(existing, with: item)
-            } else {
-                merged[item.canonicalID] = item
-            }
+        let deduplicated = deduplicator.deduplicate(items)
+        let eligible = deduplicated.filter { item in
+            context.scope.matches(repoOwner: item.repoOwner)
+                && !context.snoozedIDs.contains(item.canonicalID)
+                && !context.skippedIDs.contains(item.canonicalID)
+                && (item.isOpen || item.notificationThreadID != nil)
         }
 
-        let ranked = merged.values.map { item -> RankedTask in
+        let ranked = eligible.map { item -> RankedTask in
             let score = baselineScore(for: item)
             let reason = baselineReason(for: item)
             return RankedTask(
@@ -55,33 +52,6 @@ public struct BaselineTaskPrioritizer: TaskPrioritizing {
             }
             return lhs.item.canonicalID < rhs.item.canonicalID
         }
-    }
-
-    private func merge(_ lhs: TaskItem, with rhs: TaskItem) -> TaskItem {
-        let newer = rhs.updatedAt >= lhs.updatedAt ? rhs : lhs
-        let kind: TaskKind = (lhs.kind == .pullRequest || rhs.kind == .pullRequest) ? .pullRequest : newer.kind
-        return TaskItem(
-            canonicalID: lhs.canonicalID,
-            repoOwner: newer.repoOwner,
-            repoName: newer.repoName,
-            kind: kind,
-            number: newer.number ?? lhs.number ?? rhs.number,
-            title: newer.title,
-            url: newer.url,
-            authorLogin: lhs.kind == .pullRequest ? lhs.authorLogin : newer.authorLogin,
-            isAuthorBot: lhs.isAuthorBot && rhs.isAuthorBot,
-            sources: lhs.sources.union(rhs.sources),
-            isOpen: lhs.isOpen || rhs.isOpen,
-            updatedAt: max(lhs.updatedAt, rhs.updatedAt),
-            lastHumanActivityAt: [lhs.lastHumanActivityAt, rhs.lastHumanActivityAt].compactMap { $0 }.max(),
-            lastActivityByCurrentUser: newer.lastActivityByCurrentUser,
-            prHealth: rhs.prHealth ?? lhs.prHealth,
-            copilotState: rhs.copilotState ?? lhs.copilotState,
-            linkedPRNumber: rhs.linkedPRNumber ?? lhs.linkedPRNumber,
-            linkedIssueNumber: rhs.linkedIssueNumber ?? lhs.linkedIssueNumber,
-            notificationThreadID: rhs.notificationThreadID ?? lhs.notificationThreadID,
-            snoozeExpiredAt: rhs.snoozeExpiredAt ?? lhs.snoozeExpiredAt
-        )
     }
 
     private func baselineScore(for item: TaskItem) -> Double {

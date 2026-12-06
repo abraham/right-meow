@@ -1,0 +1,165 @@
+import Foundation
+import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
+import Testing
+import Domain
+import UI
+
+@Suite("UI Foundation & Off-Main Snapshot Pipeline Tests")
+struct UIFoundationTests {
+    private let builder = DisplaySnapshotBuilder()
+    private let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+    @Test("DisplaySnapshotBuilder formats relative times, diffs, failing checks, and Markdown off-main")
+    func offMainFormattingHelpers() async {
+        let results = await Task.detached {
+            let t0 = self.builder.formatRelativeTime(self.now.addingTimeInterval(-2), relativeTo: self.now)
+            let t1 = self.builder.formatRelativeTime(self.now.addingTimeInterval(-45), relativeTo: self.now)
+            let t2 = self.builder.formatRelativeTime(self.now.addingTimeInterval(-720), relativeTo: self.now)
+            let t3 = self.builder.formatRelativeTime(self.now.addingTimeInterval(-10_800), relativeTo: self.now)
+            let t4 = self.builder.formatRelativeTime(self.now.addingTimeInterval(-345_600), relativeTo: self.now)
+            let diff = self.builder.formatDiffSummary(additions: 142, deletions: 38)
+            let checksShort = self.builder.formatFailingChecksSummary(["swift-test", "lint"])
+            let checksLong = self.builder.formatFailingChecksSummary(["a", "b", "c", "d", "e"])
+            let md = self.builder.parseMarkdownSnippet("Please **cancel** `priorTask` before swap.", maxLength: 100)
+            let clipped = self.builder.parseMarkdownSnippet(String(repeating: "x", count: 80), maxLength: 20)
+            return (t0, t1, t2, t3, t4, diff, checksShort, checksLong, md, clipped)
+        }.value
+
+        #expect(results.0 == "just now")
+        #expect(results.1 == "45s ago")
+        #expect(results.2 == "12m ago")
+        #expect(results.3 == "3h ago")
+        #expect(results.4 == "4d ago")
+        #expect(results.5 == "+142 / -38")
+        #expect(results.6 == "swift-test, lint")
+        #expect(results.7 == "a, b, c +2 more")
+        #expect(String(results.8.characters) == "Please cancel priorTask before swap.")
+        #expect(String(results.9.characters).hasSuffix("…"))
+        #expect(String(results.9.characters).count <= 21)
+    }
+
+    @Test("DisplaySnapshotBuilder builds rich FocusCardSnapshot with context bullets, Markdown, and decoded avatar off-main")
+    func richFocusCardSnapshotBuilding() async throws {
+        let pngData = try makeSolidPNG(width: 128, height: 128)
+        let item = TaskItem(
+            canonicalID: TaskCanonicalID("pr:abraham/right-meow#418"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 418,
+            title: "Fix pagination race",
+            url: URL(string: "https://github.com/abraham/right-meow/pull/418")!,
+            authorLogin: "abraham",
+            sources: [.authoredPR, .directMention],
+            updatedAt: now.addingTimeInterval(-360),
+            lastHumanActivityAt: now.addingTimeInterval(-360),
+            prHealth: PRHealth(
+                isDraft: false,
+                mergeableState: .known(.conflicting),
+                checksState: .known(.failing(count: 2)),
+                reviewDecision: .known(.changesRequested),
+                hasUnresolvedReviewThreads: .known(true),
+                additions: 142,
+                deletions: 38
+            )
+        )
+        let ranked = RankedTask(
+            item: item,
+            deterministicScore: 125,
+            reasons: [
+                RankingReason(badgeText: "Merge conflict", severity: .critical, signalID: "pr.authored.merge_conflict"),
+            ]
+        )
+        let detail = FocusedTaskDetailInput(
+            headRefName: "fix/org-switch-race",
+            baseRefName: "main",
+            failingCheckNames: ["swift-test (macOS 26)", "lint-check"],
+            latestCommentAuthor: "octocat",
+            latestCommentBody: "Cancel `priorTask` before swap.",
+            latestCommentUpdatedAt: now.addingTimeInterval(-120),
+            bodyMarkdown: "Fixes **race condition** during org switches.",
+            authorAvatarData: pngData
+        )
+
+        let queue = await Task.detached {
+            self.builder.buildFocusQueue(
+                scope: .personal(ownerLogin: "abraham"),
+                rankedTasks: [ranked],
+                snoozedCount: 1,
+                focusedDetail: detail,
+                now: self.now
+            )
+        }.value
+
+        let card = try #require(queue.focusedCard)
+        #expect(card.relativeUpdatedText == "6m ago")
+        #expect(card.diffSummary == "+142 / -38")
+        #expect(card.failingChecksSummary == "swift-test (macOS 26), lint-check")
+        #expect(card.markdownSnippet != nil)
+        #expect(card.contextBullets.contains { $0.id == "branch" && $0.plainText.contains("fix/org-switch-race → main") })
+        #expect(card.contextBullets.contains { $0.id == "failing-checks" && $0.tone == .critical })
+        #expect(card.contextBullets.contains { $0.id == "latest-comment" && $0.markdownText != nil })
+        #expect(card.authorAvatar?.pixelWidth == 64)
+        #expect(card.authorAvatar?.pixelHeight == 64)
+    }
+
+    @Test("AvatarImageDecoder returns nil cleanly for corrupted or empty data")
+    func avatarDecoderHandlesInvalidData() async {
+        let invalid = await Task.detached {
+            let empty = AvatarImageDecoder.decodeDownsampled(from: Data())
+            let garbage = AvatarImageDecoder.decodeDownsampled(from: Data("not an image".utf8))
+            return (empty, garbage)
+        }.value
+        #expect(invalid.0 == nil)
+        #expect(invalid.1 == nil)
+    }
+
+    @Test("UI primitives instantiate cleanly across all AsyncState and ActionState variants")
+    @MainActor
+    func primitivesInstantiateAllStates() {
+        let store = AppUIStore { _ in }
+        _ = RootView(store: store)
+        _ = FocusCardSkeletonView(statusMessage: "Loading...")
+        _ = PartialWarningBanner(
+            warnings: [PartialWarning(id: "w1", source: "notifications", message: "Rate limited")],
+            onDetails: {},
+            onDismiss: {}
+        )
+        _ = ErrorRecoveryView(
+            error: UIErrorDisplay(title: "Sync failed", message: "HTTP 401"),
+            retry: RetryDescriptor(label: "Re-authenticate", kind: .reauthenticate),
+            onRetry: {},
+            onOpenActivityLog: {}
+        )
+        _ = ActionStateButton("Approve", systemImage: "checkmark", phase: .submitting("Approving..."), isProminent: true, action: {})
+        _ = CatMascotView(mood: .happy)
+        _ = CompletionBurstView(triggerID: 1)
+        #expect(true)
+    }
+
+    private func makeSolidPNG(width: Int, height: Int) throws -> Data {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ), let cgImage = ctx.makeImage() else {
+            throw NSError(domain: "TestPNG", code: 1)
+        }
+        let mutableData = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(mutableData, UTType.png.identifier as CFString, 1, nil) else {
+            throw NSError(domain: "TestPNG", code: 2)
+        }
+        CGImageDestinationAddImage(dest, cgImage, nil)
+        guard CGImageDestinationFinalize(dest) else {
+            throw NSError(domain: "TestPNG", code: 3)
+        }
+        return mutableData as Data
+    }
+}

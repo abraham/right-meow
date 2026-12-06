@@ -21,6 +21,7 @@ public enum UIIntent: Equatable, Sendable {
 @Observable
 public final class AppUIStore {
     public private(set) var snapshot: AppDisplaySnapshot = .initial
+    public var dismissedWarningSignature: String?
 
     private let dispatchHandler: @Sendable (UIIntent) -> Void
 
@@ -31,6 +32,10 @@ public final class AppUIStore {
     public func commit(_ newSnapshot: AppDisplaySnapshot) {
         guard snapshot != newSnapshot else { return }
         snapshot = newSnapshot
+    }
+
+    public func dismissWarnings(signature: String) {
+        dismissedWarningSignature = signature
     }
 
     public func send(_ intent: UIIntent) {

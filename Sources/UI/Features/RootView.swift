@@ -30,10 +30,7 @@ public struct RootView: View {
 
     private var onboardingView: some View {
         VStack(spacing: 22) {
-            Text("/\\_/\\\n( o.o )\n > ^ <")
-                .font(.system(.title3, design: .monospaced))
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
+            CatMascotView(mood: .curious)
             Text("Focus on one GitHub task at a time.")
                 .font(.title2.weight(.semibold))
 
@@ -196,7 +193,7 @@ public struct RootView: View {
                 Divider()
                 activitySidebar
                     .frame(width: Theme.sidebarDefaultWidth)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .transition(Motion.drawerTransition(edge: .trailing, reduceMotion: reduceMotion))
             }
         }
         .animation(Motion.resolve(Motion.drawer, reduceMotion: reduceMotion), value: store.snapshot.activityLog.isVisible)
@@ -232,54 +229,77 @@ public struct RootView: View {
         AsyncContentView(
             state: store.snapshot.workspaceState,
             initial: {
-                VStack(spacing: 12) {
-                    ProgressView()
-                    Text("Preparing workspace...")
-                        .foregroundStyle(.secondary)
-                }
+                FocusCardSkeletonView(statusMessage: "Preparing workspace...")
             },
             loading: { message in
-                VStack(spacing: 12) {
-                    ProgressView()
-                    Text(message ?? "Syncing sources...")
-                        .foregroundStyle(.secondary)
-                }
+                FocusCardSkeletonView(statusMessage: message ?? "Syncing sources...")
             },
-            success: { queue, _ in
-                if let card = queue.focusedCard {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("\(card.kindLabel) · \(card.repositoryFullName)")
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                        Text(card.title)
-                            .font(.title3.weight(.semibold))
+            success: { queue, metadata in
+                VStack(spacing: 16) {
+                    let warningSignature = metadata.partialWarnings.map(\.id).joined(separator: "|")
+                    if !metadata.partialWarnings.isEmpty && store.dismissedWarningSignature != warningSignature {
+                        PartialWarningBanner(
+                            warnings: metadata.partialWarnings,
+                            onDetails: {
+                                store.send(.selectActivityFilter(.errors))
+                                if !store.snapshot.activityLog.isVisible {
+                                    store.send(.toggleSidebar)
+                                }
+                            },
+                            onDismiss: {
+                                withAnimation(Motion.resolve(Motion.snap, reduceMotion: reduceMotion)) {
+                                    store.dismissWarnings(signature: warningSignature)
+                                }
+                            }
+                        )
+                        .transition(Motion.bannerTransition(reduceMotion: reduceMotion))
                     }
-                    .padding(24)
-                    .frame(maxWidth: Theme.cardMaxWidth, alignment: .leading)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.cardCornerRadius))
-                    .padding(28)
-                } else {
-                    VStack(spacing: 12) {
-                        Text("All caught up in \(queue.scopeTitle)")
-                            .font(.title3.weight(.semibold))
-                        Button("Check Again") {
-                            store.send(.refreshWorkspace)
+
+                    if let card = queue.focusedCard {
+                        VStack(alignment: .leading, spacing: 14) {
+                            Text("\(card.kindLabel) · \(card.repositoryFullName)")
+                                .font(Typography.metaMono)
+                                .foregroundStyle(.secondary)
+                            Text(card.title)
+                                .font(Typography.cardTitle)
+                        }
+                        .padding(24)
+                        .frame(maxWidth: Theme.cardMaxWidth, alignment: .leading)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.cardCornerRadius))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: Theme.cardCornerRadius)
+                                .stroke(Theme.hairline, lineWidth: 1)
+                        )
+                        .id(card.id)
+                        .transition(Motion.cardTransition(reduceMotion: reduceMotion))
+                    } else {
+                        VStack(spacing: 14) {
+                            CatMascotView(mood: .happy)
+                            CompletionBurstView()
+                            Text("All caught up in \(queue.scopeTitle)")
+                                .font(Typography.cardTitle)
+                            Button("Check Again") {
+                                store.send(.refreshWorkspace)
+                            }
+                            .buttonStyle(.bordered)
                         }
                     }
                 }
+                .padding(28)
+                .animation(Motion.resolve(Motion.cardSwap, reduceMotion: reduceMotion), value: queue.focusedCard?.id)
             },
             failure: { error, _, retry in
-                VStack(spacing: 12) {
-                    Text(error.title)
-                        .font(.title3.weight(.semibold))
-                    Text(error.message)
-                        .foregroundStyle(.secondary)
-                    Button(retry.label) {
-                        store.send(.refreshWorkspace)
+                ErrorRecoveryView(
+                    error: error,
+                    retry: retry,
+                    onRetry: { store.send(.refreshWorkspace) },
+                    onOpenActivityLog: {
+                        store.send(.selectActivityFilter(.errors))
+                        if !store.snapshot.activityLog.isVisible {
+                            store.send(.toggleSidebar)
+                        }
                     }
-                    .buttonStyle(.borderedProminent)
-                }
-                .padding(28)
+                )
             }
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)

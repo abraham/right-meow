@@ -4,6 +4,7 @@ public import Domain
 public actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActionProviding {
     private let authClient: GitHubAuthClient
     private let syncClient: GitHubSyncClient
+    private let actionClient: GitHubActionClient
 
     public init(
         transport: any HTTPTransport,
@@ -24,6 +25,7 @@ public actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActio
             traceHandler: traceHandler
         )
         self.syncClient = GitHubSyncClient(executor: executor)
+        self.actionClient = GitHubActionClient(executor: executor)
     }
 
     public func requestDeviceCode(scopes: [String] = GitHubAuthClient.defaultRequestedScopes) async throws -> DeviceCodeChallenge {
@@ -82,37 +84,30 @@ public actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActio
     }
 
     public func postComment(owner: String, repo: String, number: Int, body: String) async throws {
-        assertNotMainThread()
-        throw GitHubAPIError.notImplemented("postComment")
+        try await actionClient.postComment(owner: owner, repo: repo, number: number, body: body)
     }
 
     public func updateIssueState(owner: String, repo: String, number: Int, state: IssueState, reason: IssueStateReason?) async throws {
-        assertNotMainThread()
-        throw GitHubAPIError.notImplemented("updateIssueState")
+        try await actionClient.updateIssueState(owner: owner, repo: repo, number: number, state: state, reason: reason)
     }
 
     public func updatePullRequestState(owner: String, repo: String, number: Int, state: PRState) async throws {
-        assertNotMainThread()
-        throw GitHubAPIError.notImplemented("updatePullRequestState")
+        try await actionClient.updatePullRequestState(owner: owner, repo: repo, number: number, state: state)
     }
 
     public func submitPullRequestReview(owner: String, repo: String, number: Int, event: ReviewEvent, body: String?) async throws {
-        assertNotMainThread()
-        throw GitHubAPIError.notImplemented("submitPullRequestReview")
+        try await actionClient.submitPullRequestReview(owner: owner, repo: repo, number: number, event: event, body: body)
     }
 
     public func markNotificationRead(threadID: String) async throws {
-        assertNotMainThread()
-        throw GitHubAPIError.notImplemented("markNotificationRead")
+        try await actionClient.markNotificationRead(threadID: threadID)
     }
 
     public func assignIssueToCopilot(owner: String, repo: String, number: Int, assignment: CopilotIssueAssignment) async throws {
-        assertNotMainThread()
-        throw GitHubAPIError.notImplemented("assignIssueToCopilot")
+        try await actionClient.assignIssueToCopilot(owner: owner, repo: repo, number: number, assignment: assignment)
     }
 
     public func startCopilotTask(owner: String, repo: String, request: StartCopilotTaskRequest) async throws -> TaskItem {
-        assertNotMainThread()
-        throw GitHubAPIError.notImplemented("startCopilotTask")
+        try await actionClient.startCopilotTask(owner: owner, repo: repo, request: request)
     }
 }

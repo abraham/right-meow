@@ -176,12 +176,74 @@ private actor AppCoreBridge {
         case .clearActivityLog: .clearActivityLog
         case .skipFocusedTask: .skipFocusedTask
         case .openExternalURL(let url): .openExternalURL(url)
-        case .submitComment, .submitPRReview, .confirmCloseOrReopen, .undoCloseReopen,
-             .markNotificationRead, .submitCopilotDelegation, .snoozeFocusedTask, .unsnoozeTask:
-            // ActionCoordinator & GitHubActionClient wiring arrives in the next step.
-            .refreshWorkspace
+        case .submitComment(let taskID, let body):
+            .submitComment(taskID: taskID, body: body)
+        case .submitPRReview(let taskID, let mode, let body):
+            .submitPRReview(
+                taskID: taskID,
+                event: Self.mapReviewEvent(mode),
+                body: body
+            )
+        case .confirmCloseOrReopen(let taskID, let isClosing, let reason):
+            .closeOrReopenTask(
+                taskID: taskID,
+                isClosing: isClosing,
+                issueReason: reason.map { $0 == .completed ? .completed : .notPlanned }
+            )
+        case .undoCloseReopen(let taskID):
+            .undoCloseReopen(taskID: taskID)
+        case .markNotificationRead(let taskID):
+            .markNotificationRead(taskID: taskID)
+        case .submitCopilotDelegation(let submission):
+            switch submission.mode {
+            case .assignIssue:
+                if let taskID = submission.taskID {
+                    .assignIssueToCopilot(
+                        taskID: taskID,
+                        assignment: CopilotIssueAssignment(
+                            targetRepo: submission.targetRepository,
+                            baseBranch: submission.baseBranch,
+                            customInstructions: submission.instructionsOrPrompt,
+                            customAgent: submission.customAgent,
+                            model: submission.model
+                        )
+                    )
+                } else {
+                    .refreshWorkspace
+                }
+            case .standaloneTask:
+                {
+                    let parts = submission.targetRepository.split(separator: "/", maxSplits: 1).map(String.init)
+                    if parts.count == 2 {
+                        return .startStandaloneCopilotTask(
+                            owner: parts[0],
+                            repo: parts[1],
+                            request: StartCopilotTaskRequest(
+                                prompt: submission.instructionsOrPrompt,
+                                baseRef: submission.baseBranch,
+                                model: submission.model,
+                                customAgent: submission.customAgent,
+                                createPullRequest: true
+                            )
+                        )
+                    }
+                    return .refreshWorkspace
+                }()
+            }
+        case .snoozeFocusedTask(let taskID, let until):
+            .snoozeTask(taskID: taskID, until: until)
+        case .unsnoozeTask(let taskID):
+            .unsnoozeTask(taskID)
         }
         await container.handle(coreIntent)
+    }
+
+    private static func mapReviewEvent(_ mode: InlineComposerMode) -> ReviewEvent {
+        switch mode {
+        case .approve: .approve
+        case .requestChanges: .requestChanges
+        case .commentOnly: .comment
+        }
     }
 
     private func publish(_ core: AppCoreSnapshot) async {

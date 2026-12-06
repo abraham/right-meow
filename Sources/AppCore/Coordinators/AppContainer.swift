@@ -10,7 +10,8 @@ public actor AppContainer: AppCoreDriving {
 
     private let configuration: AppConfiguration
     private let authCoordinator: AuthCoordinator
-    private let syncClient: any GitHubSyncProviding
+    private let workspaceCoordinator: WorkspaceCoordinator
+    private let syncScheduler: SyncScheduler
     private let actionClient: any GitHubActionProviding
     private let cacheStore: any GitHubCacheStore
     private let userStateStore: any UserStateStore
@@ -22,7 +23,7 @@ public actor AppContainer: AppCoreDriving {
     private var onStateChange: StateObserver
 
     private var currentState = AppCoreSnapshot()
-    private var epoch: UInt64 = 0
+    private var currentSignedInLogin: String?
 
     public init(
         configuration: AppConfiguration,
@@ -38,6 +39,7 @@ public actor AppContainer: AppCoreDriving {
         tokenStore: any TokenStore,
         urlOpener: any URLOpening,
         clipboardCopier: any ClipboardCopying,
+        prioritizer: any TaskPrioritizing = BaselineTaskPrioritizer(),
         aiPipeline: any AIPipelineExecuting = DisabledAIPipeline(),
         sleep: @escaping AuthCoordinator.SleepFunction = { seconds in
             try await Task.sleep(for: .seconds(seconds))
@@ -46,7 +48,7 @@ public actor AppContainer: AppCoreDriving {
         onStateChange: @escaping StateObserver = { _ in }
     ) {
         self.configuration = configuration
-        self.authCoordinator = AuthCoordinator(
+        let authCoord = AuthCoordinator(
             authClient: authClient,
             tokenStore: tokenStore,
             cacheStore: cacheStore,
@@ -58,7 +60,40 @@ public actor AppContainer: AppCoreDriving {
             sleep: sleep,
             now: now
         )
-        self.syncClient = syncClient
+        self.authCoordinator = authCoord
+
+        let workspaceCoord = WorkspaceCoordinator(
+            syncClient: syncClient,
+            cacheStore: cacheStore,
+            validatorStore: validatorStore,
+            userStateStore: userStateStore,
+            preferencesStore: preferencesStore,
+            prioritizer: prioritizer,
+            onUnauthorized: { reason in
+                await authCoord.handleUnauthorized(reason: reason)
+            },
+            now: now
+        )
+        self.workspaceCoordinator = workspaceCoord
+
+        self.syncScheduler = SyncScheduler(
+            preferencesStore: preferencesStore,
+            onBackgroundRefresh: {
+                await workspaceCoord.refresh(trigger: .background)
+            },
+            onSnoozeWake: {
+                await workspaceCoord.rerankLocally(trigger: .postAction)
+            },
+            hasActiveCopilotSession: {
+                await workspaceCoord.hasActiveCopilotSession()
+            },
+            earliestSnoozeWakeDate: {
+                await workspaceCoord.earliestSnoozeWakeDate()
+            },
+            sleep: sleep,
+            now: now
+        )
+
         self.actionClient = actionClient
         self.cacheStore = cacheStore
         self.userStateStore = userStateStore
@@ -84,6 +119,9 @@ public actor AppContainer: AppCoreDriving {
         await authCoordinator.setObserver { [weak self] outcome in
             await self?.applyAuthOutcome(outcome)
         }
+        await workspaceCoordinator.setObserver { [weak self] workspaceState in
+            await self?.applyWorkspaceState(workspaceState)
+        }
         let prefs = await preferencesStore.load()
         let entries = (try? await activityLogStore.recentEntries(filter: .all, limit: 500)) ?? []
         currentState = AppCoreSnapshot(
@@ -104,39 +142,18 @@ public actor AppContainer: AppCoreDriving {
         await authCoordinator.waitForPollingCompletion()
     }
 
-    private func applyAuthOutcome(_ outcome: AuthOutcome) async {
-        let prefs = await preferencesStore.load()
+    public func waitForWorkspaceSync() async {
+        await workspaceCoordinator.waitForActiveSync()
+    }
+
+    private func applyWorkspaceState(_ workspaceState: WorkspaceCoreState) async {
         let entries = (try? await activityLogStore.recentEntries(
             filter: currentState.activity.filter,
             limit: currentState.activity.maxEntries
         )) ?? []
-
-        let workspace: WorkspaceCoreState
-        switch outcome.state {
-        case .signedIn(let user):
-            let personalScope = WorkspaceScope.personal(ownerLogin: user.login)
-            let targetScope: WorkspaceScope
-            if outcome.didSwitchAccount {
-                targetScope = personalScope
-                _ = await preferencesStore.update { $0.lastWorkspaceScope = personalScope }
-            } else {
-                targetScope = prefs.lastWorkspaceScope ?? currentState.workspace.activeScope ?? personalScope
-            }
-            workspace = WorkspaceCoreState(
-                activeScope: targetScope,
-                workspaces: outcome.workspaces.isEmpty ? [WorkspaceSummary(scope: personalScope)] : outcome.workspaces,
-                loadState: currentState.workspace.loadState
-            )
-        case .reauthenticationRequired:
-            // Preserve existing workspace state & any active composer draft non-destructively.
-            workspace = currentState.workspace
-        case .signedOut, .unknown, .verifyingDevice:
-            workspace = outcome.workspaces.isEmpty ? WorkspaceCoreState() : currentState.workspace
-        }
-
         currentState = AppCoreSnapshot(
-            auth: outcome.state,
-            workspace: workspace,
+            auth: currentState.auth,
+            workspace: workspaceState,
             action: currentState.action,
             activity: ActivityLogCoreState(
                 isVisible: currentState.activity.isVisible,
@@ -146,6 +163,98 @@ public actor AppContainer: AppCoreDriving {
             )
         )
         await publishState()
+    }
+
+    private func applyAuthOutcome(_ outcome: AuthOutcome) async {
+        let prefs = await preferencesStore.load()
+        let entries = (try? await activityLogStore.recentEntries(
+            filter: currentState.activity.filter,
+            limit: currentState.activity.maxEntries
+        )) ?? []
+
+        switch outcome.state {
+        case .signedIn(let user):
+            let personalScope = WorkspaceScope.personal(ownerLogin: user.login)
+            if outcome.didSwitchAccount {
+                await workspaceCoordinator.resetForSignOutOrAccountSwitch()
+                _ = await preferencesStore.update { $0.lastWorkspaceScope = personalScope }
+            }
+            currentSignedInLogin = user.login
+            let targetScope = outcome.didSwitchAccount
+                ? personalScope
+                : (prefs.lastWorkspaceScope ?? currentState.workspace.activeScope ?? personalScope)
+            let workspaces = outcome.workspaces.isEmpty ? [WorkspaceSummary(scope: personalScope)] : outcome.workspaces
+            currentState = AppCoreSnapshot(
+                auth: outcome.state,
+                workspace: WorkspaceCoreState(
+                    activeScope: targetScope,
+                    workspaces: workspaces,
+                    loadState: currentState.workspace.loadState
+                ),
+                action: currentState.action,
+                activity: ActivityLogCoreState(
+                    isVisible: currentState.activity.isVisible,
+                    filter: currentState.activity.filter,
+                    entries: entries,
+                    maxEntries: currentState.activity.maxEntries
+                )
+            )
+            await publishState()
+            await syncScheduler.setAuthenticated(true)
+            await workspaceCoordinator.selectWorkspace(
+                targetScope,
+                currentUserLogin: user.login,
+                workspaces: workspaces,
+                trigger: .workspaceSwitch
+            )
+
+        case .reauthenticationRequired:
+            await syncScheduler.setAuthenticated(false)
+            await workspaceCoordinator.cancelAllWork()
+            currentState = AppCoreSnapshot(
+                auth: outcome.state,
+                workspace: currentState.workspace,
+                action: currentState.action,
+                activity: ActivityLogCoreState(
+                    isVisible: currentState.activity.isVisible,
+                    filter: currentState.activity.filter,
+                    entries: entries,
+                    maxEntries: currentState.activity.maxEntries
+                )
+            )
+            await publishState()
+
+        case .signedOut:
+            currentSignedInLogin = nil
+            await syncScheduler.setAuthenticated(false)
+            await workspaceCoordinator.resetForSignOutOrAccountSwitch()
+            currentState = AppCoreSnapshot(
+                auth: .signedOut,
+                workspace: WorkspaceCoreState(),
+                action: .idle,
+                activity: ActivityLogCoreState(
+                    isVisible: currentState.activity.isVisible,
+                    filter: currentState.activity.filter,
+                    entries: entries,
+                    maxEntries: currentState.activity.maxEntries
+                )
+            )
+            await publishState()
+
+        case .unknown, .verifyingDevice:
+            currentState = AppCoreSnapshot(
+                auth: outcome.state,
+                workspace: currentState.workspace,
+                action: currentState.action,
+                activity: ActivityLogCoreState(
+                    isVisible: currentState.activity.isVisible,
+                    filter: currentState.activity.filter,
+                    entries: entries,
+                    maxEntries: currentState.activity.maxEntries
+                )
+            )
+            await publishState()
+        }
     }
 
     public func handle(_ intent: AppIntent) async {
@@ -205,37 +314,11 @@ public actor AppContainer: AppCoreDriving {
             await publishState()
 
         case .selectWorkspace(let scope):
-            epoch &+= 1
-            _ = await preferencesStore.update { $0.lastWorkspaceScope = scope }
-            currentState = AppCoreSnapshot(
-                auth: currentState.auth,
-                workspace: WorkspaceCoreState(
-                    activeScope: scope,
-                    workspaces: currentState.workspace.workspaces,
-                    loadState: .loading(statusMessage: "Fetching tasks for \(scope.displayTitle)...")
-                ),
-                action: currentState.action,
-                activity: currentState.activity
-            )
-            await publishState()
+            guard let login = currentSignedInLogin else { return }
+            await workspaceCoordinator.selectWorkspace(scope, currentUserLogin: login, trigger: .workspaceSwitch)
 
         case .refreshWorkspace:
-            guard let scope = currentState.workspace.activeScope else { return }
-            epoch &+= 1
-            currentState = AppCoreSnapshot(
-                auth: currentState.auth,
-                workspace: WorkspaceCoreState(
-                    activeScope: scope,
-                    workspaces: currentState.workspace.workspaces,
-                    loadState: .success(
-                        FocusQueueState(scope: scope, rankedTasks: [], snoozedCount: 0),
-                        metadata: LoadMetadata(isRefreshing: false, lastUpdated: Date())
-                    )
-                ),
-                action: currentState.action,
-                activity: currentState.activity
-            )
-            await publishState()
+            await workspaceCoordinator.refresh(trigger: .manual)
 
         case .openExternalURL(let url):
             try? await urlOpener.openExternalURL(url)
@@ -259,12 +342,13 @@ public actor AppContainer: AppCoreDriving {
             await authCoordinator.openVerificationPage()
 
         case .skipFocusedTask:
-            await publishState()
+            await workspaceCoordinator.skipFocusedTask()
         }
     }
 
     public func handleLifecycle(_ event: AppLifecycleEvent) async {
         assertNotMainThread()
+        await syncScheduler.handleLifecycle(event)
         if event == .willTerminate {
             await shutdown()
         }
@@ -272,6 +356,8 @@ public actor AppContainer: AppCoreDriving {
 
     public func shutdown() async {
         assertNotMainThread()
+        await syncScheduler.stop()
+        await workspaceCoordinator.cancelAllWork()
     }
 
     private func publishState() async {

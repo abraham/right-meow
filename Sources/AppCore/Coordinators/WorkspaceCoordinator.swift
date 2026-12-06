@@ -24,7 +24,7 @@ public actor WorkspaceCoordinator {
     private let userStateStore: any UserStateStore
     private let preferencesStore: any PreferencesStore
     private let prioritizer: any TaskPrioritizing
-    private let isFocusPinned: @Sendable () async -> Bool
+    private var isFocusPinned: @Sendable () async -> Bool
     private let onUnauthorized: @Sendable (AuthFailureReason) async -> Void
     private let now: NowFunction
     private var observer: Observer
@@ -63,6 +63,10 @@ public actor WorkspaceCoordinator {
 
     public func setObserver(_ observer: @escaping Observer) {
         self.observer = observer
+    }
+
+    public func setFocusPinProvider(_ provider: @escaping @Sendable () async -> Bool) {
+        self.isFocusPinned = provider
     }
 
     public func currentState() -> WorkspaceCoreState {
@@ -668,11 +672,14 @@ public actor WorkspaceCoordinator {
             return pinTask(at: currentIndex, in: ranked)
         }
 
-        // 2. Passive background refresh hysteresis (+12 pt threshold).
+        // 2. Passive background refresh hysteresis (+12 pt threshold unless contender enters a higher critical tier).
         if trigger == .background {
             let contender = ranked[0]
             let existing = ranked[currentIndex]
-            if (contender.finalScore - existing.finalScore) < Self.passiveSwitchHysteresisPoints {
+            let contenderIsCritical = contender.reasons.contains { $0.severity == .critical }
+            let existingIsCritical = existing.reasons.contains { $0.severity == .critical }
+            let entersHigherCriticalTier = contenderIsCritical && !existingIsCritical
+            if !entersHigherCriticalTier && (contender.finalScore - existing.finalScore) < Self.passiveSwitchHysteresisPoints {
                 return pinTask(at: currentIndex, in: ranked)
             }
         }

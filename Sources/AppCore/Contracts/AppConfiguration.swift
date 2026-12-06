@@ -29,6 +29,7 @@ public enum AppIntent: Equatable, Sendable {
     case signOut
     case selectWorkspace(WorkspaceScope)
     case refreshWorkspace
+    case updateRankingPolicy(RankingPolicy)
     case toggleSidebar
     case selectActivityFilter(ActivityFilter)
     case clearActivityLog

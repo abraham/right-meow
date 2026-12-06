@@ -158,6 +158,7 @@ private actor AppCoreBridge {
         case .signOut: .signOut
         case .selectWorkspace(let scope): .selectWorkspace(scope)
         case .refreshWorkspace: .refreshWorkspace
+        case .updateRankingPolicy(let policy): .updateRankingPolicy(policy)
         case .toggleSidebar: .toggleSidebar
         case .selectActivityFilter(let filter): .selectActivityFilter(filter)
         case .clearActivityLog: .clearActivityLog

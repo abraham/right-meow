@@ -45,17 +45,23 @@ public struct ActivityLogCoreState: Equatable, Sendable {
     public let isVisible: Bool
     public let filter: ActivityFilter
     public let entries: [ActivityEntry]
+    public let totalEntryCount: Int
+    public let warningOrErrorCount: Int
     public let maxEntries: Int
 
     public init(
         isVisible: Bool = false,
         filter: ActivityFilter = .all,
         entries: [ActivityEntry] = [],
+        totalEntryCount: Int? = nil,
+        warningOrErrorCount: Int = 0,
         maxEntries: Int = 500
     ) {
         self.isVisible = isVisible
         self.filter = filter
         self.entries = entries
+        self.totalEntryCount = totalEntryCount ?? entries.count
+        self.warningOrErrorCount = warningOrErrorCount
         self.maxEntries = maxEntries
     }
 }

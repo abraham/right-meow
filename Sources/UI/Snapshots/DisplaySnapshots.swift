@@ -187,17 +187,23 @@ public struct ActivityLogSnapshot: Equatable, Sendable {
     public let isVisible: Bool
     public let filter: ActivityFilter
     public let entries: [ActivityEntrySnapshot]
+    public let totalEntryCount: Int
+    public let warningOrErrorCount: Int
     public let maxEntries: Int
 
     public init(
         isVisible: Bool = false,
         filter: ActivityFilter = .all,
         entries: [ActivityEntrySnapshot] = [],
+        totalEntryCount: Int? = nil,
+        warningOrErrorCount: Int = 0,
         maxEntries: Int = 500
     ) {
         self.isVisible = isVisible
         self.filter = filter
         self.entries = entries
+        self.totalEntryCount = totalEntryCount ?? entries.count
+        self.warningOrErrorCount = warningOrErrorCount
         self.maxEntries = maxEntries
     }
 }
@@ -269,6 +275,8 @@ public struct DisplaySnapshotBuilder: Sendable {
         isVisible: Bool,
         filter: ActivityFilter,
         entries: [ActivityEntry],
+        totalEntryCount: Int? = nil,
+        warningOrErrorCount: Int = 0,
         maxEntries: Int
     ) -> ActivityLogSnapshot {
         assertNotMainThread()
@@ -290,6 +298,8 @@ public struct DisplaySnapshotBuilder: Sendable {
             isVisible: isVisible,
             filter: filter,
             entries: mapped,
+            totalEntryCount: totalEntryCount ?? mapped.count,
+            warningOrErrorCount: warningOrErrorCount,
             maxEntries: maxEntries
         )
     }

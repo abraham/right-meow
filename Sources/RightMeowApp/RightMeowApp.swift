@@ -115,18 +115,8 @@ private actor AppCoreBridge {
             transport: transport,
             clientID: config.oauthClientID,
             tokenProvider: { try? await tokenStore.loadSession()?.accessToken },
-            traceHandler: { trace in
-                await activityLogStore.append(
-                    ActivityEntry(
-                        timestamp: trace.timestamp,
-                        category: .api,
-                        summary: trace.errorSummary.map { "\(trace.operation) (\($0))" } ?? trace.operation,
-                        endpointOrAction: trace.operation,
-                        httpStatus: trace.statusCode,
-                        durationMilliseconds: trace.durationMilliseconds,
-                        outcome: (trace.statusCode ?? 500) >= 400 ? .error : .ok
-                    )
-                )
+            traceHandler: { [weak self] trace in
+                await self?.forwardAPITrace(trace)
             }
         )
         let preferencesStore = UserDefaultsPreferencesStore(
@@ -157,6 +147,10 @@ private actor AppCoreBridge {
         await builtContainer.start()
     }
 
+    private func forwardAPITrace(_ trace: APITraceEvent) async {
+        await container?.recordAPITrace(trace)
+    }
+
     func forward(_ intent: UIIntent) async {
         guard let container else { return }
         let coreIntent: AppIntent = switch intent {
@@ -173,6 +167,7 @@ private actor AppCoreBridge {
         case .unsnoozeAll: .unsnoozeAll
         case .toggleSidebar: .toggleSidebar
         case .selectActivityFilter(let filter): .selectActivityFilter(filter)
+        case .copyActivityLog: .copyActivityLog
         case .clearActivityLog: .clearActivityLog
         case .skipFocusedTask: .skipFocusedTask
         case .openExternalURL(let url): .openExternalURL(url)
@@ -280,6 +275,8 @@ private actor AppCoreBridge {
             isVisible: core.activity.isVisible,
             filter: core.activity.filter,
             entries: core.activity.entries,
+            totalEntryCount: core.activity.totalEntryCount,
+            warningOrErrorCount: core.activity.warningOrErrorCount,
             maxEntries: core.activity.maxEntries
         )
 

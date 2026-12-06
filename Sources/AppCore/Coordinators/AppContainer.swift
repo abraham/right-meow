@@ -12,6 +12,7 @@ public actor AppContainer: AppCoreDriving {
     private let authCoordinator: AuthCoordinator
     private let workspaceCoordinator: WorkspaceCoordinator
     private let actionCoordinator: ActionCoordinator
+    private let activityCoordinator: ActivityCoordinator
     private let syncScheduler: SyncScheduler
     private let cacheStore: any GitHubCacheStore
     private let userStateStore: any UserStateStore
@@ -93,6 +94,12 @@ public actor AppContainer: AppCoreDriving {
             now: now
         )
 
+        self.activityCoordinator = ActivityCoordinator(
+            activityLogStore: activityLogStore,
+            preferencesStore: preferencesStore,
+            clipboardCopier: clipboardCopier
+        )
+
         self.syncScheduler = SyncScheduler(
             preferencesStore: preferencesStore,
             onBackgroundRefresh: {
@@ -141,19 +148,38 @@ public actor AppContainer: AppCoreDriving {
         await actionCoordinator.setObserver { [weak self] actionState in
             await self?.applyActionState(actionState)
         }
+        await activityCoordinator.setObserver { [weak self] activityState in
+            await self?.applyActivityState(activityState)
+        }
         await workspaceCoordinator.setFocusPinProvider { [weak self] in
             await self?.isActionFocusPinned() ?? false
         }
         let prefs = await preferencesStore.load()
-        let entries = (try? await activityLogStore.recentEntries(filter: .all, limit: 500)) ?? []
         currentState = AppCoreSnapshot(
             auth: currentState.auth,
             workspace: currentState.workspace,
             action: .idle,
-            activity: ActivityLogCoreState(isVisible: prefs.sidebarVisible, entries: entries),
+            activity: ActivityLogCoreState(isVisible: prefs.sidebarVisible),
             preferences: prefs
         )
+        _ = await activityCoordinator.bootstrap(isVisible: prefs.sidebarVisible)
         _ = await authCoordinator.bootstrap()
+    }
+
+    public func recordAPITrace(_ trace: APITraceEvent) async {
+        assertNotMainThread()
+        await activityCoordinator.recordAPITrace(trace)
+    }
+
+    private func applyActivityState(_ activityState: ActivityLogCoreState) async {
+        currentState = AppCoreSnapshot(
+            auth: currentState.auth,
+            workspace: currentState.workspace,
+            action: currentState.action,
+            activity: activityState,
+            preferences: currentState.preferences
+        )
+        await publishState()
     }
 
     private func isActionFocusPinned() -> Bool {
@@ -316,57 +342,16 @@ public actor AppContainer: AppCoreDriving {
         assertNotMainThread()
         switch intent {
         case .toggleSidebar:
-            let nextVisible = !currentState.activity.isVisible
-            _ = await preferencesStore.update { $0.sidebarVisible = nextVisible }
-            let entries = (try? await activityLogStore.recentEntries(
-                filter: currentState.activity.filter,
-                limit: currentState.activity.maxEntries
-            )) ?? []
-            currentState = AppCoreSnapshot(
-                auth: currentState.auth,
-                workspace: currentState.workspace,
-                action: currentState.action,
-                activity: ActivityLogCoreState(
-                    isVisible: nextVisible,
-                    filter: currentState.activity.filter,
-                    entries: entries,
-                    maxEntries: currentState.activity.maxEntries
-                )
-            )
-            await publishState()
+            await activityCoordinator.toggleSidebar()
 
         case .selectActivityFilter(let filter):
-            let entries = (try? await activityLogStore.recentEntries(
-                filter: filter,
-                limit: currentState.activity.maxEntries
-            )) ?? []
-            currentState = AppCoreSnapshot(
-                auth: currentState.auth,
-                workspace: currentState.workspace,
-                action: currentState.action,
-                activity: ActivityLogCoreState(
-                    isVisible: currentState.activity.isVisible,
-                    filter: filter,
-                    entries: entries,
-                    maxEntries: currentState.activity.maxEntries
-                )
-            )
-            await publishState()
+            await activityCoordinator.selectFilter(filter)
+
+        case .copyActivityLog:
+            await activityCoordinator.copyRedactedLog()
 
         case .clearActivityLog:
-            try? await activityLogStore.clearAll()
-            currentState = AppCoreSnapshot(
-                auth: currentState.auth,
-                workspace: currentState.workspace,
-                action: currentState.action,
-                activity: ActivityLogCoreState(
-                    isVisible: currentState.activity.isVisible,
-                    filter: currentState.activity.filter,
-                    entries: [],
-                    maxEntries: currentState.activity.maxEntries
-                )
-            )
-            await publishState()
+            await activityCoordinator.clearAll()
 
         case .selectWorkspace(let scope):
             guard let login = currentSignedInLogin else { return }

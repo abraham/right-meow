@@ -16,6 +16,7 @@ public enum UIIntent: Equatable, Sendable {
     case unsnoozeAll
     case toggleSidebar
     case selectActivityFilter(ActivityFilter)
+    case copyActivityLog
     case clearActivityLog
     case skipFocusedTask
     case openExternalURL(URL)
@@ -46,9 +47,12 @@ public final class AppUIStore {
     public var isSnoozePopoverPresented: Bool = false
     public var isManageSnoozedPresented: Bool = false
     public var snoozedItems: [SnoozedItemDisplay] = []
+    public var expandedActivityEntryIDs: Set<UUID> = []
+    public var didRecentlyCopyActivityLog: Bool = false
 
     private let dispatchHandler: @Sendable (UIIntent) -> Void
     private var copyResetTask: Task<Void, Never>?
+    private var activityCopyResetTask: Task<Void, Never>?
     private var toastDismissTask: Task<Void, Never>?
 
     public init(dispatchHandler: @escaping @Sendable (UIIntent) -> Void) {
@@ -156,11 +160,31 @@ public final class AppUIStore {
         }
     }
 
+    public func toggleExpandedActivityEntry(_ id: UUID) {
+        if expandedActivityEntryIDs.contains(id) {
+            expandedActivityEntryIDs.remove(id)
+        } else {
+            expandedActivityEntryIDs.insert(id)
+        }
+    }
+
+    public func markActivityLogCopied() {
+        didRecentlyCopyActivityLog = true
+        activityCopyResetTask?.cancel()
+        activityCopyResetTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(1_200))
+            guard !Task.isCancelled else { return }
+            self?.didRecentlyCopyActivityLog = false
+        }
+    }
+
     public func send(_ intent: UIIntent) {
         if case .copyDeviceCode = intent {
             markDeviceCodeCopied()
         } else if case .openDeviceVerificationPage = intent {
             markDeviceCodeCopied()
+        } else if case .copyActivityLog = intent {
+            markActivityLogCopied()
         }
         dispatchHandler(intent)
     }

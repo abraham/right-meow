@@ -325,32 +325,48 @@ public struct RootView: View {
     private var headerSyncStatus: some View {
         switch store.snapshot.workspaceState {
         case .initial, .loading:
-            HStack(spacing: 6) {
-                ProgressView()
-                    .controlSize(.small)
-                Text("Syncing...")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        case .success(_, let metadata):
-            if metadata.isRefreshing {
+            headerSyncStatusLabel {
                 HStack(spacing: 6) {
                     ProgressView()
                         .controlSize(.small)
-                    Text("Refreshing...")
+                    Text("Syncing...")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+            }
+        case .success(_, let metadata):
+            if metadata.isRefreshing {
+                headerSyncStatusLabel {
+                    HStack(spacing: 6) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("Refreshing...")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             } else if metadata.lastUpdated != nil {
-                Text("Synced")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                headerSyncStatusLabel {
+                    Text("Synced")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         case .failure:
-            Text("Sync failed")
-                .font(.caption)
-                .foregroundStyle(Theme.blocker)
+            headerSyncStatusLabel {
+                Text("Sync failed")
+                    .font(.caption)
+                    .foregroundStyle(Theme.blocker)
+            }
         }
+    }
+
+    private func headerSyncStatusLabel<Content: View>(
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        content()
+            .padding(.horizontal, 10)
+            .fixedSize()
     }
 
     private var headerWarningCount: Int {

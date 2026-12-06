@@ -11,8 +11,8 @@ public actor AppContainer: AppCoreDriving {
     private let configuration: AppConfiguration
     private let authCoordinator: AuthCoordinator
     private let workspaceCoordinator: WorkspaceCoordinator
+    private let actionCoordinator: ActionCoordinator
     private let syncScheduler: SyncScheduler
-    private let actionClient: any GitHubActionProviding
     private let cacheStore: any GitHubCacheStore
     private let userStateStore: any UserStateStore
     private let preferencesStore: any PreferencesStore
@@ -24,6 +24,7 @@ public actor AppContainer: AppCoreDriving {
 
     private var currentState = AppCoreSnapshot()
     private var currentSignedInLogin: String?
+    private var lastClosedTask: TaskItem?
 
     public init(
         configuration: AppConfiguration,
@@ -76,6 +77,22 @@ public actor AppContainer: AppCoreDriving {
         )
         self.workspaceCoordinator = workspaceCoord
 
+        self.actionCoordinator = ActionCoordinator(
+            actionClient: actionClient,
+            syncClient: syncClient,
+            cacheStore: cacheStore,
+            validatorStore: validatorStore,
+            userStateStore: userStateStore,
+            activityLogStore: activityLogStore,
+            onPostActionAdvance: {
+                await workspaceCoord.rerankLocally(trigger: .postAction)
+            },
+            onUnauthorized: { reason in
+                await authCoord.handleUnauthorized(reason: reason)
+            },
+            now: now
+        )
+
         self.syncScheduler = SyncScheduler(
             preferencesStore: preferencesStore,
             onBackgroundRefresh: {
@@ -94,7 +111,6 @@ public actor AppContainer: AppCoreDriving {
             now: now
         )
 
-        self.actionClient = actionClient
         self.cacheStore = cacheStore
         self.userStateStore = userStateStore
         self.preferencesStore = preferencesStore
@@ -122,6 +138,9 @@ public actor AppContainer: AppCoreDriving {
         await workspaceCoordinator.setObserver { [weak self] workspaceState in
             await self?.applyWorkspaceState(workspaceState)
         }
+        await actionCoordinator.setObserver { [weak self] actionState in
+            await self?.applyActionState(actionState)
+        }
         await workspaceCoordinator.setFocusPinProvider { [weak self] in
             await self?.isActionFocusPinned() ?? false
         }
@@ -139,6 +158,33 @@ public actor AppContainer: AppCoreDriving {
 
     private func isActionFocusPinned() -> Bool {
         currentState.action.isFocusPinned
+    }
+
+    private func applyActionState(_ actionState: ActionState) async {
+        let entries = (try? await activityLogStore.recentEntries(
+            filter: currentState.activity.filter,
+            limit: currentState.activity.maxEntries
+        )) ?? []
+        currentState = AppCoreSnapshot(
+            auth: currentState.auth,
+            workspace: currentState.workspace,
+            action: actionState,
+            activity: ActivityLogCoreState(
+                isVisible: currentState.activity.isVisible,
+                filter: currentState.activity.filter,
+                entries: entries,
+                maxEntries: currentState.activity.maxEntries
+            ),
+            preferences: currentState.preferences
+        )
+        await publishState()
+    }
+
+    private func findTask(by id: TaskCanonicalID) -> RankedTask? {
+        if case .success(let queue, _) = currentState.workspace.loadState {
+            return queue.rankedTasks.first { $0.id == id }
+        }
+        return nil
     }
 
     public func handleUnauthorized(reason: AuthFailureReason = .tokenExpiredOrRevoked) async {
@@ -387,6 +433,90 @@ public actor AppContainer: AppCoreDriving {
 
         case .skipFocusedTask:
             await workspaceCoordinator.skipFocusedTask()
+
+        case .submitComment(let taskID, let body):
+            guard let scope = currentState.workspace.activeScope, let ranked = findTask(by: taskID) else { return }
+            await actionCoordinator.postComment(
+                task: ranked.item,
+                scope: scope,
+                body: body,
+                primarySignalID: ranked.reasons.first?.signalID
+            )
+
+        case .submitPRReview(let taskID, let event, let body):
+            guard let scope = currentState.workspace.activeScope, let ranked = findTask(by: taskID) else { return }
+            await actionCoordinator.submitPRReview(
+                task: ranked.item,
+                scope: scope,
+                event: event,
+                body: body,
+                primarySignalID: ranked.reasons.first?.signalID
+            )
+
+        case .closeOrReopenTask(let taskID, let isClosing, let issueReason):
+            guard let scope = currentState.workspace.activeScope, let ranked = findTask(by: taskID) else { return }
+            if isClosing {
+                lastClosedTask = ranked.item
+            }
+            await actionCoordinator.closeOrReopen(
+                task: ranked.item,
+                scope: scope,
+                isClosing: isClosing,
+                issueReason: issueReason,
+                primarySignalID: ranked.reasons.first?.signalID
+            )
+
+        case .undoCloseReopen(let taskID):
+            guard let scope = currentState.workspace.activeScope,
+                  let target = lastClosedTask,
+                  target.canonicalID == taskID
+            else { return }
+            await actionCoordinator.closeOrReopen(
+                task: target,
+                scope: scope,
+                isClosing: false,
+                issueReason: nil
+            )
+            lastClosedTask = nil
+
+        case .markNotificationRead(let taskID):
+            guard let scope = currentState.workspace.activeScope, let ranked = findTask(by: taskID) else { return }
+            await actionCoordinator.markNotificationRead(
+                task: ranked.item,
+                scope: scope,
+                primarySignalID: ranked.reasons.first?.signalID
+            )
+
+        case .assignIssueToCopilot(let taskID, let assignment):
+            guard let scope = currentState.workspace.activeScope, let ranked = findTask(by: taskID) else { return }
+            await actionCoordinator.assignIssueToCopilot(
+                task: ranked.item,
+                scope: scope,
+                assignment: assignment,
+                primarySignalID: ranked.reasons.first?.signalID
+            )
+
+        case .startStandaloneCopilotTask(let owner, let repo, let request):
+            guard let scope = currentState.workspace.activeScope, let login = currentSignedInLogin else { return }
+            await actionCoordinator.startStandaloneCopilotTask(
+                owner: owner,
+                repo: repo,
+                scope: scope,
+                accountLogin: login,
+                request: request
+            )
+
+        case .snoozeTask(let taskID, let until):
+            guard let scope = currentState.workspace.activeScope, let ranked = findTask(by: taskID) else { return }
+            await actionCoordinator.snooze(
+                task: ranked.item,
+                scope: scope,
+                until: until,
+                primarySignalID: ranked.reasons.first?.signalID
+            )
+
+        case .unsnoozeTask(let taskID):
+            await actionCoordinator.unsnooze(canonicalID: taskID)
         }
     }
 

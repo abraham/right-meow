@@ -106,6 +106,155 @@ public actor InMemoryGitHubCacheStore: GitHubCacheStore {
         )
     }
 
+    public func applyOptimisticPatch(_ patch: CacheMutationPatch) async throws {
+        assertNotMainThread()
+        for (scopeKey, snapshot) in workspaceItems {
+            var updatedItems = snapshot.items
+            switch patch {
+            case .markNotificationRead(let cid, _):
+                updatedItems = updatedItems.compactMap { item in
+                    guard item.canonicalID == cid else { return item }
+                    let remainingSources = item.sources.filter {
+                        if case .unreadNotification = $0 { return false }
+                        return true
+                    }
+                    if remainingSources.isEmpty { return nil }
+                    return TaskItem(
+                        canonicalID: item.canonicalID,
+                        repoOwner: item.repoOwner,
+                        repoName: item.repoName,
+                        kind: item.kind,
+                        number: item.number,
+                        title: item.title,
+                        url: item.url,
+                        authorLogin: item.authorLogin,
+                        isAuthorBot: item.isAuthorBot,
+                        sources: remainingSources,
+                        isOpen: item.isOpen,
+                        updatedAt: item.updatedAt,
+                        lastHumanActivityAt: item.lastHumanActivityAt,
+                        lastActivityByCurrentUser: item.lastActivityByCurrentUser,
+                        prHealth: item.prHealth,
+                        copilotState: item.copilotState,
+                        linkedPRNumber: item.linkedPRNumber,
+                        linkedIssueNumber: item.linkedIssueNumber,
+                        notificationThreadID: nil
+                    )
+                }
+            case .setOpenState(let cid, let isOpen, let updatedAt):
+                updatedItems = updatedItems.map { item in
+                    guard item.canonicalID == cid else { return item }
+                    return TaskItem(
+                        canonicalID: item.canonicalID,
+                        repoOwner: item.repoOwner,
+                        repoName: item.repoName,
+                        kind: item.kind,
+                        number: item.number,
+                        title: item.title,
+                        url: item.url,
+                        authorLogin: item.authorLogin,
+                        isAuthorBot: item.isAuthorBot,
+                        sources: item.sources,
+                        isOpen: isOpen,
+                        updatedAt: updatedAt,
+                        lastHumanActivityAt: item.lastHumanActivityAt,
+                        lastActivityByCurrentUser: item.lastActivityByCurrentUser,
+                        prHealth: item.prHealth,
+                        copilotState: item.copilotState,
+                        linkedPRNumber: item.linkedPRNumber,
+                        linkedIssueNumber: item.linkedIssueNumber,
+                        notificationThreadID: item.notificationThreadID
+                    )
+                }
+            case .markReviewed(let cid, _, _, let updatedAt):
+                updatedItems = updatedItems.map { item in
+                    guard item.canonicalID == cid else { return item }
+                    let remaining = item.sources.filter {
+                        if case .reviewRequestedDirectly = $0 { return false }
+                        if case .reviewRequestedViaTeam = $0 { return false }
+                        return true
+                    }
+                    return TaskItem(
+                        canonicalID: item.canonicalID,
+                        repoOwner: item.repoOwner,
+                        repoName: item.repoName,
+                        kind: item.kind,
+                        number: item.number,
+                        title: item.title,
+                        url: item.url,
+                        authorLogin: item.authorLogin,
+                        isAuthorBot: item.isAuthorBot,
+                        sources: remaining,
+                        isOpen: item.isOpen,
+                        updatedAt: updatedAt,
+                        lastHumanActivityAt: item.lastHumanActivityAt,
+                        lastActivityByCurrentUser: true,
+                        prHealth: item.prHealth,
+                        copilotState: item.copilotState,
+                        linkedPRNumber: item.linkedPRNumber,
+                        linkedIssueNumber: item.linkedIssueNumber,
+                        notificationThreadID: item.notificationThreadID
+                    )
+                }
+            case .recordCommented(let cid, let updatedAt):
+                updatedItems = updatedItems.map { item in
+                    guard item.canonicalID == cid else { return item }
+                    return TaskItem(
+                        canonicalID: item.canonicalID,
+                        repoOwner: item.repoOwner,
+                        repoName: item.repoName,
+                        kind: item.kind,
+                        number: item.number,
+                        title: item.title,
+                        url: item.url,
+                        authorLogin: item.authorLogin,
+                        isAuthorBot: item.isAuthorBot,
+                        sources: item.sources,
+                        isOpen: item.isOpen,
+                        updatedAt: updatedAt,
+                        lastHumanActivityAt: item.lastHumanActivityAt,
+                        lastActivityByCurrentUser: true,
+                        prHealth: item.prHealth,
+                        copilotState: item.copilotState,
+                        linkedPRNumber: item.linkedPRNumber,
+                        linkedIssueNumber: item.linkedIssueNumber,
+                        notificationThreadID: item.notificationThreadID
+                    )
+                }
+            case .recordCopilotAssigned(let cid, _, let taskID, let updatedAt):
+                updatedItems = updatedItems.map { item in
+                    guard item.canonicalID == cid else { return item }
+                    return TaskItem(
+                        canonicalID: item.canonicalID,
+                        repoOwner: item.repoOwner,
+                        repoName: item.repoName,
+                        kind: item.kind,
+                        number: item.number,
+                        title: item.title,
+                        url: item.url,
+                        authorLogin: item.authorLogin,
+                        isAuthorBot: item.isAuthorBot,
+                        sources: item.sources.union([.copilotAgentTask(taskID: taskID)]),
+                        isOpen: item.isOpen,
+                        updatedAt: updatedAt,
+                        lastHumanActivityAt: item.lastHumanActivityAt,
+                        lastActivityByCurrentUser: item.lastActivityByCurrentUser,
+                        prHealth: item.prHealth,
+                        copilotState: .queued,
+                        linkedPRNumber: item.linkedPRNumber,
+                        linkedIssueNumber: item.linkedIssueNumber,
+                        notificationThreadID: item.notificationThreadID
+                    )
+                }
+            }
+            workspaceItems[scopeKey] = WorkspaceCacheSnapshot(
+                items: updatedItems,
+                partialWarnings: snapshot.partialWarnings,
+                lastUpdated: snapshot.lastUpdated
+            )
+        }
+    }
+
     public func recordSourceNotModified(scope: WorkspaceScope, sourceKind: String, at: Date) async throws {
         assertNotMainThread()
     }

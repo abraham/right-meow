@@ -1,5 +1,6 @@
 public import Foundation
 public import Domain
+public import GitHubAPI
 
 public struct AppConfiguration: Equatable, Sendable {
     public let oauthClientID: String
@@ -39,4 +40,13 @@ public enum AppIntent: Equatable, Sendable {
     case skipFocusedTask
     case openExternalURL(URL)
     case copyText(String)
+    case submitComment(taskID: TaskCanonicalID, body: String)
+    case submitPRReview(taskID: TaskCanonicalID, event: ReviewEvent, body: String?)
+    case closeOrReopenTask(taskID: TaskCanonicalID, isClosing: Bool, issueReason: IssueStateReason?)
+    case undoCloseReopen(taskID: TaskCanonicalID)
+    case markNotificationRead(taskID: TaskCanonicalID)
+    case assignIssueToCopilot(taskID: TaskCanonicalID, assignment: CopilotIssueAssignment)
+    case startStandaloneCopilotTask(owner: String, repo: String, request: StartCopilotTaskRequest)
+    case snoozeTask(taskID: TaskCanonicalID, until: Date)
+    case unsnoozeTask(TaskCanonicalID)
 }

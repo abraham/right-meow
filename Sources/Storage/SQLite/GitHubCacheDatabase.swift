@@ -399,6 +399,98 @@ public final class GitHubCacheDatabase: GitHubCacheStore, HTTPValidatorStore, Se
         }
     }
 
+    public func applyOptimisticPatch(_ patch: CacheMutationPatch) async throws {
+        assertNotMainThread()
+        try await writer.write { db in
+            switch patch {
+            case .markNotificationRead(let canonicalID, let scope):
+                try db.execute(
+                    sql: "DELETE FROM entity_sources WHERE canonical_id = ? AND scope_key = ? AND source_kind = 'notifications'",
+                    arguments: [canonicalID.rawValue, scope.scopeKey]
+                )
+                try db.execute(
+                    sql: "UPDATE cached_entities SET notification_thread_id = NULL WHERE canonical_id = ?",
+                    arguments: [canonicalID.rawValue]
+                )
+                try db.execute(sql: """
+                    DELETE FROM cached_entities
+                    WHERE canonical_id = ?
+                      AND canonical_id NOT IN (SELECT DISTINCT canonical_id FROM entity_sources)
+                """, arguments: [canonicalID.rawValue])
+
+            case .setOpenState(let canonicalID, let isOpen, let updatedAt):
+                try db.execute(
+                    sql: "UPDATE cached_entities SET is_open = ?, updated_at = ? WHERE canonical_id = ?",
+                    arguments: [isOpen ? 1 : 0, updatedAt.timeIntervalSince1970, canonicalID.rawValue]
+                )
+
+            case .markReviewed(let canonicalID, let scope, let decision, let updatedAt):
+                try db.execute(
+                    sql: "DELETE FROM entity_sources WHERE canonical_id = ? AND scope_key = ? AND source_kind = 'review_requested'",
+                    arguments: [canonicalID.rawValue, scope.scopeKey]
+                )
+                if let existingJSON: String = try String.fetchOne(
+                    db,
+                    sql: "SELECT pr_health_json FROM cached_entities WHERE canonical_id = ?",
+                    arguments: [canonicalID.rawValue]
+                ),
+                   let data = existingJSON.data(using: .utf8),
+                   let existing = try? JSONDecoder().decode(CodablePRHealth.self, from: data) {
+                    let existingDomain = existing.toDomain()
+                    let patched = PRHealth(
+                        isDraft: existingDomain.isDraft,
+                        mergeableState: existingDomain.mergeableState,
+                        checksState: existingDomain.checksState,
+                        reviewDecision: .known(decision),
+                        hasUnresolvedReviewThreads: existingDomain.hasUnresolvedReviewThreads,
+                        additions: existingDomain.additions,
+                        deletions: existingDomain.deletions
+                    )
+                    let patchedJSON = (try? JSONEncoder().encode(CodablePRHealth(patched))).flatMap { String(data: $0, encoding: .utf8) }
+                    try db.execute(
+                        sql: "UPDATE cached_entities SET pr_health_json = ?, updated_at = ? WHERE canonical_id = ?",
+                        arguments: [patchedJSON, updatedAt.timeIntervalSince1970, canonicalID.rawValue]
+                    )
+                } else {
+                    try db.execute(
+                        sql: "UPDATE cached_entities SET updated_at = ? WHERE canonical_id = ?",
+                        arguments: [updatedAt.timeIntervalSince1970, canonicalID.rawValue]
+                    )
+                }
+
+            case .recordCommented(let canonicalID, let updatedAt):
+                try db.execute(
+                    sql: """
+                        UPDATE cached_entities
+                        SET last_activity_by_current_user = 1, updated_at = ?
+                        WHERE canonical_id = ?
+                    """,
+                    arguments: [updatedAt.timeIntervalSince1970, canonicalID.rawValue]
+                )
+
+            case .recordCopilotAssigned(let canonicalID, let scope, let taskID, let updatedAt):
+                let epoch = updatedAt.timeIntervalSince1970
+                try db.execute(
+                    sql: "UPDATE cached_entities SET copilot_state = 'queued', updated_at = ? WHERE canonical_id = ?",
+                    arguments: [epoch, canonicalID.rawValue]
+                )
+                let source = TaskSource.copilotAgentTask(taskID: taskID)
+                if let data = try? JSONEncoder().encode(source),
+                   let payload = String(data: data, encoding: .utf8) {
+                    try db.execute(
+                        sql: """
+                            INSERT OR REPLACE INTO entity_sources (
+                                canonical_id, scope_key, source_kind, source_payload, source_updated_at, fetched_at
+                            )
+                            VALUES (?, ?, 'copilot_tasks', ?, ?, ?)
+                        """,
+                        arguments: [canonicalID.rawValue, scope.scopeKey, payload, epoch, epoch]
+                    )
+                }
+            }
+        }
+    }
+
     public func recordSourceNotModified(scope: WorkspaceScope, sourceKind: String, at: Date) async throws {
         assertNotMainThread()
         let epoch = at.timeIntervalSince1970

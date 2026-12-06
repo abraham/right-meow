@@ -137,6 +137,14 @@ public enum SystemIOError: Error, Equatable, Sendable {
     case openFailed(URL)
 }
 
+public enum CacheMutationPatch: Equatable, Sendable {
+    case markNotificationRead(canonicalID: TaskCanonicalID, scope: WorkspaceScope)
+    case setOpenState(canonicalID: TaskCanonicalID, isOpen: Bool, updatedAt: Date)
+    case markReviewed(canonicalID: TaskCanonicalID, scope: WorkspaceScope, decision: ReviewDecision, updatedAt: Date)
+    case recordCommented(canonicalID: TaskCanonicalID, updatedAt: Date)
+    case recordCopilotAssigned(canonicalID: TaskCanonicalID, scope: WorkspaceScope, taskID: String, updatedAt: Date)
+}
+
 public protocol GitHubCacheStore: Sendable {
     func loadWorkspaceSnapshot(scope: WorkspaceScope) async throws -> WorkspaceCacheSnapshot
     func applySourceSync(
@@ -146,6 +154,7 @@ public protocol GitHubCacheStore: Sendable {
         items: [TaskItem],
         syncMeta: SourceSyncMetadata
     ) async throws
+    func applyOptimisticPatch(_ patch: CacheMutationPatch) async throws
     func recordSourceNotModified(scope: WorkspaceScope, sourceKind: String, at: Date) async throws
     func recordSourceFailure(
         scope: WorkspaceScope,

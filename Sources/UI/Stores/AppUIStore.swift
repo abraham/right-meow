@@ -4,6 +4,8 @@ public import Domain
 public enum UIIntent: Equatable, Sendable {
     case startDeviceSignIn
     case cancelSignIn
+    case copyDeviceCode
+    case openDeviceVerificationPage
     case signOut
     case selectWorkspace(WorkspaceScope)
     case refreshWorkspace

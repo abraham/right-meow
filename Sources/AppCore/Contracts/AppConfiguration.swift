@@ -24,6 +24,8 @@ public enum AppLifecycleEvent: Equatable, Sendable {
 public enum AppIntent: Equatable, Sendable {
     case startDeviceSignIn
     case cancelSignIn
+    case copyDeviceCode
+    case openDeviceVerificationPage
     case signOut
     case selectWorkspace(WorkspaceScope)
     case refreshWorkspace

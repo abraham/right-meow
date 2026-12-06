@@ -124,11 +124,29 @@ public struct StartCopilotTaskRequest: Equatable, Sendable {
     }
 }
 
+public enum DeviceTokenPollResult: Equatable, Sendable {
+    case authorized(accessToken: String, scopes: [String])
+    case authorizationPending
+    case slowDown(additionalSeconds: TimeInterval)
+    case expiredToken
+    case accessDenied
+}
+
+public struct AuthenticatedUserResult: Equatable, Sendable {
+    public let user: AuthenticatedUser
+    public let grantedScopes: [String]
+
+    public init(user: AuthenticatedUser, grantedScopes: [String]) {
+        self.user = user
+        self.grantedScopes = grantedScopes
+    }
+}
+
 public protocol GitHubAuthProviding: Sendable {
-    func requestDeviceCode() async throws -> DeviceCodeChallenge
-    func pollForAccessToken(deviceCode: String, interval: TimeInterval) async throws -> String
-    func fetchAuthenticatedUser(token: String) async throws -> AuthenticatedUser
-    func fetchOrganizations() async throws -> [WorkspaceSummary]
+    func requestDeviceCode(scopes: [String]) async throws -> DeviceCodeChallenge
+    func pollDeviceTokenOnce(deviceCode: String) async throws -> DeviceTokenPollResult
+    func fetchAuthenticatedUser(token: String) async throws -> AuthenticatedUserResult
+    func fetchOrganizations(token: String) async throws -> [WorkspaceSummary]
 }
 
 public protocol GitHubSyncProviding: Sendable {

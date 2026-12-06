@@ -21,6 +21,9 @@ let package = Package(
         .library(name: "AppCore", targets: ["AppCore"]),
         .library(name: "UI", targets: ["UI"]),
     ],
+    dependencies: [
+        .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.12.1"),
+    ],
     targets: [
         .target(
             name: "Domain",
@@ -34,7 +37,10 @@ let package = Package(
         ),
         .target(
             name: "Storage",
-            dependencies: ["Domain"],
+            dependencies: [
+                "Domain",
+                .product(name: "GRDB", package: "GRDB.swift"),
+            ],
             swiftSettings: strictConcurrencySettings
         ),
         .target(

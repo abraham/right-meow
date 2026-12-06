@@ -1,0 +1,417 @@
+public import Foundation
+public import Domain
+public import GitHubAPI
+public import Storage
+
+public struct AuthOutcome: Equatable, Sendable {
+    public let state: AuthState
+    public let workspaces: [WorkspaceSummary]
+    public let didSwitchAccount: Bool
+
+    public init(state: AuthState, workspaces: [WorkspaceSummary] = [], didSwitchAccount: Bool = false) {
+        self.state = state
+        self.workspaces = workspaces
+        self.didSwitchAccount = didSwitchAccount
+    }
+}
+
+/// Manages GitHub OAuth Device Flow, Keychain session bootstrap, non-destructive `401` recovery,
+/// and strict cache purging on account switch or sign-out.
+public actor AuthCoordinator {
+    public typealias SleepFunction = @Sendable (TimeInterval) async throws -> Void
+    public typealias NowFunction = @Sendable () -> Date
+    public typealias Observer = @Sendable (AuthOutcome) async -> Void
+
+    public static let requestedScopes: [(scope: String, description: String)] = [
+        ("repo", "Read/act on issues, PRs, reviews & Copilot"),
+        ("notifications", "Read and mark notifications as read"),
+        ("read:org", "List organizations for the workspace switcher"),
+    ]
+
+    private let authClient: any GitHubAuthProviding
+    private let tokenStore: any TokenStore
+    private let cacheStore: any GitHubCacheStore
+    private let validatorStore: any HTTPValidatorStore
+    private let blobStore: any ArtifactBlobStore
+    private let activityLogStore: any ActivityLogStore
+    private let urlOpener: any URLOpening
+    private let clipboardCopier: any ClipboardCopying
+    private let sleep: SleepFunction
+    private let now: NowFunction
+    private var observer: Observer
+
+    private var state: AuthState = .unknown
+    private var currentWorkspaces: [WorkspaceSummary] = []
+    private var reauthReturnState: AuthState?
+    private var pollingTask: Task<Void, Never>?
+
+    public init(
+        authClient: any GitHubAuthProviding,
+        tokenStore: any TokenStore,
+        cacheStore: any GitHubCacheStore,
+        validatorStore: any HTTPValidatorStore,
+        blobStore: any ArtifactBlobStore,
+        activityLogStore: any ActivityLogStore,
+        urlOpener: any URLOpening,
+        clipboardCopier: any ClipboardCopying,
+        sleep: @escaping SleepFunction = { seconds in
+            try await Task.sleep(for: .seconds(seconds))
+        },
+        now: @escaping NowFunction = Date.init,
+        observer: @escaping Observer = { _ in }
+    ) {
+        self.authClient = authClient
+        self.tokenStore = tokenStore
+        self.cacheStore = cacheStore
+        self.validatorStore = validatorStore
+        self.blobStore = blobStore
+        self.activityLogStore = activityLogStore
+        self.urlOpener = urlOpener
+        self.clipboardCopier = clipboardCopier
+        self.sleep = sleep
+        self.now = now
+        self.observer = observer
+    }
+
+    public func setObserver(_ observer: @escaping Observer) {
+        self.observer = observer
+    }
+
+    public func currentState() -> AuthState {
+        assertNotMainThread()
+        return state
+    }
+
+    public func bootstrap() async -> AuthOutcome {
+        assertNotMainThread()
+        do {
+            if let session = try await tokenStore.loadSession() {
+                let cached = (try? await cacheStore.loadWorkspaces()) ?? []
+                let personal = WorkspaceSummary(scope: .personal(ownerLogin: session.user.login), displayName: session.user.displayName)
+                let workspaces = cached.isEmpty ? [personal] : cached
+                state = .signedIn(session.user)
+                currentWorkspaces = workspaces
+                let outcome = AuthOutcome(state: state, workspaces: workspaces)
+                await observer(outcome)
+                return outcome
+            }
+        } catch {
+            await activityLogStore.append(
+                ActivityEntry(
+                    timestamp: now(),
+                    category: .auth,
+                    summary: "Failed to load Keychain session; sign-in required",
+                    endpointOrAction: "Keychain.loadSession",
+                    outcome: .warning,
+                    redactedDetails: error.localizedDescription
+                )
+            )
+        }
+        state = .signedOut
+        currentWorkspaces = []
+        let outcome = AuthOutcome(state: .signedOut)
+        await observer(outcome)
+        return outcome
+    }
+
+    /// Validates the stored token in the background; transitions non-destructively on `401` / SSO.
+    public func validateStoredSession() async {
+        assertNotMainThread()
+        guard let session = try? await tokenStore.loadSession() else { return }
+        do {
+            let userResult = try await authClient.fetchAuthenticatedUser(token: session.accessToken)
+            let orgs = (try? await authClient.fetchOrganizations(token: session.accessToken)) ?? []
+            let workspaces = Self.buildWorkspaces(user: userResult.user, organizations: orgs)
+            try? await cacheStore.saveWorkspaces(workspaces, syncedAt: now())
+            let updatedSession = AuthSession(
+                accessToken: session.accessToken,
+                user: userResult.user,
+                scopes: userResult.grantedScopes.isEmpty ? session.scopes : userResult.grantedScopes,
+                createdAt: session.createdAt
+            )
+            try? await tokenStore.saveSession(updatedSession)
+            state = .signedIn(userResult.user)
+            currentWorkspaces = workspaces
+            await observer(AuthOutcome(state: state, workspaces: workspaces))
+        } catch let error as GitHubAPIError {
+            switch error {
+            case .unauthorized:
+                await handleUnauthorized(reason: .tokenExpiredOrRevoked)
+            case .ssoRequired(let org, _):
+                await handleUnauthorized(reason: .ssoRequired(organization: org))
+            default:
+                break
+            }
+        } catch {
+            // Network/offline error during background validation leaves cached session usable.
+        }
+    }
+
+    public func startDeviceSignIn(scopes: [String] = GitHubAuthClient.defaultRequestedScopes) async {
+        assertNotMainThread()
+        pollingTask?.cancel()
+        pollingTask = nil
+
+        if case .reauthenticationRequired = state {
+            reauthReturnState = state
+        } else {
+            reauthReturnState = nil
+        }
+
+        do {
+            let challenge = try await authClient.requestDeviceCode(scopes: scopes)
+            state = .verifyingDevice(challenge, pollStatus: .waiting)
+            await observer(AuthOutcome(state: state, workspaces: currentWorkspaces))
+
+            await activityLogStore.append(
+                ActivityEntry(
+                    timestamp: now(),
+                    category: .auth,
+                    summary: "Started GitHub OAuth Device Flow",
+                    endpointOrAction: "POST /login/device/code",
+                    outcome: .ok
+                )
+            )
+
+            pollingTask = Task { [weak self] in
+                await self?.runDevicePollingLoop(challenge: challenge)
+            }
+        } catch {
+            await activityLogStore.append(
+                ActivityEntry(
+                    timestamp: now(),
+                    category: .auth,
+                    summary: "Failed to start GitHub sign-in",
+                    endpointOrAction: "POST /login/device/code",
+                    outcome: .error,
+                    redactedDetails: error.localizedDescription
+                )
+            )
+            let fallbackChallenge = DeviceCodeChallenge(
+                deviceCode: "",
+                userCode: "—",
+                verificationURI: URL(string: "https://github.com/login/device")!,
+                expiresAt: now(),
+                pollIntervalSeconds: 5
+            )
+            state = .verifyingDevice(fallbackChallenge, pollStatus: .failed(error.localizedDescription))
+            await observer(AuthOutcome(state: state, workspaces: currentWorkspaces))
+        }
+    }
+
+    /// Awaits completion of any in-flight device polling loop (primarily useful in deterministic tests).
+    public func waitForPollingCompletion() async {
+        await pollingTask?.value
+    }
+
+    public func cancelSignIn() async {
+        assertNotMainThread()
+        pollingTask?.cancel()
+        pollingTask = nil
+        state = reauthReturnState ?? .signedOut
+        reauthReturnState = nil
+        await observer(AuthOutcome(state: state, workspaces: currentWorkspaces))
+    }
+
+    public func copyVerificationCode() async {
+        assertNotMainThread()
+        guard case .verifyingDevice(let challenge, _) = state else { return }
+        await clipboardCopier.copyString(challenge.userCode)
+    }
+
+    public func openVerificationPage() async {
+        assertNotMainThread()
+        guard case .verifyingDevice(let challenge, _) = state else { return }
+        // Auto-copy code per design.md Screen 2 before launching the browser.
+        await clipboardCopier.copyString(challenge.userCode)
+        try? await urlOpener.openExternalURL(challenge.verificationURI)
+    }
+
+    /// Non-destructive mid-session `401` / SSO recovery: preserves snoozes, preferences, and drafts.
+    public func handleUnauthorized(reason: AuthFailureReason) async {
+        assertNotMainThread()
+        pollingTask?.cancel()
+        pollingTask = nil
+
+        let previousUser: AuthenticatedUser? = switch state {
+        case .signedIn(let user):
+            user
+        case .reauthenticationRequired(let user, _):
+            user
+        default:
+            (try? await tokenStore.loadSession())?.user
+        }
+
+        await activityLogStore.append(
+            ActivityEntry(
+                timestamp: now(),
+                category: .auth,
+                summary: "GitHub authorization expired; re-authentication required",
+                endpointOrAction: "AuthCoordinator.handleUnauthorized",
+                httpStatus: 401,
+                outcome: .warning
+            )
+        )
+
+        if let previousUser {
+            state = .reauthenticationRequired(previousUser: previousUser, reason: reason)
+        } else {
+            state = .signedOut
+        }
+        await observer(AuthOutcome(state: state, workspaces: currentWorkspaces))
+    }
+
+    /// Explicit sign-out: clears Keychain and purges all cached GitHub data, validators, and blobs.
+    public func signOut() async {
+        assertNotMainThread()
+        pollingTask?.cancel()
+        pollingTask = nil
+        reauthReturnState = nil
+
+        try? await tokenStore.clearSession()
+        await purgeAllGitHubCaches()
+
+        await activityLogStore.append(
+            ActivityEntry(
+                timestamp: now(),
+                category: .auth,
+                summary: "Signed out and cleared local GitHub cache",
+                endpointOrAction: "AuthCoordinator.signOut",
+                outcome: .ok
+            )
+        )
+
+        state = .signedOut
+        currentWorkspaces = []
+        await observer(AuthOutcome(state: .signedOut, workspaces: []))
+    }
+
+    // MARK: - Polling & Account Switch Hygiene
+
+    private func runDevicePollingLoop(challenge: DeviceCodeChallenge) async {
+        var interval = max(challenge.pollIntervalSeconds, 1)
+
+        while !Task.isCancelled {
+            if now() >= challenge.expiresAt {
+                state = .verifyingDevice(challenge, pollStatus: .expired)
+                await observer(AuthOutcome(state: state, workspaces: currentWorkspaces))
+                return
+            }
+
+            do {
+                try await sleep(interval)
+            } catch {
+                return // Cancelled
+            }
+
+            if Task.isCancelled { return }
+
+            do {
+                let result = try await authClient.pollDeviceTokenOnce(deviceCode: challenge.deviceCode)
+                switch result {
+                case .authorizationPending:
+                    continue
+                case .slowDown(let extra):
+                    interval += extra
+                    continue
+                case .expiredToken:
+                    state = .verifyingDevice(challenge, pollStatus: .expired)
+                    await observer(AuthOutcome(state: state, workspaces: currentWorkspaces))
+                    return
+                case .accessDenied:
+                    state = .verifyingDevice(challenge, pollStatus: .denied)
+                    await observer(AuthOutcome(state: state, workspaces: currentWorkspaces))
+                    return
+                case .authorized(let accessToken, let tokenScopes):
+                    try await finalizeSignIn(accessToken: accessToken, tokenScopes: tokenScopes)
+                    return
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                state = .verifyingDevice(challenge, pollStatus: .failed(error.localizedDescription))
+                await observer(AuthOutcome(state: state, workspaces: currentWorkspaces))
+                return
+            }
+        }
+    }
+
+    private func finalizeSignIn(accessToken: String, tokenScopes: [String]) async throws {
+        let userResult = try await authClient.fetchAuthenticatedUser(token: accessToken)
+        let orgs = (try? await authClient.fetchOrganizations(token: accessToken)) ?? []
+
+        // Detect account switch against either cached DB account or prior re-auth user.
+        let previousLogin = await previousAccountLogin()
+        let didSwitchAccount: Bool
+        if let previousLogin,
+           previousLogin.caseInsensitiveCompare(userResult.user.login) != .orderedSame {
+            await purgeAllGitHubCaches()
+            didSwitchAccount = true
+            await activityLogStore.append(
+                ActivityEntry(
+                    timestamp: now(),
+                    category: .auth,
+                    summary: "Switched GitHub account to @\(userResult.user.login); purged previous cache",
+                    endpointOrAction: "AuthCoordinator.accountSwitch",
+                    outcome: .ok
+                )
+            )
+        } else {
+            didSwitchAccount = false
+        }
+
+        let grantedScopes = userResult.grantedScopes.isEmpty ? tokenScopes : userResult.grantedScopes
+        let session = AuthSession(
+            accessToken: accessToken,
+            user: userResult.user,
+            scopes: grantedScopes,
+            createdAt: now()
+        )
+        try await tokenStore.saveSession(session)
+
+        let workspaces = Self.buildWorkspaces(user: userResult.user, organizations: orgs)
+        try? await cacheStore.saveWorkspaces(workspaces, syncedAt: now())
+
+        await activityLogStore.append(
+            ActivityEntry(
+                timestamp: now(),
+                category: .auth,
+                summary: "Signed in as @\(userResult.user.login) (\(orgs.count) orgs)",
+                endpointOrAction: "GET /user",
+                outcome: .ok
+            )
+        )
+
+        reauthReturnState = nil
+        state = .signedIn(userResult.user)
+        currentWorkspaces = workspaces
+        await observer(AuthOutcome(state: state, workspaces: workspaces, didSwitchAccount: didSwitchAccount))
+    }
+
+    private func previousAccountLogin() async -> String? {
+        if case .reauthenticationRequired(let prevUser, _) = reauthReturnState {
+            return prevUser.login
+        }
+        if let cached = try? await cacheStore.cachedAccountLogin() {
+            return cached
+        }
+        if let stored = try? await tokenStore.loadSession() {
+            return stored.user.login
+        }
+        return nil
+    }
+
+    private func purgeAllGitHubCaches() async {
+        try? await cacheStore.purgeAllCachedData()
+        try? await validatorStore.purgeAll()
+        try? await blobStore.purgeAll()
+    }
+
+    private static func buildWorkspaces(user: AuthenticatedUser, organizations: [WorkspaceSummary]) -> [WorkspaceSummary] {
+        let personal = WorkspaceSummary(
+            scope: .personal(ownerLogin: user.login),
+            displayName: user.displayName
+        )
+        return [personal] + organizations
+    }
+}

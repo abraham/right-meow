@@ -1,4 +1,4 @@
-.PHONY: build test features ui-smoke lint run clean ci-local
+.PHONY: build test features ui-smoke check-fixtures lint run clean ci-local
 
 build:
 	swift build
@@ -11,6 +11,9 @@ features:
 
 ui-smoke:
 	./scripts/run-ui-smoke.sh
+
+check-fixtures:
+	./scripts/check-fixtures-redacted.sh
 
 lint:
 	gh actions-lock --verify

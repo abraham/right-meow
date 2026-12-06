@@ -139,6 +139,64 @@ struct UIFoundationTests {
         #expect(true)
     }
 
+    @Test("DisplaySnapshotBuilder builds ActivityLogSnapshot off-main with formatted status, duration, and filter metadata")
+    func activityLogSnapshotFormattingOffMain() async {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let entries = [
+            ActivityEntry(
+                timestamp: now,
+                category: .api,
+                summary: "POST /graphql",
+                endpointOrAction: "POST /graphql",
+                httpStatus: 200,
+                durationMilliseconds: 145,
+                outcome: .ok
+            ),
+            ActivityEntry(
+                timestamp: now.addingTimeInterval(-10),
+                category: .api,
+                summary: "GET /notifications rate limited",
+                endpointOrAction: "GET /notifications",
+                httpStatus: 403,
+                durationMilliseconds: 38,
+                outcome: .warning,
+                redactedDetails: "Retry after 12:34"
+            ),
+        ]
+
+        let snapshot = await Task.detached { () -> ActivityLogSnapshot in
+            let builder = DisplaySnapshotBuilder()
+            return builder.buildActivityLog(
+                isVisible: true,
+                filter: .all,
+                entries: entries,
+                totalEntryCount: 12,
+                warningOrErrorCount: 1,
+                maxEntries: 500
+            )
+        }.value
+
+        #expect(snapshot.isVisible)
+        #expect(snapshot.entries.count == 2)
+        #expect(snapshot.entries[0].categoryLabel == "API 200")
+        #expect(snapshot.entries[0].latencyText?.contains("145") == true)
+        #expect(!snapshot.entries[0].timestampText.isEmpty)
+        #expect(snapshot.entries[1].categoryLabel == "API 403")
+        #expect(snapshot.entries[1].outcome == .warning)
+        #expect(snapshot.entries[1].redactedDetails == "Retry after 12:34")
+        #expect(snapshot.totalEntryCount == 12)
+        #expect(snapshot.warningOrErrorCount == 1)
+        #expect(snapshot.maxEntries == 500)
+
+        // Verify Motion transitions construct cleanly under both standard and Reduce Motion modes.
+        _ = Motion.cardTransition(reduceMotion: true)
+        _ = Motion.cardTransition(reduceMotion: false)
+        _ = Motion.drawerTransition(edge: .trailing, reduceMotion: true)
+        _ = Motion.drawerTransition(edge: .bottom, reduceMotion: false)
+        _ = Motion.bannerTransition(reduceMotion: true)
+        _ = Motion.bannerTransition(reduceMotion: false)
+    }
+
     private func makeSolidPNG(width: Int, height: Int) throws -> Data {
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         guard let ctx = CGContext(

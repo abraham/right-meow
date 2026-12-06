@@ -349,4 +349,25 @@ struct RuleBasedPrioritizerTests {
             #expect(order == baselineOrder)
         }
     }
+
+    @Test("Tie-breaker cascade falls back cleanly to canonicalID when score, diff, and timestamps match")
+    func tieBreakerCanonicalIDFallback() async {
+        let issue10 = makeIssue(number: 10, updatedOffset: -600)
+        let issue02 = makeIssue(number: 2, updatedOffset: -600)
+        let issue99 = makeIssue(number: 99, updatedOffset: -600)
+
+        let forward = await Task.detached {
+            self.prioritizer.rank(items: [issue99, issue10, issue02], context: self.context(), policy: .balanced).map(\.id.rawValue)
+        }.value
+        let reversed = await Task.detached {
+            self.prioritizer.rank(items: [issue02, issue10, issue99], context: self.context(), policy: .balanced).map(\.id.rawValue)
+        }.value
+
+        #expect(forward == reversed)
+        #expect(forward == [
+            "issue:abraham/right-meow#10",
+            "issue:abraham/right-meow#2",
+            "issue:abraham/right-meow#99",
+        ])
+    }
 }

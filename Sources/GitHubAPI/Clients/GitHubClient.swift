@@ -54,6 +54,14 @@ public actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActio
         try await syncClient.fetchCopilotTasks(scope: scope, validator: validator)
     }
 
+    public func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws -> FocusedPRDetails {
+        try await syncClient.fetchFocusedPRDetails(owner: owner, repo: repo, number: number, headSHA: headSHA)
+    }
+
+    public func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary] {
+        try await syncClient.fetchRecentComments(owner: owner, repo: repo, number: number)
+    }
+
     public func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability {
         try await syncClient.fetchRepoCopilotCapability(owner: owner, repo: repo)
     }

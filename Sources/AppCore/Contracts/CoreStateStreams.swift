@@ -65,17 +65,20 @@ public struct AppCoreSnapshot: Equatable, Sendable {
     public let workspace: WorkspaceCoreState
     public let action: ActionState
     public let activity: ActivityLogCoreState
+    public let preferences: AppPreferences
 
     public init(
         auth: AuthState = .unknown,
         workspace: WorkspaceCoreState = WorkspaceCoreState(),
         action: ActionState = .idle,
-        activity: ActivityLogCoreState = ActivityLogCoreState()
+        activity: ActivityLogCoreState = ActivityLogCoreState(),
+        preferences: AppPreferences = .default
     ) {
         self.auth = auth
         self.workspace = workspace
         self.action = action
         self.activity = activity
+        self.preferences = preferences
     }
 }
 

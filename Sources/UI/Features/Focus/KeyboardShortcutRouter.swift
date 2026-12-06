@@ -1,0 +1,88 @@
+public import Foundation
+public import Domain
+
+public enum TriageShortcutKey: Equatable, Hashable, Sendable {
+    case character(String)
+    case rightArrow
+    case escape
+}
+
+public struct ShortcutRoutingContext: Equatable, Sendable {
+    public let isEditingText: Bool
+    public let hasOpenOverlayOrComposer: Bool
+    public let focusedCard: FocusCardSnapshot?
+
+    public init(
+        isEditingText: Bool,
+        hasOpenOverlayOrComposer: Bool,
+        focusedCard: FocusCardSnapshot?
+    ) {
+        self.isEditingText = isEditingText
+        self.hasOpenOverlayOrComposer = hasOpenOverlayOrComposer
+        self.focusedCard = focusedCard
+    }
+}
+
+public enum TriageShortcutCommand: Equatable, Sendable {
+    case openOnGitHub(URL)
+    case openComposer(InlineComposerMode)
+    case markNotificationRead(TaskCanonicalID)
+    case openCopilotDelegation
+    case toggleSnoozePopover
+    case skipFocusedTask
+    case dismissOverlay
+}
+
+/// Pure, deterministic keyboard shortcut router implementing `docs/design.md` §2.
+/// Automatically suppresses single-key triage shortcuts whenever any text field has focus.
+public enum KeyboardShortcutRouter {
+    public static func resolve(
+        key: TriageShortcutKey,
+        hasCommandOrControl: Bool,
+        context: ShortcutRoutingContext
+    ) -> TriageShortcutCommand? {
+        if key == .escape {
+            return context.hasOpenOverlayOrComposer ? .dismissOverlay : nil
+        }
+
+        // Suppress all single-key triage shortcuts while editing text, inside overlays, or with ⌘/⌃ modifiers.
+        guard !hasCommandOrControl, !context.isEditingText, !context.hasOpenOverlayOrComposer else {
+            return nil
+        }
+
+        switch key {
+        case .rightArrow:
+            guard context.focusedCard != nil else { return nil }
+            return .skipFocusedTask
+
+        case .character(let raw):
+            switch raw.lowercased() {
+            case "o":
+                guard let url = context.focusedCard?.url else { return nil }
+                return .openOnGitHub(url)
+            case "c":
+                guard context.focusedCard != nil else { return nil }
+                return .openComposer(.commentOnly)
+            case "a":
+                guard context.focusedCard?.kind == .pullRequest else { return nil }
+                return .openComposer(.approve)
+            case "r":
+                guard context.focusedCard?.kind == .pullRequest else { return nil }
+                return .openComposer(.requestChanges)
+            case "m":
+                guard let card = context.focusedCard, card.hasUnreadNotification else { return nil }
+                return .markNotificationRead(card.id)
+            case "d":
+                return .openCopilotDelegation
+            case "s":
+                guard context.focusedCard != nil else { return nil }
+                return .toggleSnoozePopover
+            default:
+                return nil
+            }
+
+        case .escape:
+            return nil
+        }
+    }
+}

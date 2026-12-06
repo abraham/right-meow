@@ -209,6 +209,7 @@ public struct AppDisplaySnapshot: Equatable, Sendable {
     public let workspaceState: AsyncState<FocusQueueSnapshot, UIErrorDisplay>
     public let actionState: ActionState
     public let activityLog: ActivityLogSnapshot
+    public let preferences: AppPreferences
 
     public static let initial = Self(
         auth: .unknown,
@@ -216,7 +217,8 @@ public struct AppDisplaySnapshot: Equatable, Sendable {
         workspaces: [],
         workspaceState: .initial,
         actionState: .idle,
-        activityLog: ActivityLogSnapshot()
+        activityLog: ActivityLogSnapshot(),
+        preferences: .default
     )
 
     public init(
@@ -225,7 +227,8 @@ public struct AppDisplaySnapshot: Equatable, Sendable {
         workspaces: [WorkspaceSummary],
         workspaceState: AsyncState<FocusQueueSnapshot, UIErrorDisplay>,
         actionState: ActionState,
-        activityLog: ActivityLogSnapshot
+        activityLog: ActivityLogSnapshot,
+        preferences: AppPreferences = .default
     ) {
         self.auth = auth
         self.activeScope = activeScope
@@ -233,6 +236,7 @@ public struct AppDisplaySnapshot: Equatable, Sendable {
         self.workspaceState = workspaceState
         self.actionState = actionState
         self.activityLog = activityLog
+        self.preferences = preferences
     }
 }
 

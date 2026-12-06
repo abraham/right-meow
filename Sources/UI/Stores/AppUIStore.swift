@@ -11,6 +11,9 @@ public enum UIIntent: Equatable, Sendable {
     case selectWorkspace(WorkspaceScope)
     case refreshWorkspace
     case updateRankingPolicy(RankingPolicy)
+    case updatePreferences(AppPreferences)
+    case clearLocalCache
+    case unsnoozeAll
     case toggleSidebar
     case selectActivityFilter(ActivityFilter)
     case clearActivityLog

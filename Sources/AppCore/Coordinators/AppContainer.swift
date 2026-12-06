@@ -131,7 +131,8 @@ public actor AppContainer: AppCoreDriving {
             auth: currentState.auth,
             workspace: currentState.workspace,
             action: .idle,
-            activity: ActivityLogCoreState(isVisible: prefs.sidebarVisible, entries: entries)
+            activity: ActivityLogCoreState(isVisible: prefs.sidebarVisible, entries: entries),
+            preferences: prefs
         )
         _ = await authCoordinator.bootstrap()
     }
@@ -167,7 +168,8 @@ public actor AppContainer: AppCoreDriving {
                 filter: currentState.activity.filter,
                 entries: entries,
                 maxEntries: currentState.activity.maxEntries
-            )
+            ),
+            preferences: currentState.preferences
         )
         await publishState()
     }
@@ -328,7 +330,38 @@ public actor AppContainer: AppCoreDriving {
             await workspaceCoordinator.refresh(trigger: .manual)
 
         case .updateRankingPolicy(let policy):
-            _ = await preferencesStore.update { $0.rankingPolicy = policy }
+            let updated = await preferencesStore.update { $0.rankingPolicy = policy }
+            currentState = AppCoreSnapshot(
+                auth: currentState.auth,
+                workspace: currentState.workspace,
+                action: currentState.action,
+                activity: currentState.activity,
+                preferences: updated
+            )
+            await workspaceCoordinator.rerankLocally(trigger: .postAction)
+            await publishState()
+
+        case .updatePreferences(let prefs):
+            let updated = await preferencesStore.update { $0 = prefs }
+            currentState = AppCoreSnapshot(
+                auth: currentState.auth,
+                workspace: currentState.workspace,
+                action: currentState.action,
+                activity: currentState.activity,
+                preferences: updated
+            )
+            await workspaceCoordinator.rerankLocally(trigger: .postAction)
+            await publishState()
+
+        case .clearLocalCache:
+            try? await cacheStore.purgeAllCachedData()
+            await workspaceCoordinator.refresh(trigger: .manual)
+
+        case .unsnoozeAll:
+            let all = (try? await userStateStore.allActiveSnoozes(now: Date())) ?? []
+            for item in all {
+                try? await userStateStore.unsnooze(canonicalID: item.canonicalID)
+            }
             await workspaceCoordinator.rerankLocally(trigger: .postAction)
 
         case .openExternalURL(let url):

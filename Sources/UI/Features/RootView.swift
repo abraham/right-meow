@@ -1,4 +1,5 @@
 public import SwiftUI
+import AppKit
 import Domain
 
 public struct RootView: View {
@@ -205,6 +206,13 @@ public struct RootView: View {
                     Image(systemName: "arrow.clockwise")
                 }
                 .accessibilityLabel("Refresh workspace tasks")
+                .accessibilityHint("Fetches latest updates from GitHub")
+
+                SettingsLink {
+                    Image(systemName: "gearshape")
+                }
+                .accessibilityLabel("Open Settings")
+                .accessibilityHint("Configure account, ranking rules, snoozed tasks, and preferences")
 
                 Button {
                     store.send(.toggleSidebar)
@@ -212,8 +220,101 @@ public struct RootView: View {
                     Image(systemName: "sidebar.right")
                 }
                 .accessibilityLabel("Toggle Activity Log sidebar")
+                .accessibilityHint("Shows or hides recent API requests and user actions")
             }
         }
+        .focusable()
+        .onKeyPress { press in
+            handleKeyPress(press)
+        }
+        .onChange(of: focusedCardIDForAnnouncement) { _, newID in
+            guard newID != nil,
+                  case .success(let queue, _) = store.snapshot.workspaceState,
+                  let card = queue.focusedCard
+            else { return }
+            AccessibilityAnnouncer.announce("Next task: \(card.kindLabel) in \(card.repositoryFullName), \(card.title)")
+        }
+        .onChange(of: store.snapshot.actionState) { _, newState in
+            if case .failed(let error, _) = newState {
+                AccessibilityAnnouncer.announce("Action failed: \(error.message)")
+            } else if case .succeeded(let feedback) = newState {
+                AccessibilityAnnouncer.announce(feedback.message)
+            }
+        }
+    }
+
+    private var focusedCardIDForAnnouncement: TaskCanonicalID? {
+        if case .success(let queue, _) = store.snapshot.workspaceState {
+            return queue.focusedCard?.id
+        }
+        return nil
+    }
+
+    private func handleKeyPress(_ press: KeyPress) -> KeyPress.Result {
+        let mappedKey: TriageShortcutKey
+        if press.key == .rightArrow {
+            mappedKey = .rightArrow
+        } else if press.key == .escape {
+            mappedKey = .escape
+        } else if !press.characters.isEmpty {
+            mappedKey = .character(press.characters)
+        } else {
+            return .ignored
+        }
+
+        let isEditingText = (NSApp?.keyWindow?.firstResponder is NSTextView)
+        let hasOverlay = store.inlineComposer != nil
+            || store.closeReopenConfirmation != nil
+            || store.copilotDelegation != nil
+            || store.isWorkspaceSwitcherPresented
+            || store.isSnoozePopoverPresented
+            || store.isManageSnoozedPresented
+
+        let focusedCard: FocusCardSnapshot?
+        if case .success(let queue, _) = store.snapshot.workspaceState {
+            focusedCard = queue.focusedCard
+        } else {
+            focusedCard = nil
+        }
+
+        let context = ShortcutRoutingContext(
+            isEditingText: isEditingText,
+            hasOpenOverlayOrComposer: hasOverlay,
+            focusedCard: focusedCard
+        )
+        let hasModifier = press.modifiers.contains(.command) || press.modifiers.contains(.control)
+        guard let command = KeyboardShortcutRouter.resolve(
+            key: mappedKey,
+            hasCommandOrControl: hasModifier,
+            context: context
+        ) else {
+            return .ignored
+        }
+
+        switch command {
+        case .openOnGitHub(let url):
+            store.send(.openExternalURL(url))
+        case .openComposer(let mode):
+            if let card = focusedCard {
+                store.openInlineComposer(for: card, mode: mode)
+            }
+        case .markNotificationRead(let taskID):
+            store.send(.markNotificationRead(taskID: taskID))
+        case .openCopilotDelegation:
+            store.openCopilotDelegation(for: focusedCard)
+        case .toggleSnoozePopover:
+            store.isSnoozePopoverPresented.toggle()
+        case .skipFocusedTask:
+            store.send(.skipFocusedTask)
+        case .dismissOverlay:
+            store.inlineComposer = nil
+            store.closeReopenConfirmation = nil
+            store.copilotDelegation = nil
+            store.isWorkspaceSwitcherPresented = false
+            store.isSnoozePopoverPresented = false
+            store.isManageSnoozedPresented = false
+        }
+        return .handled
     }
 
     @ViewBuilder

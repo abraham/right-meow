@@ -52,6 +52,10 @@ struct RightMeowApp: App {
                 .keyboardShortcut("l", modifiers: .command)
             }
         }
+
+        Settings {
+            SettingsView(store: store)
+        }
     }
 }
 
@@ -164,6 +168,9 @@ private actor AppCoreBridge {
         case .selectWorkspace(let scope): .selectWorkspace(scope)
         case .refreshWorkspace: .refreshWorkspace
         case .updateRankingPolicy(let policy): .updateRankingPolicy(policy)
+        case .updatePreferences(let prefs): .updatePreferences(prefs)
+        case .clearLocalCache: .clearLocalCache
+        case .unsnoozeAll: .unsnoozeAll
         case .toggleSidebar: .toggleSidebar
         case .selectActivityFilter(let filter): .selectActivityFilter(filter)
         case .clearActivityLog: .clearActivityLog
@@ -220,7 +227,8 @@ private actor AppCoreBridge {
             workspaces: core.workspace.workspaces,
             workspaceState: workspaceState,
             actionState: core.action,
-            activityLog: activityLog
+            activityLog: activityLog,
+            preferences: core.preferences
         )
 
         if let uiStore {

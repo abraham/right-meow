@@ -1,10 +1,9 @@
-public import Foundation
 public import Domain
 
 /// Scaffold client enforcing off-main execution; full REST/GraphQL endpoints are wired in Step 2.
 public actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActionProviding {
     private let transport: any HTTPTransport
-    private let clientID: String
+    private let authClient: GitHubAuthClient
     private let traceHandler: @Sendable (APITraceEvent) async -> Void
 
     public init(
@@ -13,28 +12,24 @@ public actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActio
         traceHandler: @escaping @Sendable (APITraceEvent) async -> Void = { _ in }
     ) {
         self.transport = transport
-        self.clientID = clientID
+        self.authClient = GitHubAuthClient(transport: transport, clientID: clientID, traceHandler: traceHandler)
         self.traceHandler = traceHandler
     }
 
-    public func requestDeviceCode() async throws -> DeviceCodeChallenge {
-        assertNotMainThread()
-        throw GitHubAPIError.notImplemented("requestDeviceCode")
+    public func requestDeviceCode(scopes: [String] = GitHubAuthClient.defaultRequestedScopes) async throws -> DeviceCodeChallenge {
+        try await authClient.requestDeviceCode(scopes: scopes)
     }
 
-    public func pollForAccessToken(deviceCode: String, interval: TimeInterval) async throws -> String {
-        assertNotMainThread()
-        throw GitHubAPIError.notImplemented("pollForAccessToken")
+    public func pollDeviceTokenOnce(deviceCode: String) async throws -> DeviceTokenPollResult {
+        try await authClient.pollDeviceTokenOnce(deviceCode: deviceCode)
     }
 
-    public func fetchAuthenticatedUser(token: String) async throws -> AuthenticatedUser {
-        assertNotMainThread()
-        throw GitHubAPIError.notImplemented("fetchAuthenticatedUser")
+    public func fetchAuthenticatedUser(token: String) async throws -> AuthenticatedUserResult {
+        try await authClient.fetchAuthenticatedUser(token: token)
     }
 
-    public func fetchOrganizations() async throws -> [WorkspaceSummary] {
-        assertNotMainThread()
-        return []
+    public func fetchOrganizations(token: String) async throws -> [WorkspaceSummary] {
+        try await authClient.fetchOrganizations(token: token)
     }
 
     public func fetchWorkspaceItems(scope: WorkspaceScope, currentUserLogin: String) async throws -> [TaskItem] {

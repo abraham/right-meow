@@ -53,51 +53,107 @@ struct RightMeowApp: App {
 /// Actor bridging off-main AppCore snapshots through DisplaySnapshotBuilder into @MainActor AppUIStore.
 private actor AppCoreBridge {
     private let snapshotBuilder = DisplaySnapshotBuilder()
-    private let container: AppContainer
+    private let isUITesting: Bool
+    private var container: AppContainer?
     private var uiStore: AppUIStore?
 
     init(isUITesting: Bool) {
-        let config = AppConfiguration(oauthClientID: "", isUITesting: isUITesting)
+        self.isUITesting = isUITesting
+    }
+
+    func start(attaching uiStore: AppUIStore) async {
+        assertNotMainThread()
+        self.uiStore = uiStore
+
+        let clientID = ProcessInfo.processInfo.environment["RIGHT_MEOW_GITHUB_CLIENT_ID"] ?? ""
+        let config = AppConfiguration(oauthClientID: clientID, isUITesting: isUITesting)
         let transport = URLSessionHTTPTransport()
-        let githubClient = GitHubClient(transport: transport, clientID: config.oauthClientID)
-        let cacheStore = InMemoryGitHubCacheStore()
-        let userStateStore = InMemoryUserStateStore()
+
+        let cacheStore: any GitHubCacheStore
+        let validatorStore: any HTTPValidatorStore
+        let blobStore: any ArtifactBlobStore
+        let userStateStore: any UserStateStore
+        let activityLogStore: any ActivityLogStore
+        let tokenStore: any TokenStore
+
+        if !isUITesting,
+           let paths = try? StoragePaths.macOSDefault(),
+           let userDB = try? UserStateDatabase(databaseURL: paths.userStateDatabaseURL),
+           let cacheDB = try? GitHubCacheDatabase(
+               databaseURL: paths.githubCacheDatabaseURL,
+               blobsDirectoryURL: paths.artifactBlobsDirectoryURL
+           ),
+           let diskBlobs = try? DiskArtifactBlobStore(
+               blobsDirectoryURL: paths.artifactBlobsDirectoryURL,
+               cacheDatabase: cacheDB
+           ) {
+            cacheStore = cacheDB
+            validatorStore = cacheDB
+            blobStore = diskBlobs
+            userStateStore = userDB
+            activityLogStore = userDB
+            tokenStore = KeychainTokenStore()
+        } else {
+            cacheStore = InMemoryGitHubCacheStore()
+            validatorStore = InMemoryHTTPValidatorStore()
+            blobStore = InMemoryArtifactBlobStore()
+            userStateStore = InMemoryUserStateStore()
+            activityLogStore = InMemoryActivityLogStore()
+            tokenStore = InMemoryTokenStore()
+        }
+
+        let githubClient = GitHubClient(
+            transport: transport,
+            clientID: config.oauthClientID,
+            traceHandler: { trace in
+                await activityLogStore.append(
+                    ActivityEntry(
+                        timestamp: trace.timestamp,
+                        category: .api,
+                        summary: trace.errorSummary.map { "\(trace.operation) (\($0))" } ?? trace.operation,
+                        endpointOrAction: trace.operation,
+                        httpStatus: trace.statusCode,
+                        durationMilliseconds: trace.durationMilliseconds,
+                        outcome: (trace.statusCode ?? 500) >= 400 ? .error : .ok
+                    )
+                )
+            }
+        )
         let preferencesStore = UserDefaultsPreferencesStore(
             suiteName: isUITesting ? "com.abraham.right-meow.uitesting" : "com.abraham.right-meow"
         )
-        let activityStore = InMemoryActivityLogStore()
-        let tokenStore = InMemoryTokenStore()
-        let urlOpener = SystemURLOpener()
-        let clipboard = SystemClipboardCopier()
 
-        self.container = AppContainer(
+        let builtContainer = AppContainer(
             configuration: config,
             authClient: githubClient,
             syncClient: githubClient,
             actionClient: githubClient,
             cacheStore: cacheStore,
+            validatorStore: validatorStore,
+            blobStore: blobStore,
             userStateStore: userStateStore,
             preferencesStore: preferencesStore,
-            activityLogStore: activityStore,
+            activityLogStore: activityLogStore,
             tokenStore: tokenStore,
-            urlOpener: urlOpener,
-            clipboardCopier: clipboard,
+            urlOpener: SystemURLOpener(),
+            clipboardCopier: SystemClipboardCopier(),
             aiPipeline: DisabledAIPipeline()
         )
-    }
+        self.container = builtContainer
 
-    func start(attaching uiStore: AppUIStore) async {
-        self.uiStore = uiStore
-        await container.setStateObserver { [weak self] snapshot in
+        await builtContainer.setStateObserver { [weak self] snapshot in
             await self?.publish(snapshot)
         }
-        await container.start()
+        await builtContainer.start()
     }
 
     func forward(_ intent: UIIntent) async {
+        guard let container else { return }
         let coreIntent: AppIntent = switch intent {
         case .startDeviceSignIn: .startDeviceSignIn
         case .cancelSignIn: .cancelSignIn
+        case .copyDeviceCode: .copyDeviceCode
+        case .openDeviceVerificationPage: .openDeviceVerificationPage
         case .signOut: .signOut
         case .selectWorkspace(let scope): .selectWorkspace(scope)
         case .refreshWorkspace: .refreshWorkspace

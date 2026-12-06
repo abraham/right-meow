@@ -75,11 +75,13 @@ public actor UserDefaultsPreferencesStore: PreferencesStore {
     }
 }
 
-/// Temporary in-memory stores for scaffolding & deterministic tests; SQLite/Keychain implementations follow in Step 1/2.
+/// In-memory stores for lightweight unit tests; production uses SQLite/Keychain/Disk stores.
 public actor InMemoryGitHubCacheStore: GitHubCacheStore {
     private var workspaceItems: [String: WorkspaceCacheSnapshot] = [:]
+    private var workspacesList: [WorkspaceSummary] = []
     private var capabilities: [String: RepoCapability] = [:]
     private var reposByScope: [String: [RepositorySummary]] = [:]
+    private var accountLogin: String?
 
     public init() {}
 
@@ -88,9 +90,53 @@ public actor InMemoryGitHubCacheStore: GitHubCacheStore {
         return workspaceItems[scope.scopeKey] ?? WorkspaceCacheSnapshot()
     }
 
-    public func saveWorkspaceItems(scope: WorkspaceScope, items: [TaskItem], updatedAt: Date) async throws {
+    public func applySourceSync(
+        accountLogin: String,
+        scope: WorkspaceScope,
+        sourceKind: String,
+        items: [TaskItem],
+        syncMeta: SourceSyncMetadata
+    ) async throws {
         assertNotMainThread()
-        workspaceItems[scope.scopeKey] = WorkspaceCacheSnapshot(items: items, partialWarnings: [], lastUpdated: updatedAt)
+        self.accountLogin = accountLogin
+        workspaceItems[scope.scopeKey] = WorkspaceCacheSnapshot(
+            items: items,
+            partialWarnings: [],
+            lastUpdated: syncMeta.succeededAt ?? syncMeta.attemptedAt
+        )
+    }
+
+    public func recordSourceNotModified(scope: WorkspaceScope, sourceKind: String, at: Date) async throws {
+        assertNotMainThread()
+    }
+
+    public func recordSourceFailure(
+        scope: WorkspaceScope,
+        sourceKind: String,
+        status: SourceSyncStatus,
+        httpStatus: Int?,
+        message: String,
+        nextRetryAt: Date?,
+        at: Date
+    ) async throws {
+        assertNotMainThread()
+        let existing = workspaceItems[scope.scopeKey] ?? WorkspaceCacheSnapshot()
+        let warning = PartialWarning(id: "\(scope.scopeKey):\(sourceKind)", source: sourceKind, message: SecretRedactor.redact(message))
+        workspaceItems[scope.scopeKey] = WorkspaceCacheSnapshot(
+            items: existing.items,
+            partialWarnings: existing.partialWarnings + [warning],
+            lastUpdated: existing.lastUpdated
+        )
+    }
+
+    public func saveWorkspaces(_ workspaces: [WorkspaceSummary], syncedAt: Date) async throws {
+        assertNotMainThread()
+        self.workspacesList = workspaces
+    }
+
+    public func loadWorkspaces() async throws -> [WorkspaceSummary] {
+        assertNotMainThread()
+        return workspacesList
     }
 
     public func loadRepoCapability(repoFullName: String, now: Date) async throws -> RepoCapability? {
@@ -98,9 +144,24 @@ public actor InMemoryGitHubCacheStore: GitHubCacheStore {
         return capabilities[repoFullName.lowercased()]
     }
 
-    public func saveRepoCapability(_ capability: RepoCapability) async throws {
+    public func saveRepoCapability(_ capability: RepoCapability, checkedAt: Date, expiresAt: Date) async throws {
         assertNotMainThread()
         capabilities[capability.repoFullName.lowercased()] = capability
+    }
+
+    public func saveRepoBranches(repoFullName: String, branches: [String], expiresAt: Date) async throws {
+        assertNotMainThread()
+        let key = repoFullName.lowercased()
+        if let existing = capabilities[key] {
+            capabilities[key] = RepoCapability(
+                repoFullName: existing.repoFullName,
+                copilotAvailable: existing.copilotAvailable,
+                copilotBotGlobalID: existing.copilotBotGlobalID,
+                defaultBranch: existing.defaultBranch,
+                customAgents: existing.customAgents,
+                branches: branches
+            )
+        }
     }
 
     public func loadWorkspaceRepositories(scope: WorkspaceScope) async throws -> [RepositorySummary] {
@@ -108,21 +169,88 @@ public actor InMemoryGitHubCacheStore: GitHubCacheStore {
         return reposByScope[scope.scopeKey] ?? []
     }
 
-    public func replaceWorkspaceRepositories(scope: WorkspaceScope, repos: [RepositorySummary]) async throws {
+    public func replaceWorkspaceRepositories(scope: WorkspaceScope, repos: [RepositorySummary], fetchedAt: Date) async throws {
         assertNotMainThread()
         reposByScope[scope.scopeKey] = repos
+    }
+
+    public func cachedAccountLogin() async throws -> String? {
+        assertNotMainThread()
+        return accountLogin
     }
 
     public func purgeAllCachedData() async throws {
         assertNotMainThread()
         workspaceItems.removeAll()
+        workspacesList.removeAll()
         capabilities.removeAll()
         reposByScope.removeAll()
+        accountLogin = nil
+    }
+}
+
+public actor InMemoryHTTPValidatorStore: HTTPValidatorStore {
+    private var records: [String: HTTPValidatorRecord] = [:]
+
+    public init() {}
+
+    public func validator(for cacheKey: String) async throws -> HTTPValidatorRecord? {
+        assertNotMainThread()
+        return records[cacheKey]
+    }
+
+    public func upsert(_ validator: HTTPValidatorRecord) async throws {
+        assertNotMainThread()
+        records[validator.cacheKey] = validator
+    }
+
+    public func invalidate(scope: WorkspaceScope, sourceKind: String) async throws {
+        assertNotMainThread()
+        records = records.filter { !($0.value.scopeKey == scope.scopeKey && $0.value.sourceKind == sourceKind) }
+    }
+
+    public func purgeAll() async throws {
+        assertNotMainThread()
+        records.removeAll()
+    }
+}
+
+public actor InMemoryArtifactBlobStore: ArtifactBlobStore {
+    private var blobs: [String: Data] = [:]
+
+    public init() {}
+
+    public func readBlob(key: String, now: Date) async throws -> Data? {
+        assertNotMainThread()
+        return blobs[key]
+    }
+
+    public func writeBlob(
+        _ data: Data,
+        kind: ArtifactKind,
+        contentType: String,
+        ttl: TimeInterval,
+        now: Date
+    ) async throws -> String {
+        assertNotMainThread()
+        let key = UUID().uuidString
+        blobs[key] = data
+        return key
+    }
+
+    public func enforceSizeLimit(maxBytes: Int) async throws {
+        assertNotMainThread()
+    }
+
+    public func purgeAll() async throws {
+        assertNotMainThread()
+        blobs.removeAll()
     }
 }
 
 public actor InMemoryUserStateStore: UserStateStore {
     private var snoozes: [TaskCanonicalID: SnoozedTask] = [:]
+    private var diagnostics: [String: Int] = [:]
 
     public init() {}
 
@@ -131,13 +259,18 @@ public actor InMemoryUserStateStore: UserStateStore {
         return snoozes.values.filter { $0.scope == scope && $0.snoozedUntil > now }
     }
 
-    public func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date) async throws {
+    public func allActiveSnoozes(now: Date) async throws -> [SnoozedTask] {
+        assertNotMainThread()
+        return snoozes.values.filter { $0.snoozedUntil > now }
+    }
+
+    public func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date, now: Date) async throws {
         assertNotMainThread()
         snoozes[canonicalID] = SnoozedTask(
             canonicalID: canonicalID,
             scope: scope,
             title: title,
-            snoozedAt: Date(),
+            snoozedAt: now,
             snoozedUntil: until
         )
     }
@@ -145,6 +278,11 @@ public actor InMemoryUserStateStore: UserStateStore {
     public func unsnooze(canonicalID: TaskCanonicalID) async throws {
         assertNotMainThread()
         snoozes.removeValue(forKey: canonicalID)
+    }
+
+    public func recordRankingDiagnostic(signalID: String, event: DiagnosticEvent, now: Date) async throws {
+        assertNotMainThread()
+        diagnostics["\(signalID):\(event.rawValue)", default: 0] += 1
     }
 }
 
@@ -158,7 +296,18 @@ public actor InMemoryActivityLogStore: ActivityLogStore {
 
     public func append(_ entry: ActivityEntry) async {
         assertNotMainThread()
-        entries.insert(entry, at: 0)
+        let sanitized = ActivityEntry(
+            id: entry.id,
+            timestamp: entry.timestamp,
+            category: entry.category,
+            summary: SecretRedactor.redact(entry.summary),
+            endpointOrAction: SecretRedactor.redact(entry.endpointOrAction),
+            httpStatus: entry.httpStatus,
+            durationMilliseconds: entry.durationMilliseconds,
+            outcome: entry.outcome,
+            redactedDetails: entry.redactedDetails.map(SecretRedactor.redact)
+        )
+        entries.insert(sanitized, at: 0)
         if entries.count > maxEntries {
             entries.removeLast(entries.count - maxEntries)
         }

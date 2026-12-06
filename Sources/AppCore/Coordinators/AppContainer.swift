@@ -1,4 +1,4 @@
-import Foundation
+public import Foundation
 public import Domain
 public import GitHubAPI
 public import Storage
@@ -9,14 +9,13 @@ public actor AppContainer: AppCoreDriving {
     public typealias StateObserver = @Sendable (AppCoreSnapshot) async -> Void
 
     private let configuration: AppConfiguration
-    private let authClient: any GitHubAuthProviding
+    private let authCoordinator: AuthCoordinator
     private let syncClient: any GitHubSyncProviding
     private let actionClient: any GitHubActionProviding
     private let cacheStore: any GitHubCacheStore
     private let userStateStore: any UserStateStore
     private let preferencesStore: any PreferencesStore
     private let activityLogStore: any ActivityLogStore
-    private let tokenStore: any TokenStore
     private let urlOpener: any URLOpening
     private let clipboardCopier: any ClipboardCopying
     private let aiPipeline: any AIPipelineExecuting
@@ -31,6 +30,8 @@ public actor AppContainer: AppCoreDriving {
         syncClient: any GitHubSyncProviding,
         actionClient: any GitHubActionProviding,
         cacheStore: any GitHubCacheStore,
+        validatorStore: any HTTPValidatorStore = InMemoryHTTPValidatorStore(),
+        blobStore: any ArtifactBlobStore = InMemoryArtifactBlobStore(),
         userStateStore: any UserStateStore,
         preferencesStore: any PreferencesStore,
         activityLogStore: any ActivityLogStore,
@@ -38,17 +39,31 @@ public actor AppContainer: AppCoreDriving {
         urlOpener: any URLOpening,
         clipboardCopier: any ClipboardCopying,
         aiPipeline: any AIPipelineExecuting = DisabledAIPipeline(),
+        sleep: @escaping AuthCoordinator.SleepFunction = { seconds in
+            try await Task.sleep(for: .seconds(seconds))
+        },
+        now: @escaping AuthCoordinator.NowFunction = Date.init,
         onStateChange: @escaping StateObserver = { _ in }
     ) {
         self.configuration = configuration
-        self.authClient = authClient
+        self.authCoordinator = AuthCoordinator(
+            authClient: authClient,
+            tokenStore: tokenStore,
+            cacheStore: cacheStore,
+            validatorStore: validatorStore,
+            blobStore: blobStore,
+            activityLogStore: activityLogStore,
+            urlOpener: urlOpener,
+            clipboardCopier: clipboardCopier,
+            sleep: sleep,
+            now: now
+        )
         self.syncClient = syncClient
         self.actionClient = actionClient
         self.cacheStore = cacheStore
         self.userStateStore = userStateStore
         self.preferencesStore = preferencesStore
         self.activityLogStore = activityLogStore
-        self.tokenStore = tokenStore
         self.urlOpener = urlOpener
         self.clipboardCopier = clipboardCopier
         self.aiPipeline = aiPipeline
@@ -66,37 +81,70 @@ public actor AppContainer: AppCoreDriving {
 
     public func start() async {
         assertNotMainThread()
-        let prefs = await preferencesStore.load()
-        do {
-            if let session = try await tokenStore.loadSession() {
-                let personalScope = WorkspaceScope.personal(ownerLogin: session.user.login)
-                let initialScope = prefs.lastWorkspaceScope ?? personalScope
-                currentState = AppCoreSnapshot(
-                    auth: .signedIn(session.user),
-                    workspace: WorkspaceCoreState(
-                        activeScope: initialScope,
-                        workspaces: [WorkspaceSummary(scope: personalScope)],
-                        loadState: .initial
-                    ),
-                    action: .idle,
-                    activity: ActivityLogCoreState(isVisible: prefs.sidebarVisible)
-                )
-            } else {
-                currentState = AppCoreSnapshot(
-                    auth: .signedOut,
-                    workspace: WorkspaceCoreState(),
-                    action: .idle,
-                    activity: ActivityLogCoreState(isVisible: prefs.sidebarVisible)
-                )
-            }
-        } catch {
-            currentState = AppCoreSnapshot(
-                auth: .signedOut,
-                workspace: WorkspaceCoreState(),
-                action: .idle,
-                activity: ActivityLogCoreState(isVisible: prefs.sidebarVisible)
-            )
+        await authCoordinator.setObserver { [weak self] outcome in
+            await self?.applyAuthOutcome(outcome)
         }
+        let prefs = await preferencesStore.load()
+        let entries = (try? await activityLogStore.recentEntries(filter: .all, limit: 500)) ?? []
+        currentState = AppCoreSnapshot(
+            auth: currentState.auth,
+            workspace: currentState.workspace,
+            action: .idle,
+            activity: ActivityLogCoreState(isVisible: prefs.sidebarVisible, entries: entries)
+        )
+        _ = await authCoordinator.bootstrap()
+    }
+
+    public func handleUnauthorized(reason: AuthFailureReason = .tokenExpiredOrRevoked) async {
+        assertNotMainThread()
+        await authCoordinator.handleUnauthorized(reason: reason)
+    }
+
+    public func waitForAuthPolling() async {
+        await authCoordinator.waitForPollingCompletion()
+    }
+
+    private func applyAuthOutcome(_ outcome: AuthOutcome) async {
+        let prefs = await preferencesStore.load()
+        let entries = (try? await activityLogStore.recentEntries(
+            filter: currentState.activity.filter,
+            limit: currentState.activity.maxEntries
+        )) ?? []
+
+        let workspace: WorkspaceCoreState
+        switch outcome.state {
+        case .signedIn(let user):
+            let personalScope = WorkspaceScope.personal(ownerLogin: user.login)
+            let targetScope: WorkspaceScope
+            if outcome.didSwitchAccount {
+                targetScope = personalScope
+                _ = await preferencesStore.update { $0.lastWorkspaceScope = personalScope }
+            } else {
+                targetScope = prefs.lastWorkspaceScope ?? currentState.workspace.activeScope ?? personalScope
+            }
+            workspace = WorkspaceCoreState(
+                activeScope: targetScope,
+                workspaces: outcome.workspaces.isEmpty ? [WorkspaceSummary(scope: personalScope)] : outcome.workspaces,
+                loadState: currentState.workspace.loadState
+            )
+        case .reauthenticationRequired:
+            // Preserve existing workspace state & any active composer draft non-destructively.
+            workspace = currentState.workspace
+        case .signedOut, .unknown, .verifyingDevice:
+            workspace = outcome.workspaces.isEmpty ? WorkspaceCoreState() : currentState.workspace
+        }
+
+        currentState = AppCoreSnapshot(
+            auth: outcome.state,
+            workspace: workspace,
+            action: currentState.action,
+            activity: ActivityLogCoreState(
+                isVisible: currentState.activity.isVisible,
+                filter: currentState.activity.filter,
+                entries: entries,
+                maxEntries: currentState.activity.maxEntries
+            )
+        )
         await publishState()
     }
 
@@ -196,17 +244,21 @@ public actor AppContainer: AppCoreDriving {
             await clipboardCopier.copyString(text)
 
         case .signOut:
-            try? await tokenStore.clearSession()
-            try? await cacheStore.purgeAllCachedData()
-            currentState = AppCoreSnapshot(
-                auth: .signedOut,
-                workspace: WorkspaceCoreState(),
-                action: .idle,
-                activity: currentState.activity
-            )
-            await publishState()
+            await authCoordinator.signOut()
 
-        case .startDeviceSignIn, .cancelSignIn, .skipFocusedTask:
+        case .startDeviceSignIn:
+            await authCoordinator.startDeviceSignIn()
+
+        case .cancelSignIn:
+            await authCoordinator.cancelSignIn()
+
+        case .copyDeviceCode:
+            await authCoordinator.copyVerificationCode()
+
+        case .openDeviceVerificationPage:
+            await authCoordinator.openVerificationPage()
+
+        case .skipFocusedTask:
             await publishState()
         }
     }

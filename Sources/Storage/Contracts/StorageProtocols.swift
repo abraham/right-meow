@@ -8,19 +8,108 @@ public struct SnoozedTask: Identifiable, Equatable, Sendable {
     public let title: String
     public let snoozedAt: Date
     public let snoozedUntil: Date
+    public let wokenAt: Date?
 
     public init(
         canonicalID: TaskCanonicalID,
         scope: WorkspaceScope,
         title: String,
         snoozedAt: Date,
-        snoozedUntil: Date
+        snoozedUntil: Date,
+        wokenAt: Date? = nil
     ) {
         self.canonicalID = canonicalID
         self.scope = scope
         self.title = title
         self.snoozedAt = snoozedAt
         self.snoozedUntil = snoozedUntil
+        self.wokenAt = wokenAt
+    }
+}
+
+public enum DiagnosticEvent: String, Sendable {
+    case shownAsTop
+    case acted
+    case skipped
+    case snoozed
+}
+
+public struct HTTPValidatorRecord: Equatable, Sendable {
+    public let cacheKey: String
+    public let scopeKey: String
+    public let sourceKind: String
+    public let requestFingerprint: String
+    public let etag: String?
+    public let lastModified: String?
+    public let pollIntervalSeconds: Int?
+    public let fetchedAt: Date
+    public let nextEligibleAt: Date
+    public let rateLimitRemaining: Int?
+    public let rateLimitResetAt: Date?
+
+    public init(
+        cacheKey: String,
+        scopeKey: String,
+        sourceKind: String,
+        requestFingerprint: String,
+        etag: String? = nil,
+        lastModified: String? = nil,
+        pollIntervalSeconds: Int? = nil,
+        fetchedAt: Date,
+        nextEligibleAt: Date,
+        rateLimitRemaining: Int? = nil,
+        rateLimitResetAt: Date? = nil
+    ) {
+        self.cacheKey = cacheKey
+        self.scopeKey = scopeKey
+        self.sourceKind = sourceKind
+        self.requestFingerprint = requestFingerprint
+        self.etag = etag
+        self.lastModified = lastModified
+        self.pollIntervalSeconds = pollIntervalSeconds
+        self.fetchedAt = fetchedAt
+        self.nextEligibleAt = nextEligibleAt
+        self.rateLimitRemaining = rateLimitRemaining
+        self.rateLimitResetAt = rateLimitResetAt
+    }
+}
+
+public enum SourceSyncStatus: String, Codable, Equatable, Sendable {
+    case ok
+    case rateLimited = "rate_limited"
+    case ssoRequired = "sso_required"
+    case permissionDenied = "permission_denied"
+    case error
+}
+
+public struct SourceSyncMetadata: Equatable, Sendable {
+    public let status: SourceSyncStatus
+    public let attemptedAt: Date
+    public let succeededAt: Date?
+    public let nextRetryAt: Date?
+    public let httpStatus: Int?
+    public let errorMessage: String?
+    public let pagesFetched: Int
+    public let isTruncated: Bool
+
+    public init(
+        status: SourceSyncStatus = .ok,
+        attemptedAt: Date = Date(),
+        succeededAt: Date? = nil,
+        nextRetryAt: Date? = nil,
+        httpStatus: Int? = nil,
+        errorMessage: String? = nil,
+        pagesFetched: Int = 1,
+        isTruncated: Bool = false
+    ) {
+        self.status = status
+        self.attemptedAt = attemptedAt
+        self.succeededAt = succeededAt
+        self.nextRetryAt = nextRetryAt
+        self.httpStatus = httpStatus
+        self.errorMessage = errorMessage
+        self.pagesFetched = pagesFetched
+        self.isTruncated = isTruncated
     }
 }
 
@@ -36,6 +125,13 @@ public struct WorkspaceCacheSnapshot: Equatable, Sendable {
     }
 }
 
+public enum ArtifactKind: String, Codable, Equatable, Sendable {
+    case markdownBody = "markdown_body"
+    case commentThread = "comment_thread"
+    case prChecksDetail = "pr_checks_detail"
+    case avatar
+}
+
 public enum SystemIOError: Error, Equatable, Sendable {
     case disallowedURLScheme(String?)
     case openFailed(URL)
@@ -43,18 +139,60 @@ public enum SystemIOError: Error, Equatable, Sendable {
 
 public protocol GitHubCacheStore: Sendable {
     func loadWorkspaceSnapshot(scope: WorkspaceScope) async throws -> WorkspaceCacheSnapshot
-    func saveWorkspaceItems(scope: WorkspaceScope, items: [TaskItem], updatedAt: Date) async throws
+    func applySourceSync(
+        accountLogin: String,
+        scope: WorkspaceScope,
+        sourceKind: String,
+        items: [TaskItem],
+        syncMeta: SourceSyncMetadata
+    ) async throws
+    func recordSourceNotModified(scope: WorkspaceScope, sourceKind: String, at: Date) async throws
+    func recordSourceFailure(
+        scope: WorkspaceScope,
+        sourceKind: String,
+        status: SourceSyncStatus,
+        httpStatus: Int?,
+        message: String,
+        nextRetryAt: Date?,
+        at: Date
+    ) async throws
+    func saveWorkspaces(_ workspaces: [WorkspaceSummary], syncedAt: Date) async throws
+    func loadWorkspaces() async throws -> [WorkspaceSummary]
     func loadRepoCapability(repoFullName: String, now: Date) async throws -> RepoCapability?
-    func saveRepoCapability(_ capability: RepoCapability) async throws
+    func saveRepoCapability(_ capability: RepoCapability, checkedAt: Date, expiresAt: Date) async throws
+    func saveRepoBranches(repoFullName: String, branches: [String], expiresAt: Date) async throws
     func loadWorkspaceRepositories(scope: WorkspaceScope) async throws -> [RepositorySummary]
-    func replaceWorkspaceRepositories(scope: WorkspaceScope, repos: [RepositorySummary]) async throws
+    func replaceWorkspaceRepositories(scope: WorkspaceScope, repos: [RepositorySummary], fetchedAt: Date) async throws
+    func cachedAccountLogin() async throws -> String?
     func purgeAllCachedData() async throws
+}
+
+public protocol HTTPValidatorStore: Sendable {
+    func validator(for cacheKey: String) async throws -> HTTPValidatorRecord?
+    func upsert(_ validator: HTTPValidatorRecord) async throws
+    func invalidate(scope: WorkspaceScope, sourceKind: String) async throws
+    func purgeAll() async throws
+}
+
+public protocol ArtifactBlobStore: Sendable {
+    func readBlob(key: String, now: Date) async throws -> Data?
+    func writeBlob(
+        _ data: Data,
+        kind: ArtifactKind,
+        contentType: String,
+        ttl: TimeInterval,
+        now: Date
+    ) async throws -> String
+    func enforceSizeLimit(maxBytes: Int) async throws
+    func purgeAll() async throws
 }
 
 public protocol UserStateStore: Sendable {
     func activeSnoozes(scope: WorkspaceScope, now: Date) async throws -> [SnoozedTask]
-    func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date) async throws
+    func allActiveSnoozes(now: Date) async throws -> [SnoozedTask]
+    func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date, now: Date) async throws
     func unsnooze(canonicalID: TaskCanonicalID) async throws
+    func recordRankingDiagnostic(signalID: String, event: DiagnosticEvent, now: Date) async throws
 }
 
 public protocol ActivityLogStore: Sendable {

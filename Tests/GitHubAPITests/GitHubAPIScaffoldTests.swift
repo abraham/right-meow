@@ -16,10 +16,10 @@ struct GitHubAPIScaffoldTests {
     @Test("GitHubClient runs off-main without hitting live network")
     func clientRunsOffMain() async throws {
         let client = GitHubClient(
-            transport: StubHTTPTransport(response: HTTPResponse(statusCode: 200)),
+            transport: StubHTTPTransport(response: HTTPResponse(statusCode: 200, body: Data("[]".utf8))),
             clientID: "test-client"
         )
-        let orgs = try await client.fetchOrganizations()
+        let orgs = try await client.fetchOrganizations(token: "test-token")
         #expect(orgs.isEmpty)
     }
 }

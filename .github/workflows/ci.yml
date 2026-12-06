@@ -50,8 +50,20 @@ jobs:
             spm-${{ runner.os }}-${{ runner.arch }}-
       - name: Build all SwiftPM targets
         run: swift build
-      - name: Run test suites
+      - name: Run unit & Cucumber feature test suites
         run: ./scripts/run-tests.sh
+      - name: Run macOS UI smoke suite
+        run: ./scripts/run-ui-smoke.sh
+      - name: Upload Cucumber & UI smoke reports
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: test-reports
+          path: |
+            build/cucumber-report.json
+            build/ui-smoke-report.json
+          if-no-files-found: warn
+          retention-days: 14
 
   ci-required:
     if: ${{ !cancelled() }}

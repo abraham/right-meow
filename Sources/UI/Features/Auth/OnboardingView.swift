@@ -55,9 +55,11 @@ public struct OnboardingView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
+            .accessibilityIdentifier(UIAccessibilityID.onboardingSignInButton)
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityIdentifier(UIAccessibilityID.onboardingRoot)
     }
 
     private func scopeRow(_ scope: String, _ description: String) -> some View {

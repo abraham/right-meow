@@ -88,6 +88,7 @@ public struct InlineComposerView: View {
                     RoundedRectangle(cornerRadius: 8)
                         .stroke(Theme.blocker.opacity(0.30), lineWidth: 1)
                 )
+                .accessibilityIdentifier(UIAccessibilityID.inlineComposerErrorBanner)
             }
 
             TextEditor(
@@ -104,6 +105,7 @@ public struct InlineComposerView: View {
                     RoundedRectangle(cornerRadius: 8)
                         .stroke(Theme.hairline, lineWidth: 1)
                 )
+                .accessibilityIdentifier(UIAccessibilityID.inlineComposerEditor)
 
             HStack {
                 Text("⌘↩ to submit")
@@ -125,6 +127,7 @@ public struct InlineComposerView: View {
                 )
                 .disabled(!state.canSubmit || submitButtonPhase != .idle)
                 .keyboardShortcut(.return, modifiers: .command)
+                .accessibilityIdentifier(UIAccessibilityID.inlineComposerSubmitButton)
             }
         }
         .padding(16)
@@ -133,6 +136,7 @@ public struct InlineComposerView: View {
             RoundedRectangle(cornerRadius: 10)
                 .stroke(Theme.hairline, lineWidth: 1)
         )
+        .accessibilityIdentifier(UIAccessibilityID.inlineComposerRoot)
     }
 
     private var submitLabel: String {

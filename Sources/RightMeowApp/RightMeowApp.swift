@@ -6,15 +6,27 @@ import AI
 import AppCore
 import UI
 
-@MainActor
 @main
+enum RightMeowMain {
+    @MainActor
+    static func main() {
+        let options = UITestingLaunchOptions.parse(arguments: CommandLine.arguments)
+        if options.isUITesting && options.smokeVerify {
+            UITestingSmokeDriver.runAndExit(options: options)
+        } else {
+            RightMeowApp.main()
+        }
+    }
+}
+
+@MainActor
 struct RightMeowApp: App {
     private let store: AppUIStore
     private let coordinatorBox: AppCoreBridge
 
     init() {
-        let isUITesting = CommandLine.arguments.contains("--uitesting")
-        let bridge = AppCoreBridge(isUITesting: isUITesting)
+        let options = UITestingLaunchOptions.parse(arguments: CommandLine.arguments)
+        let bridge = AppCoreBridge(launchOptions: options)
         let uiStore = AppUIStore { intent in
             Task.detached(priority: .userInitiated) {
                 await bridge.forward(intent)
@@ -60,22 +72,81 @@ struct RightMeowApp: App {
 }
 
 /// Actor bridging off-main AppCore snapshots through DisplaySnapshotBuilder into @MainActor AppUIStore.
-private actor AppCoreBridge {
+actor AppCoreBridge {
     private let snapshotBuilder = DisplaySnapshotBuilder()
-    private let isUITesting: Bool
+    private let launchOptions: UITestingLaunchOptions
     private var container: AppContainer?
     private var uiStore: AppUIStore?
+    private var fixedDate: Date?
 
-    init(isUITesting: Bool) {
-        self.isUITesting = isUITesting
+    init(launchOptions: UITestingLaunchOptions) {
+        self.launchOptions = launchOptions
     }
 
     func start(attaching uiStore: AppUIStore) async {
         assertNotMainThread()
         self.uiStore = uiStore
 
+        if launchOptions.isUITesting {
+            let scenario = launchOptions.scenario ?? .authenticatedFocus
+            let seeded = await UITestingFixtureSeeder.makeContext(for: scenario)
+            self.fixedDate = seeded.fixedDate
+
+            let config = AppConfiguration(
+                oauthClientID: "uitesting-client",
+                isUITesting: true,
+                enableBackgroundPolling: false
+            )
+            let rateLimitTracker = RateLimitTracker()
+            let executor = GitHubRequestExecutor(
+                transport: seeded.transport,
+                rateLimitTracker: rateLimitTracker,
+                tokenProvider: { try? await seeded.tokenStore.loadSession()?.accessToken },
+                traceHandler: { [weak self] trace in
+                    await self?.forwardAPITrace(trace)
+                },
+                sleep: { _ in },
+                now: { seeded.fixedDate }
+            )
+            let authClient = GitHubAuthClient(
+                transport: seeded.transport,
+                clientID: config.oauthClientID,
+                traceHandler: { [weak self] trace in
+                    await self?.forwardAPITrace(trace)
+                }
+            )
+            let syncClient = GitHubSyncClient(executor: executor, now: { seeded.fixedDate })
+            let actionClient = GitHubActionClient(executor: executor, now: { seeded.fixedDate })
+
+            let builtContainer = AppContainer(
+                configuration: config,
+                authClient: authClient,
+                syncClient: syncClient,
+                actionClient: actionClient,
+                cacheStore: seeded.cacheStore,
+                validatorStore: seeded.validatorStore,
+                blobStore: seeded.blobStore,
+                userStateStore: seeded.userStateStore,
+                preferencesStore: seeded.preferencesStore,
+                activityLogStore: seeded.activityLogStore,
+                tokenStore: seeded.tokenStore,
+                urlOpener: seeded.urlOpener,
+                clipboardCopier: seeded.clipboardCopier,
+                aiPipeline: DisabledAIPipeline(),
+                sleep: { _ in try await Task.sleep(for: .seconds(60)) },
+                now: { seeded.fixedDate }
+            )
+            self.container = builtContainer
+
+            await builtContainer.setStateObserver { [weak self] snapshot in
+                await self?.publish(snapshot)
+            }
+            await builtContainer.start()
+            return
+        }
+
         let clientID = ProcessInfo.processInfo.environment["RIGHT_MEOW_GITHUB_CLIENT_ID"] ?? ""
-        let config = AppConfiguration(oauthClientID: clientID, isUITesting: isUITesting)
+        let config = AppConfiguration(oauthClientID: clientID, isUITesting: false)
         let transport = URLSessionHTTPTransport()
 
         let cacheStore: any GitHubCacheStore
@@ -85,8 +156,7 @@ private actor AppCoreBridge {
         let activityLogStore: any ActivityLogStore
         let tokenStore: any TokenStore
 
-        if !isUITesting,
-           let paths = try? StoragePaths.macOSDefault(),
+        if let paths = try? StoragePaths.macOSDefault(),
            let userDB = try? UserStateDatabase(databaseURL: paths.userStateDatabaseURL),
            let cacheDB = try? GitHubCacheDatabase(
                databaseURL: paths.githubCacheDatabaseURL,
@@ -119,9 +189,7 @@ private actor AppCoreBridge {
                 await self?.forwardAPITrace(trace)
             }
         )
-        let preferencesStore = UserDefaultsPreferencesStore(
-            suiteName: isUITesting ? "com.abraham.right-meow.uitesting" : "com.abraham.right-meow"
-        )
+        let preferencesStore = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow")
 
         let builtContainer = AppContainer(
             configuration: config,
@@ -147,12 +215,26 @@ private actor AppCoreBridge {
         await builtContainer.start()
     }
 
+    func shutdown() async {
+        await container?.shutdown()
+    }
+
     private func forwardAPITrace(_ trace: APITraceEvent) async {
         await container?.recordAPITrace(trace)
     }
 
     func forward(_ intent: UIIntent) async {
         guard let container else { return }
+        if case .prepareCopilotDelegation(let owner, let repo) = intent {
+            let targetStore = uiStore
+            if let capability = try? await container.prepareCopilotDelegation(owner: owner, repo: repo),
+               let targetStore {
+                await MainActor.run {
+                    targetStore.applyCopilotCapability(capability)
+                }
+            }
+            return
+        }
         let coreIntent: AppIntent = switch intent {
         case .startDeviceSignIn: .startDeviceSignIn
         case .cancelSignIn: .cancelSignIn
@@ -189,6 +271,8 @@ private actor AppCoreBridge {
             .undoCloseReopen(taskID: taskID)
         case .markNotificationRead(let taskID):
             .markNotificationRead(taskID: taskID)
+        case .prepareCopilotDelegation:
+            .refreshWorkspace
         case .submitCopilotDelegation(let submission):
             switch submission.mode {
             case .assignIssue:

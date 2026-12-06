@@ -25,6 +25,7 @@ public enum UIIntent: Equatable, Sendable {
     case confirmCloseOrReopen(taskID: TaskCanonicalID, isClosing: Bool, reason: CloseReasonOption?)
     case undoCloseReopen(taskID: TaskCanonicalID)
     case markNotificationRead(taskID: TaskCanonicalID)
+    case prepareCopilotDelegation(owner: String, repo: String)
     case submitCopilotDelegation(CopilotDelegationSubmission)
     case snoozeFocusedTask(taskID: TaskCanonicalID, until: Date)
     case unsnoozeTask(TaskCanonicalID)
@@ -129,7 +130,7 @@ public final class AppUIStore {
 
     public func openCopilotDelegation(
         for card: FocusCardSnapshot? = nil,
-        availability: CopilotDelegationAvailability = .available,
+        availability: CopilotDelegationAvailability = .checking,
         availableRepositories: [String] = [],
         availableBranches: [String] = ["main"],
         availableCustomAgents: [String] = []
@@ -146,8 +147,36 @@ public final class AppUIStore {
             baseBranch: availableBranches.first ?? "main",
             availableBranches: availableBranches,
             availableCustomAgents: availableCustomAgents,
-            availability: availability
+            availability: defaultRepo.isEmpty ? .available : availability
         )
+
+        if availability == .checking, !defaultRepo.isEmpty {
+            let parts = defaultRepo.split(separator: "/", maxSplits: 1).map(String.init)
+            if parts.count == 2 {
+                send(.prepareCopilotDelegation(owner: parts[0], repo: parts[1]))
+            }
+        }
+    }
+
+    public func applyCopilotCapability(_ capability: RepoCapability) {
+        guard var current = copilotDelegation else { return }
+        guard current.targetRepository.caseInsensitiveCompare(capability.repoFullName) == .orderedSame else {
+            return
+        }
+        if capability.copilotAvailable {
+            current.availability = .available
+            let defaultBranch = capability.defaultBranch ?? "main"
+            current.baseBranch = defaultBranch
+            if !current.availableBranches.contains(defaultBranch) {
+                current.availableBranches = [defaultBranch] + current.availableBranches
+            }
+            current.availableCustomAgents = capability.customAgents
+        } else {
+            let settingsURL = URL(string: "https://github.com/\(capability.repoFullName)/settings/copilot/coding_agent")
+                ?? URL(string: "https://github.com/\(capability.repoFullName)/settings")!
+            current.availability = .unavailable(repoFullName: capability.repoFullName, settingsURL: settingsURL)
+        }
+        copilotDelegation = current
     }
 
     public func markDeviceCodeCopied() {

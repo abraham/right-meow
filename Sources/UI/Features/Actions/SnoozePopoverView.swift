@@ -26,6 +26,7 @@ public struct SnoozePopoverView: View {
                 popoverButton(preset.title, systemImage: "clock") {
                     onSelectPreset(preset)
                 }
+                .accessibilityIdentifier(UIAccessibilityID.snoozePreset(preset.rawValue))
             }
 
             Divider()
@@ -44,6 +45,7 @@ public struct SnoozePopoverView: View {
         }
         .padding(8)
         .frame(width: 248)
+        .accessibilityIdentifier(UIAccessibilityID.snoozePopoverRoot)
     }
 
     private func popoverButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {

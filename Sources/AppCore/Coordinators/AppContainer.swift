@@ -226,6 +226,11 @@ public actor AppContainer: AppCoreDriving {
         await workspaceCoordinator.waitForActiveSync()
     }
 
+    public func prepareCopilotDelegation(owner: String, repo: String) async throws -> RepoCapability {
+        assertNotMainThread()
+        return try await actionCoordinator.prepareCopilotDelegation(owner: owner, repo: repo)
+    }
+
     private func applyWorkspaceState(_ workspaceState: WorkspaceCoreState) async {
         let entries = (try? await activityLogStore.recentEntries(
             filter: currentState.activity.filter,

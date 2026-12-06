@@ -33,6 +33,7 @@ public struct InboxZeroView: View {
             VStack(spacing: 6) {
                 Text("All caught up in \(scopeTitle)")
                     .font(Typography.cardTitle)
+                    .accessibilityIdentifier(UIAccessibilityID.inboxZeroTitle)
                 Text("No issues, PR blockers, reviews, mentions, or Copilot sessions need attention.")
                     .font(Typography.body)
                     .foregroundStyle(.secondary)
@@ -67,5 +68,6 @@ public struct InboxZeroView: View {
         }
         .padding(32)
         .frame(maxWidth: Theme.cardMaxWidth)
+        .accessibilityIdentifier(UIAccessibilityID.inboxZeroRoot)
     }
 }

@@ -181,6 +181,7 @@ public struct RootView: View {
                     )
                 }
                 .accessibilityLabel("Switch workspace")
+                .accessibilityIdentifier(UIAccessibilityID.toolbarWorkspaceSwitcher)
             }
 
             ToolbarItemGroup(placement: .primaryAction) {
@@ -207,6 +208,7 @@ public struct RootView: View {
                 }
                 .accessibilityLabel("Refresh workspace tasks")
                 .accessibilityHint("Fetches latest updates from GitHub")
+                .accessibilityIdentifier(UIAccessibilityID.toolbarRefresh)
 
                 SettingsLink {
                     Image(systemName: "gearshape")
@@ -221,6 +223,7 @@ public struct RootView: View {
                 }
                 .accessibilityLabel("Toggle Activity Log sidebar")
                 .accessibilityHint("Shows or hides recent API requests and user actions")
+                .accessibilityIdentifier(UIAccessibilityID.toolbarActivityLog)
             }
         }
         .focusable()

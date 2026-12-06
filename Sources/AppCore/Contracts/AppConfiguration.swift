@@ -3,6 +3,9 @@ public import Domain
 public import GitHubAPI
 
 public struct AppConfiguration: Equatable, Sendable {
+    /// Public GitHub OAuth Device Flow Client ID for Right Meow (no client secret is used).
+    public static let defaultOAuthClientID = "Ov23ctLPYoMlc3t2I4pm"
+
     public let oauthClientID: String
     public let appVersion: String
     public let isUITesting: Bool

@@ -67,6 +67,7 @@ struct RepositoryRefDTO: Decodable {
         let login: String
     }
     let name: String
+    let isArchived: Bool?
     let owner: OwnerDTO
 }
 
@@ -177,12 +178,14 @@ struct NotificationDTO: Decodable {
         let name: String
         let fullName: String?
         let htmlURL: String?
+        let archived: Bool?
         let owner: OwnerDTO
 
         enum CodingKeys: String, CodingKey {
             case name
             case fullName = "full_name"
             case htmlURL = "html_url"
+            case archived
             case owner
         }
     }
@@ -212,6 +215,7 @@ struct CopilotTaskDTO: Decodable {
         let id: Int?
         let name: String?
         let fullName: String?
+        let archived: Bool?
         let owner: OwnerDTO?
 
         struct OwnerDTO: Decodable {
@@ -219,7 +223,7 @@ struct CopilotTaskDTO: Decodable {
         }
 
         enum CodingKeys: String, CodingKey {
-            case id, name, owner
+            case id, name, archived, owner
             case fullName = "full_name"
         }
     }

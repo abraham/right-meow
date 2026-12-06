@@ -251,7 +251,7 @@ jobs:
 
 ## 5. Homebrew Cask Distribution
 
-Initial un-notarized releases are distributed via a personal/org Homebrew Tap (e.g., `abraham/tap` → `brew install --cask abraham/tap/right-meow`). Because Homebrew 5+ removed `--no-quarantine` and enforces Gatekeeper notarization on the official `homebrew/cask` tap, a custom tap is required until Apple Developer ID signing and notarization are enabled.
+Initial un-notarized releases are distributed by hosting `Casks/right-meow.rb` directly in `abraham/right-meow` as a self-hosted Homebrew tap (`brew tap abraham/right-meow https://github.com/abraham/right-meow`). Because Homebrew 5+/7+ removed `--no-quarantine` and enforces Gatekeeper notarization on the official `homebrew/cask` tap, a custom tap is required until Apple Developer ID signing and notarization are enabled.
 
 ### 5.1 Cask Formula Template (`Casks/right-meow.rb`)
 
@@ -263,7 +263,7 @@ cask "right-meow" do
   url "https://github.com/abraham/right-meow/releases/download/v#{version}/RightMeow-#{version}-macos.zip",
       verified: "github.com/abraham/right-meow/"
   name "Right Meow"
-  desc "Native macOS app for focusing on the next GitHub task"
+  desc "Focus on the next GitHub task"
   homepage "https://github.com/abraham/right-meow"
 
   livecheck do
@@ -271,8 +271,8 @@ cask "right-meow" do
     strategy :github_latest
   end
 
-  depends_on macos: ">= :tahoe"
   depends_on arch: :arm64
+  depends_on macos: :tahoe
 
   app "RightMeow.app"
 
@@ -299,11 +299,16 @@ end
   - `brew audit --cask Casks/right-meow.rb` *(note: strict Gatekeeper signing audit applies to official `homebrew/cask` and passes automatically once Developer ID notarization is added)*
 - **Clean uninstall (`zap`):** Ensure `zap trash:` removes `~/Library/Application Support/RightMeow`, `~/Library/Caches/RightMeow`, and preferences (matching [storage.md](./storage.md)), while leaving `brew uninstall --cask right-meow` non-destructive of user state until `--zap` is explicitly passed.
 - **Tap update flow:**
-  - **v1 baseline:** `release.yml` renders and attaches `right-meow.rb` (plus a ready-to-apply diff) to the GitHub Release; optionally a follow-up step opens an automated PR against `abraham/homebrew-tap` using a scoped fine-grained GitHub App / tap token (never widening `GITHUB_TOKEN`).
+  - `release.yml` renders `right-meow.rb`, attaches it to the GitHub Release, and opens/updates a PR (`chore/cask-<tag>`) updating `Casks/right-meow.rb` on `main`.
 - **End-user install & upgrade commands (Homebrew 5+/7+):**
-  - Install: `brew install --cask abraham/tap/right-meow` *(then authorize via **System Settings › Privacy & Security › Open Anyway** or `xattr -dr com.apple.quarantine /Applications/RightMeow.app`)*
-  - Upgrade: `brew upgrade --cask right-meow` *(re-approve or clear quarantine on un-notarized upgrades)*
-  - Full removal: `brew uninstall --cask --zap right-meow`
+  - Tap & install:
+    ```bash
+    brew tap abraham/right-meow https://github.com/abraham/right-meow
+    brew install --cask abraham/right-meow/right-meow
+    ```
+    *(then authorize via **System Settings › Privacy & Security › Open Anyway** or `xattr -dr com.apple.quarantine /Applications/RightMeow.app`)*
+  - Upgrade: `brew upgrade --cask abraham/right-meow/right-meow` *(re-approve or clear quarantine on un-notarized upgrades)*
+  - Full removal: `brew uninstall --cask --zap abraham/right-meow/right-meow`
 
 ---
 
@@ -325,7 +330,7 @@ When ready to adopt an Apple Developer ID certificate, `release.yml` upgrades cl
 - **End-to-end PR `ci-required` wall clock:** `<= 6 min`.
 
 ### Open Questions to Finalize During Implementation
-- **Tap automation:** Decide whether `release.yml` opens an automated PR to `abraham/homebrew-tap` (using a dedicated tap GitHub App) or attaches the generated `right-meow.rb` to the GitHub Release for manual commit in v1.
+- **Tap hosting:** Initial releases use `abraham/right-meow` directly as a self-hosted Homebrew tap (`Casks/right-meow.rb` updated via automated PR from `release.yml`); once Developer ID notarization is enabled, consider migrating to official `homebrew/cask` or a dedicated `abraham/homebrew-tap` repo.
 - **Minimum macOS floor (`:tahoe` 26 vs. `:golden_gate` 27):** Defaulting to `>= :tahoe` (macOS 26+) supports both macOS 26 Tahoe and current macOS 27 while keeping `macos-26` GitHub-hosted runners and Apple Silicon APIs aligned; revisit if macOS 27-only APIs are adopted.
 - **macOS runner pinning:** Pin `macos-26` (moving to `macos-27` once GA on GitHub-hosted runners) and explicitly select Xcode version via `xcode-select` so Swift toolchain upgrades are intentional PRs rather than surprise runner flips.
 

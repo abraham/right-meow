@@ -93,6 +93,11 @@ let package = Package(
             dependencies: ["UI", "Domain"],
             swiftSettings: strictConcurrencySettings
         ),
+        .testTarget(
+            name: "FeatureTests",
+            dependencies: ["Domain", "GitHubAPI", "Storage", "AI", "AppCore"],
+            swiftSettings: strictConcurrencySettings
+        ),
     ],
     swiftLanguageModes: [.v6]
 )

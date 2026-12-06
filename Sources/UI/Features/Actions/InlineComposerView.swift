@@ -5,18 +5,18 @@ public import Domain
 public struct InlineComposerView: View {
     private let state: InlineComposerState
     private let actionState: ActionState
-    private let onModeChange: (InlineComposerMode) -> Void
-    private let onDraftChange: (String) -> Void
-    private let onSubmit: () -> Void
-    private let onCancel: () -> Void
+    private let onModeChange: @MainActor (InlineComposerMode) -> Void
+    private let onDraftChange: @MainActor (String) -> Void
+    private let onSubmit: @MainActor () -> Void
+    private let onCancel: @MainActor () -> Void
 
     public init(
         state: InlineComposerState,
         actionState: ActionState,
-        onModeChange: @escaping (InlineComposerMode) -> Void,
-        onDraftChange: @escaping (String) -> Void,
-        onSubmit: @escaping () -> Void,
-        onCancel: @escaping () -> Void
+        onModeChange: @escaping @MainActor (InlineComposerMode) -> Void,
+        onDraftChange: @escaping @MainActor (String) -> Void,
+        onSubmit: @escaping @MainActor () -> Void,
+        onCancel: @escaping @MainActor () -> Void
     ) {
         self.state = state
         self.actionState = actionState
@@ -59,7 +59,10 @@ public struct InlineComposerView: View {
             if state.isPR {
                 Picker(
                     "Review Mode",
-                    selection: Binding(get: { state.mode }, set: onModeChange)
+                    selection: Binding(
+                        get: { state.mode },
+                        set: { newMode in onModeChange(newMode) }
+                    )
                 ) {
                     ForEach(InlineComposerMode.allCases, id: \.self) { mode in
                         Text(mode.rawValue).tag(mode)
@@ -87,7 +90,12 @@ public struct InlineComposerView: View {
                 )
             }
 
-            TextEditor(text: Binding(get: { state.draftText }, set: onDraftChange))
+            TextEditor(
+                text: Binding(
+                    get: { state.draftText },
+                    set: { newText in onDraftChange(newText) }
+                )
+            )
                 .font(.body)
                 .frame(minHeight: 88, maxHeight: 160)
                 .padding(8)

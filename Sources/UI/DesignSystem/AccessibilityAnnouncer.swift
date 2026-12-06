@@ -1,4 +1,4 @@
-public import AppKit
+import AppKit
 
 /// Posts polite VoiceOver announcements on macOS when focus advances or async actions fail/succeed.
 @MainActor

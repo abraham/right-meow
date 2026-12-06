@@ -1,4 +1,4 @@
-public import Foundation
+import Foundation
 public import Domain
 public import GitHubAPI
 public import Storage

@@ -1,4 +1,4 @@
-public import Foundation
+import Foundation
 public import Domain
 
 /// Concrete `TaskAIRefining` adapter that packages top-K ranked candidates into an

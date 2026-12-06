@@ -113,10 +113,11 @@ struct RepositorySummaryDTO: Decodable {
     let owner: OwnerDTO
     let defaultBranch: String?
     let isPrivate: Bool
+    let archived: Bool?
     let pushedAt: String?
 
     enum CodingKeys: String, CodingKey {
-        case name, owner
+        case name, owner, archived
         case defaultBranch = "default_branch"
         case isPrivate = "private"
         case pushedAt = "pushed_at"

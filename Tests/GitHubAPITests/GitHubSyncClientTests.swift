@@ -703,4 +703,135 @@ struct GitHubSyncClientTests {
         }
         #expect(await transport.requests.count == 1)
     }
+
+    @Test("Archived repositories are excluded from GraphQL search queries, work nodes, notifications, Copilot tasks, and workspace repos")
+    func excludesArchivedRepositoriesAcrossAllSources() async throws {
+        let graphqlJSON = """
+        {
+          "data": {
+            "rateLimit": { "cost": 1, "remaining": 4999, "resetAt": "2026-12-06T15:00:00Z" },
+            "authoredPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+            "assignedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+            "reviewRequestedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+            "assignedIssues": {
+              "pageInfo": { "hasNextPage": false, "endCursor": null },
+              "nodes": [
+                {
+                  "__typename": "Issue",
+                  "number": 1,
+                  "title": "Archived repo issue",
+                  "url": "https://github.com/abraham/old-archived/issues/1",
+                  "state": "OPEN",
+                  "updatedAt": "2026-12-06T14:00:00Z",
+                  "repository": { "name": "old-archived", "isArchived": true, "owner": { "login": "abraham" } },
+                  "author": { "login": "abraham", "__typename": "User" },
+                  "comments": { "nodes": [] }
+                },
+                {
+                  "__typename": "Issue",
+                  "number": 2,
+                  "title": "Active repo issue",
+                  "url": "https://github.com/abraham/right-meow/issues/2",
+                  "state": "OPEN",
+                  "updatedAt": "2026-12-06T14:05:00Z",
+                  "repository": { "name": "right-meow", "isArchived": false, "owner": { "login": "abraham" } },
+                  "author": { "login": "abraham", "__typename": "User" },
+                  "comments": { "nodes": [] }
+                }
+              ]
+            },
+            "mentionedItems": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] }
+          }
+        }
+        """
+
+        let notificationsJSON = """
+        [
+          {
+            "id": "n-archived",
+            "reason": "mention",
+            "unread": true,
+            "updated_at": "2026-12-06T14:00:00Z",
+            "subject": {
+              "title": "Old mention",
+              "url": "https://api.github.com/repos/abraham/old-archived/issues/1",
+              "type": "Issue"
+            },
+            "repository": { "name": "old-archived", "archived": true, "owner": { "login": "abraham" } }
+          },
+          {
+            "id": "n-active",
+            "reason": "mention",
+            "unread": true,
+            "updated_at": "2026-12-06T14:05:00Z",
+            "subject": {
+              "title": "Active mention",
+              "url": "https://api.github.com/repos/abraham/right-meow/issues/2",
+              "type": "Issue"
+            },
+            "repository": { "name": "right-meow", "archived": false, "owner": { "login": "abraham" } }
+          }
+        ]
+        """
+
+        let copilotJSON = """
+        {
+          "tasks": [
+            {
+              "id": "cp-archived",
+              "name": "Archived session",
+              "state": "waiting_for_user",
+              "repository": { "name": "old-archived", "archived": true, "owner": { "login": "abraham" } },
+              "updated_at": "2026-12-06T14:00:00Z"
+            },
+            {
+              "id": "cp-active",
+              "name": "Active session",
+              "state": "waiting_for_user",
+              "repository": { "name": "right-meow", "archived": false, "owner": { "login": "abraham" } },
+              "updated_at": "2026-12-06T14:05:00Z"
+            }
+          ]
+        }
+        """
+
+        let reposJSON = """
+        [
+          { "name": "old-archived", "owner": { "login": "abraham" }, "default_branch": "main", "private": false, "archived": true },
+          { "name": "right-meow", "owner": { "login": "abraham" }, "default_branch": "main", "private": false, "archived": false }
+        ]
+        """
+
+        let transport = SyncMockTransport(responses: [
+            HTTPResponse(statusCode: 200, body: Data(graphqlJSON.utf8)),
+            HTTPResponse(statusCode: 200, body: Data(notificationsJSON.utf8)),
+            HTTPResponse(statusCode: 200, body: Data(copilotJSON.utf8)),
+            HTTPResponse(statusCode: 200, body: Data(reposJSON.utf8)),
+        ])
+        let client = GitHubSyncClient(executor: makeExecutor(transport: transport))
+        let scope = WorkspaceScope.personal(ownerLogin: "abraham")
+
+        let work = try await client.fetchWorkspaceWork(scope: scope, currentUserLogin: "abraham")
+        let sentBody = String(decoding: try #require(await transport.requests.first?.body), as: UTF8.self)
+        #expect(sentBody.contains("archived:false"))
+        #expect(work.assignedIssues.map(\.repoName) == ["right-meow"])
+
+        if case .modified(let notifs, _) = try await client.fetchNotifications(validator: nil) {
+            #expect(notifs.items.map(\.repoName) == ["right-meow"])
+        } else {
+            Issue.record("Expected .modified notifications")
+        }
+
+        if case .modified(let tasks, _) = try await client.fetchCopilotTasks(scope: scope, validator: nil) {
+            #expect(tasks.items.map(\.repoName) == ["right-meow"])
+        } else {
+            Issue.record("Expected .modified copilot tasks")
+        }
+
+        if case .modified(let repos, _) = try await client.fetchWorkspaceRepositories(scope: scope, validator: nil) {
+            #expect(repos.map(\.name) == ["right-meow"])
+        } else {
+            Issue.record("Expected .modified workspace repositories")
+        }
+    }
 }

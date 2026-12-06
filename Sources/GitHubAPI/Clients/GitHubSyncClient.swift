@@ -29,11 +29,11 @@ public actor GitHubSyncClient: GitHubSyncProviding {
         assertNotMainThread()
         let qualifier = Self.scopeSearchQualifier(for: scope)
         let queries: [String: String] = [
-            "authoredPRsQuery": "is:pr is:open author:@me \(qualifier) sort:updated-desc",
-            "assignedPRsQuery": "is:pr is:open assignee:@me \(qualifier) sort:updated-desc",
-            "reviewRequestedPRsQuery": "is:pr is:open review-requested:@me \(qualifier) sort:updated-desc",
-            "assignedIssuesQuery": "is:issue is:open assignee:@me \(qualifier) sort:updated-desc",
-            "mentionedItemsQuery": "is:open mentions:@me \(qualifier) sort:updated-desc",
+            "authoredPRsQuery": "is:pr is:open archived:false author:@me \(qualifier) sort:updated-desc",
+            "assignedPRsQuery": "is:pr is:open archived:false assignee:@me \(qualifier) sort:updated-desc",
+            "reviewRequestedPRsQuery": "is:pr is:open archived:false review-requested:@me \(qualifier) sort:updated-desc",
+            "assignedIssuesQuery": "is:issue is:open archived:false assignee:@me \(qualifier) sort:updated-desc",
+            "mentionedItemsQuery": "is:open archived:false mentions:@me \(qualifier) sort:updated-desc",
         ]
 
         let payload = GraphQLRequestPayload(query: Self.batchedWorkspaceWorkQuery, variables: queries)
@@ -539,8 +539,9 @@ public actor GitHubSyncClient: GitHubSyncProviding {
             throw GitHubAPIError.decoding(endpoint: "GET /\(path)", message: error.localizedDescription)
         }
 
-        let repos = dtos.map { dto in
-            RepositorySummary(
+        let repos = dtos.compactMap { dto -> RepositorySummary? in
+            guard dto.archived != true else { return nil }
+            return RepositorySummary(
                 owner: dto.owner.login,
                 name: dto.name,
                 defaultBranch: dto.defaultBranch,
@@ -663,7 +664,7 @@ public actor GitHubSyncClient: GitHubSyncProviding {
             updatedAt
             additions
             deletions
-            repository { name owner { login } }
+            repository { name isArchived owner { login } }
             author { login __typename }
             mergeable
             mergeStateStatus
@@ -706,7 +707,7 @@ public actor GitHubSyncClient: GitHubSyncProviding {
             url
             state
             updatedAt
-            repository { name owner { login } }
+            repository { name isArchived owner { login } }
             author { login __typename }
             comments(last: 1) {
               nodes { author { login __typename } updatedAt }

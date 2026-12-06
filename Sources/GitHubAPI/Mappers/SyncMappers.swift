@@ -49,6 +49,7 @@ enum SyncMappers {
         currentUserLogin: String
     ) -> TaskItem? {
         guard let repo = node.repository,
+              repo.isArchived != true,
               let number = node.number,
               let title = node.title,
               let urlStr = node.url,
@@ -240,6 +241,7 @@ enum SyncMappers {
     }
 
     static func mapNotification(_ dto: NotificationDTO) -> TaskItem? {
+        guard dto.repository.archived != true else { return nil }
         guard let updatedAt = parseISO8601(dto.updatedAt) else { return nil }
         let owner = dto.repository.owner.login
         let repo = dto.repository.name
@@ -315,6 +317,7 @@ enum SyncMappers {
     }
 
     static func mapCopilotTask(_ dto: CopilotTaskDTO, scope: WorkspaceScope) -> TaskItem? {
+        guard dto.repository?.archived != true else { return nil }
         guard let repoIdentity = extractCopilotRepoIdentity(from: dto) else { return nil }
         guard scope.matches(repoOwner: repoIdentity.owner) else { return nil }
 

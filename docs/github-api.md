@@ -88,11 +88,11 @@ Each workspace refresh runs **3 independent concurrent source groups** (`async l
   - REST Search has a tight **30 req/min** cap and returns no PR mergeability, CI rollup, or review decision—forcing `N` extra REST calls per PR.
   - A single GraphQL query using 5 aliases fetches **all** open work items for the active workspace *and* inline `PRHealth` in **1 HTTP round-trip** (typically ~1–5 GraphQL points out of 5,000/hr).
 - **Scoped Search Aliases (`<scope>` = `user:<login>` for Personal, `org:<org>` for Organization):**
-  1. `authoredPRs`: `is:pr is:open author:@me <scope> sort:updated-desc`
-  2. `assignedPRs`: `is:pr is:open assignee:@me <scope> sort:updated-desc`
-  3. `reviewRequestedPRs`: `is:pr is:open review-requested:@me <scope> sort:updated-desc`
-  4. `assignedIssues`: `is:issue is:open assignee:@me <scope> sort:updated-desc`
-  5. `mentionedItems`: `is:open mentions:@me <scope> sort:updated-desc`
+  1. `authoredPRs`: `is:pr is:open archived:false author:@me <scope> sort:updated-desc`
+  2. `assignedPRs`: `is:pr is:open archived:false assignee:@me <scope> sort:updated-desc`
+  3. `reviewRequestedPRs`: `is:pr is:open archived:false review-requested:@me <scope> sort:updated-desc`
+  4. `assignedIssues`: `is:issue is:open archived:false assignee:@me <scope> sort:updated-desc`
+  5. `mentionedItems`: `is:open archived:false mentions:@me <scope> sort:updated-desc`
 - **Inline `PullRequest` Fields Fetched:**
   - `number`, `title`, `url`, `state`, `isDraft`, `updatedAt`, `additions`, `deletions`
   - `repository { name owner { login } }`

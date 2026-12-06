@@ -50,6 +50,7 @@ public struct WorkspaceSwitcherPopover: View {
         }
         .padding(10)
         .frame(minWidth: 280, maxWidth: 340)
+        .accessibilityIdentifier(UIAccessibilityID.workspaceSwitcherPopover)
     }
 
     private func workspaceRow(_ workspace: WorkspaceSummary, subtitle: String?) -> some View {
@@ -104,5 +105,6 @@ public struct WorkspaceSwitcherPopover: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier(UIAccessibilityID.workspaceRow(workspace.scope.displayTitle))
     }
 }

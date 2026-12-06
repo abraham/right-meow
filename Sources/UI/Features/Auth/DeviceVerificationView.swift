@@ -51,6 +51,7 @@ public struct DeviceVerificationView: View {
                                 .stroke(Theme.hairline, lineWidth: 1)
                         )
                         .textSelection(.enabled)
+                        .accessibilityIdentifier(UIAccessibilityID.deviceVerificationUserCode)
 
                     Button(action: onCopyCode) {
                         HStack(spacing: 5) {
@@ -59,6 +60,7 @@ public struct DeviceVerificationView: View {
                         }
                     }
                     .buttonStyle(.bordered)
+                    .accessibilityIdentifier(UIAccessibilityID.deviceVerificationCopyButton)
                 }
             }
 
@@ -85,6 +87,7 @@ public struct DeviceVerificationView: View {
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityIdentifier(UIAccessibilityID.deviceVerificationRoot)
     }
 
     @ViewBuilder

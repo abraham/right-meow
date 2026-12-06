@@ -45,6 +45,7 @@ public struct ActivitySidebarView: View {
             footerBar
         }
         .background(.regularMaterial)
+        .accessibilityIdentifier(UIAccessibilityID.activitySidebarRoot)
     }
 
     private var headerBar: some View {
@@ -58,6 +59,7 @@ public struct ActivitySidebarView: View {
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Close Activity Log sidebar")
+            .accessibilityIdentifier(UIAccessibilityID.activitySidebarCloseButton)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)

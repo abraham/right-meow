@@ -63,13 +63,16 @@ public struct CopilotDelegationSheet: View {
 
             case .unavailable(let repoFullName, let settingsURL):
                 unavailableContent(repoFullName: repoFullName, settingsURL: settingsURL)
+                    .accessibilityIdentifier(UIAccessibilityID.copilotSheetUnavailableFallback)
 
             case .available:
                 availableFormContent
+                    .accessibilityIdentifier(UIAccessibilityID.copilotSheetAvailableForm)
             }
         }
         .padding(22)
         .frame(width: 560)
+        .accessibilityIdentifier(UIAccessibilityID.copilotSheetRoot)
     }
 
     private func unavailableContent(repoFullName: String, settingsURL: URL) -> some View {
@@ -104,6 +107,7 @@ public struct CopilotDelegationSheet: View {
                     }
                 }
                 .buttonStyle(.bordered)
+                .accessibilityIdentifier(UIAccessibilityID.copilotSheetOpenSettingsButton)
 
                 Button("Done", action: onDismiss)
                     .buttonStyle(.borderedProminent)

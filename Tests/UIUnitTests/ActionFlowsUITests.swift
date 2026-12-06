@@ -153,4 +153,51 @@ struct ActionFlowsUITests {
             onDismiss: {}
         )
     }
+
+    @Test("AppUIStore dispatches prepareCopilotDelegation and applies available/unavailable capabilities")
+    @MainActor
+    func copilotCapabilityResolutionInStore() {
+        final class IntentBox: @unchecked Sendable {
+            var intents: [UIIntent] = []
+        }
+        let box = IntentBox()
+        let store = AppUIStore { intent in
+            box.intents.append(intent)
+        }
+        let issueCard = makeCard(kind: .issue, number: 884)
+
+        store.openCopilotDelegation(for: issueCard)
+        #expect(store.copilotDelegation?.availability == .checking)
+        #expect(box.intents == [.prepareCopilotDelegation(owner: "acme-org", repo: "payments")])
+
+        // Stale response for another repository is ignored.
+        store.applyCopilotCapability(
+            RepoCapability(repoFullName: "other-org/other-repo", copilotAvailable: false, defaultBranch: "trunk", customAgents: [])
+        )
+        #expect(store.copilotDelegation?.availability == .checking)
+
+        // Matching available response updates default branch and custom agents.
+        store.applyCopilotCapability(
+            RepoCapability(
+                repoFullName: "acme-org/payments",
+                copilotAvailable: true,
+                defaultBranch: "develop",
+                customAgents: ["test-writer"]
+            )
+        )
+        #expect(store.copilotDelegation?.availability == .available)
+        #expect(store.copilotDelegation?.baseBranch == "develop")
+        #expect(store.copilotDelegation?.availableCustomAgents == ["test-writer"])
+
+        // Matching unavailable response transitions cleanly to fallback state.
+        store.applyCopilotCapability(
+            RepoCapability(repoFullName: "acme-org/payments", copilotAvailable: false, defaultBranch: "main", customAgents: [])
+        )
+        if case .unavailable(let repo, let settingsURL) = store.copilotDelegation?.availability {
+            #expect(repo == "acme-org/payments")
+            #expect(settingsURL.absoluteString.contains("acme-org/payments/settings"))
+        } else {
+            Issue.record("Expected .unavailable fallback state")
+        }
+    }
 }

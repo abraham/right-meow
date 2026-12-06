@@ -93,6 +93,7 @@ public struct FocusCardView: View {
             RoundedRectangle(cornerRadius: Theme.cardCornerRadius)
                 .stroke(borderTint, lineWidth: 1)
         )
+        .accessibilityIdentifier(UIAccessibilityID.focusCardRoot)
         .animation(Motion.resolve(Motion.drawer, reduceMotion: reduceMotion), value: inlineComposer?.taskID)
     }
 
@@ -162,6 +163,7 @@ public struct FocusCardView: View {
             .font(Typography.cardTitle)
             .lineLimit(3)
             .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier(UIAccessibilityID.focusCardTitle)
     }
 
     private var reasonsSection: some View {
@@ -176,6 +178,7 @@ public struct FocusCardView: View {
                     reasonBadge(reason)
                 }
             }
+            .accessibilityIdentifier(UIAccessibilityID.focusCardReasons)
         }
     }
 
@@ -260,17 +263,20 @@ public struct FocusCardView: View {
                     onOpenComposer(.commentOnly)
                 }
                 .buttonStyle(.bordered)
+                .accessibilityIdentifier(UIAccessibilityID.focusCardCommentButton)
 
                 if card.kind == .pullRequest {
                     Button("Approve") {
                         onOpenComposer(.approve)
                     }
                     .buttonStyle(.bordered)
+                    .accessibilityIdentifier(UIAccessibilityID.focusCardApproveButton)
 
                     Button("Request Changes") {
                         onOpenComposer(.requestChanges)
                     }
                     .buttonStyle(.bordered)
+                    .accessibilityIdentifier(UIAccessibilityID.focusCardRequestChangesButton)
 
                     Button(card.isOpen ? "Close PR" : "Reopen PR") {
                         onCloseOrReopen()
@@ -288,6 +294,7 @@ public struct FocusCardView: View {
                         Label("Assign to Copilot", systemImage: "sparkles")
                     }
                     .buttonStyle(.bordered)
+                    .accessibilityIdentifier(UIAccessibilityID.focusCardDelegateCopilotButton)
                 }
 
                 if card.hasUnreadNotification {
@@ -312,6 +319,7 @@ public struct FocusCardView: View {
                     }
                 }
                 .buttonStyle(.bordered)
+                .accessibilityIdentifier(UIAccessibilityID.focusCardSnoozeButton)
                 .popover(isPresented: isSnoozePopoverPresented, arrowEdge: .bottom) {
                     SnoozePopoverView(
                         snoozedCount: snoozedCount,
@@ -339,6 +347,7 @@ public struct FocusCardView: View {
                     }
                 }
                 .buttonStyle(.bordered)
+                .accessibilityIdentifier(UIAccessibilityID.focusCardSkipButton)
             }
         }
     }

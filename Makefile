@@ -1,4 +1,4 @@
-.PHONY: build test features lint run clean ci-local
+.PHONY: build test features ui-smoke lint run clean ci-local
 
 build:
 	swift build
@@ -8,6 +8,9 @@ test:
 
 features:
 	./scripts/run-tests.sh --filter FeatureTests
+
+ui-smoke:
+	./scripts/run-ui-smoke.sh
 
 lint:
 	gh actions-lock --verify
@@ -19,4 +22,4 @@ run:
 clean:
 	swift package clean
 
-ci-local: lint build test
+ci-local: lint build test ui-smoke

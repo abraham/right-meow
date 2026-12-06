@@ -199,10 +199,79 @@ public struct WorkspaceWorkBatch: Equatable, Sendable {
     }
 }
 
+public struct CheckRunDetail: Equatable, Sendable {
+    public let name: String
+    public let status: String
+    public let conclusion: String?
+    public let detailsURL: URL?
+
+    public init(name: String, status: String, conclusion: String? = nil, detailsURL: URL? = nil) {
+        self.name = name
+        self.status = status
+        self.conclusion = conclusion
+        self.detailsURL = detailsURL
+    }
+}
+
+public struct TaskCommentSummary: Identifiable, Equatable, Sendable {
+    public let id: Int
+    public let authorLogin: String
+    public let isAuthorBot: Bool
+    public let body: String
+    public let updatedAt: Date
+    public let url: URL?
+
+    public init(
+        id: Int,
+        authorLogin: String,
+        isAuthorBot: Bool = false,
+        body: String,
+        updatedAt: Date,
+        url: URL? = nil
+    ) {
+        self.id = id
+        self.authorLogin = authorLogin
+        self.isAuthorBot = isAuthorBot
+        self.body = body
+        self.updatedAt = updatedAt
+        self.url = url
+    }
+}
+
+public struct FocusedPRDetails: Equatable, Sendable {
+    public let headRefName: String?
+    public let baseRefName: String?
+    public let headSHA: String?
+    public let mergeableState: SignalAvailability<MergeableState>
+    public let failingChecks: [CheckRunDetail]
+    public let recentComments: [TaskCommentSummary]
+    public let body: String?
+
+    public init(
+        headRefName: String? = nil,
+        baseRefName: String? = nil,
+        headSHA: String? = nil,
+        mergeableState: SignalAvailability<MergeableState> = .unknown(reason: "unavailable"),
+        failingChecks: [CheckRunDetail] = [],
+        recentComments: [TaskCommentSummary] = [],
+        body: String? = nil
+    ) {
+        self.headRefName = headRefName
+        self.baseRefName = baseRefName
+        self.headSHA = headSHA
+        self.mergeableState = mergeableState
+        self.failingChecks = failingChecks
+        self.recentComments = recentComments
+        self.body = body
+    }
+}
+
 public protocol GitHubSyncProviding: Sendable {
     func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
     func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
     func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
+    func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws -> FocusedPRDetails
+    func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary]
     func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability
     func fetchWorkspaceRepositories(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<[RepositorySummary]>
     func fetchRepoBranches(owner: String, repo: String, validator: HTTPValidator?) async throws -> ConditionalResponse<[String]>

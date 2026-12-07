@@ -253,6 +253,7 @@ CREATE TABLE activity_log (
     duration_ms        INTEGER,
     outcome            TEXT NOT NULL,        -- "ok" | "warning" | "error"
     redacted_details   TEXT                  -- bounded JSON/text, guaranteed secret-free
+    web_url            TEXT                  -- github.com page the entry is about (redacted like other fields); v2_activity_web_url
 );
 CREATE INDEX idx_activity_log_ts ON activity_log(timestamp DESC);
 

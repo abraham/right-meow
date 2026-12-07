@@ -84,6 +84,9 @@ package final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendabl
                         );
                     """)
         }
+        migrator.registerMigration("v2_activity_web_url") { db in
+            try db.execute(sql: "ALTER TABLE activity_log ADD COLUMN web_url TEXT;")
+        }
         return migrator
     }
 
@@ -197,6 +200,7 @@ package final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendabl
         let redactedSummary = SecretRedactor.redact(entry.summary)
         let redactedEndpoint = SecretRedactor.redact(entry.endpointOrAction)
         let redactedDetails = entry.redactedDetails.map(SecretRedactor.redact)
+        let redactedWebURL = entry.webURL.map { SecretRedactor.redact($0.absoluteString) }
         let cap = maxActivityEntries
 
         try? await writer.write { db in
@@ -204,9 +208,9 @@ package final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendabl
                 sql: """
                         INSERT INTO activity_log (
                             entry_uuid, timestamp, category, summary, endpoint_or_action,
-                            http_status, duration_ms, outcome, redacted_details
+                            http_status, duration_ms, outcome, redacted_details, web_url
                         )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                 arguments: [
                     entry.id.uuidString,
@@ -218,6 +222,7 @@ package final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendabl
                     entry.durationMilliseconds,
                     entry.outcome.rawValue,
                     redactedDetails,
+                    redactedWebURL,
                 ]
             )
             // Enforce strict FIFO cap atomically in the same transaction.
@@ -257,7 +262,7 @@ package final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendabl
                 db,
                 sql: """
                         SELECT entry_uuid, timestamp, category, summary, endpoint_or_action,
-                               http_status, duration_ms, outcome, redacted_details
+                               http_status, duration_ms, outcome, redacted_details, web_url
                         FROM activity_log
                         \(whereClause)
                         ORDER BY timestamp DESC, id DESC
@@ -321,7 +326,8 @@ package final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendabl
             httpStatus: row["http_status"],
             durationMilliseconds: row["duration_ms"],
             outcome: outcome,
-            redactedDetails: row["redacted_details"]
+            redactedDetails: row["redacted_details"],
+            webURL: (row["web_url"] as String?).flatMap(URL.init(string:))
         )
     }
 

@@ -504,6 +504,7 @@ Single-letter shortcuts are active on the Focus Stage and **automatically suppre
 - **Rules:**
   - Shows newest entries first with monospaced timestamp, outcome icon, category/HTTP status, latency (`ms`), and concise summary.
   - Clicking any row expands redacted details (`token=[REDACTED]`, rate-limit reset time, GraphQL cost).
+  - Entries about a GitHub page show a `[↗]` button (`"Open on GitHub"`) that opens it in the browser. Actions link the task they touched (e.g. `Merged PR #418` → the PR). REST API traces link the repository, issue, PR, or commit in their path. GraphQL and notification traces have no page and stay unlinked. Copied text appends the link as `<https://github.com/…>`.
   - Footer shows bounded count (`42 / 500 entries`), `[ Copy ]` (copies redacted text summary), and `[ Clear ]`.
   - Renders its own clean `.empty` state (`"No activity recorded yet."`) after clearing.
 

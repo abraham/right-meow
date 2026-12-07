@@ -168,6 +168,7 @@ package struct ActivityEntrySnapshot: Identifiable, Equatable, Sendable {
     package let summary: String
     package let outcome: ActivityOutcome
     package let redactedDetails: String?
+    package let webURL: URL?
 
     package init(
         id: UUID,
@@ -176,7 +177,8 @@ package struct ActivityEntrySnapshot: Identifiable, Equatable, Sendable {
         latencyText: String?,
         summary: String,
         outcome: ActivityOutcome,
-        redactedDetails: String?
+        redactedDetails: String?,
+        webURL: URL? = nil
     ) {
         self.id = id
         self.timestampText = timestampText
@@ -185,6 +187,7 @@ package struct ActivityEntrySnapshot: Identifiable, Equatable, Sendable {
         self.summary = summary
         self.outcome = outcome
         self.redactedDetails = redactedDetails
+        self.webURL = webURL
     }
 }
 
@@ -313,7 +316,8 @@ package struct DisplaySnapshotBuilder: Sendable {
                 latencyText: entry.durationMilliseconds.map { "\($0)ms" },
                 summary: entry.summary,
                 outcome: entry.outcome,
-                redactedDetails: entry.redactedDetails
+                redactedDetails: entry.redactedDetails,
+                webURL: entry.webURL
             )
         }
         return ActivityLogSnapshot(

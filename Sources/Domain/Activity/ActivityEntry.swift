@@ -30,6 +30,8 @@ package struct ActivityEntry: Identifiable, Equatable, Sendable {
     package let durationMilliseconds: Int?
     package let outcome: ActivityOutcome
     package let redactedDetails: String?
+    /// GitHub page the entry is about (e.g. the merged PR), when there is one.
+    package let webURL: URL?
 
     package init(
         id: UUID = UUID(),
@@ -40,7 +42,8 @@ package struct ActivityEntry: Identifiable, Equatable, Sendable {
         httpStatus: Int? = nil,
         durationMilliseconds: Int? = nil,
         outcome: ActivityOutcome,
-        redactedDetails: String? = nil
+        redactedDetails: String? = nil,
+        webURL: URL? = nil
     ) {
         self.id = id
         self.timestamp = timestamp
@@ -51,5 +54,6 @@ package struct ActivityEntry: Identifiable, Equatable, Sendable {
         self.durationMilliseconds = durationMilliseconds
         self.outcome = outcome
         self.redactedDetails = redactedDetails
+        self.webURL = webURL
     }
 }

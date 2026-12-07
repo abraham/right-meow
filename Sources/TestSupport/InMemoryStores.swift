@@ -97,7 +97,8 @@ package actor InMemoryActivityLogStore: ActivityLogStore {
             httpStatus: entry.httpStatus,
             durationMilliseconds: entry.durationMilliseconds,
             outcome: entry.outcome,
-            redactedDetails: entry.redactedDetails.map(SecretRedactor.redact)
+            redactedDetails: entry.redactedDetails.map(SecretRedactor.redact),
+            webURL: entry.webURL.flatMap { URL(string: SecretRedactor.redact($0.absoluteString)) }
         )
         entries.insert(sanitized, at: 0)
         if entries.count > maxEntries {

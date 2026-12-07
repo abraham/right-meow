@@ -15,6 +15,7 @@ package struct ActivitySidebarView: View {
     private let didCopyLog: Bool
     private let onSelectFilter: (ActivityFilter) -> Void
     private let onToggleExpand: (UUID) -> Void
+    private let onOpenURL: (URL) -> Void
     private let onCopyLog: () -> Void
     private let onClearLog: () -> Void
     private let onClose: () -> Void
@@ -25,6 +26,7 @@ package struct ActivitySidebarView: View {
         didCopyLog: Bool = false,
         onSelectFilter: @escaping (ActivityFilter) -> Void,
         onToggleExpand: @escaping (UUID) -> Void,
+        onOpenURL: @escaping (URL) -> Void = { _ in },
         onCopyLog: @escaping () -> Void,
         onClearLog: @escaping () -> Void,
         onClose: @escaping () -> Void
@@ -34,6 +36,7 @@ package struct ActivitySidebarView: View {
         self.didCopyLog = didCopyLog
         self.onSelectFilter = onSelectFilter
         self.onToggleExpand = onToggleExpand
+        self.onOpenURL = onOpenURL
         self.onCopyLog = onCopyLog
         self.onClearLog = onClearLog
         self.onClose = onClose
@@ -159,6 +162,17 @@ package struct ActivitySidebarView: View {
                     .foregroundStyle(.primary)
                     .lineLimit(isExpanded ? nil : 2)
                 Spacer(minLength: 4)
+                if let url = entry.webURL {
+                    Button {
+                        onOpenURL(url)
+                    } label: {
+                        Image(systemName: "arrow.up.right.square")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Open on GitHub: \(url.absoluteString)")
+                    .accessibilityLabel("Open on GitHub")
+                }
                 if hasDetails {
                     Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                         .font(.caption2)

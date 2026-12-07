@@ -78,6 +78,8 @@ struct ActivityCoordinatorTests {
         #expect(opened.isVisible == true)
         #expect(opened.entries.count == 4)
         #expect(opened.totalEntryCount == 4)
+        // REST traces without a repository page (notifications) stay unlinked.
+        #expect(opened.entries.allSatisfy { $0.webURL == nil })
 
         // Filter to Errors -> returns only the 403 warning while keeping totalEntryCount == 4!
         await coordinator.selectFilter(.errors)
@@ -116,12 +118,28 @@ struct ActivityCoordinatorTests {
                 endpointOrAction: "POST /repos/a/b/issues/884/assignees",
                 durationMilliseconds: 210,
                 outcome: .ok,
-                redactedDetails: "base=main token=\(syntheticToken)"
+                redactedDetails: "base=main token=\(syntheticToken)",
+                webURL: URL(string: "https://github.com/a/b/issues/884")
             )
         )
+        await coordinator.recordAPITrace(
+            APITraceEvent(
+                timestamp: now.addingTimeInterval(1),
+                method: "PUT",
+                operation: "PUT /repos/a/b/pulls/418/merge",
+                statusCode: 200,
+                durationMilliseconds: 340
+            )
+        )
+        let persisted = try await db.recentEntries(filter: .all, limit: 10)
+        #expect(
+            persisted.map(\.webURL) == [
+                URL(string: "https://github.com/a/b/pull/418"), URL(string: "https://github.com/a/b/issues/884"),
+            ])
 
         await coordinator.copyRedactedLog()
         let copiedText = try #require(await clipboard.copiedStrings.last)
+        #expect(copiedText.contains("<https://github.com/a/b/issues/884>"))
         #expect(copiedText.contains("Assign to Copilot"))
         #expect(copiedText.contains("[REDACTED]"))
         #expect(!copiedText.contains(syntheticToken))

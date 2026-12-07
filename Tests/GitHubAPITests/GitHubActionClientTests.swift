@@ -150,4 +150,32 @@ struct GitHubActionClientTests {
         }
         #expect(await transport.requests.count == 2)
     }
+
+    @Test(
+        "REST operations map to their github.com page for Activity Log links",
+        arguments: [
+            ("PUT /repos/acme-org/payments/pulls/418/merge", "https://github.com/acme-org/payments/pull/418"),
+            ("POST /repos/acme-org/payments/issues/884/comments", "https://github.com/acme-org/payments/issues/884"),
+            (
+                "GET /repos/acme-org/payments/commits/abc123/check-runs",
+                "https://github.com/acme-org/payments/commit/abc123"
+            ),
+            ("POST /agents/repos/acme-org/payments/tasks", "https://github.com/acme-org/payments"),
+            ("GET /repos/acme-org/payments/branches?per_page=50", "https://github.com/acme-org/payments"),
+        ]
+    )
+    func webLinksForOperations(operation: String, expected: String) {
+        #expect(GitHubWebLinks.webURL(forOperation: operation) == URL(string: expected))
+    }
+
+    @Test(
+        "Operations without a repository page get no link",
+        arguments: [
+            "GraphQL WorkspaceWork authoredPRs", "GET /notifications", "DELETE /notifications/threads/9",
+            "GET /repos/a b/c",
+        ]
+    )
+    func noWebLinkForOtherOperations(operation: String) {
+        #expect(GitHubWebLinks.webURL(forOperation: operation) == nil)
+    }
 }

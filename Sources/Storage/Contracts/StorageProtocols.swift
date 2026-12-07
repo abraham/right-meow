@@ -187,6 +187,8 @@ package protocol GitHubCacheStore: Sendable {
     func loadRepoCapability(repoFullName: String, now: Date) async throws -> RepoCapability?
     func saveRepoCapability(_ capability: RepoCapability, checkedAt: Date, expiresAt: Date) async throws
     func saveRepoBranches(repoFullName: String, branches: [String], expiresAt: Date) async throws
+    /// Last stored branch list regardless of expiry, for reuse when GitHub answers `304 Not Modified`.
+    func loadRepoBranches(repoFullName: String) async throws -> [String]
     func loadWorkspaceRepositories(scope: WorkspaceScope) async throws -> [RepositorySummary]
     func replaceWorkspaceRepositories(scope: WorkspaceScope, repos: [RepositorySummary], fetchedAt: Date) async throws
     func cachedAccountLogin() async throws -> String?

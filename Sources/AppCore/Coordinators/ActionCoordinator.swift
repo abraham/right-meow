@@ -263,51 +263,75 @@ package actor ActionCoordinator {
         assertNotMainThread()
         let fullName = "\(owner)/\(repo)".lowercased()
         let current = now()
+        let capability: RepoCapability
         if let cached = try await cacheStore.loadRepoCapability(repoFullName: fullName, now: current) {
-            return cached
+            capability = cached
+        } else {
+            capability = try await syncClient.fetchRepoCopilotCapability(owner: owner, repo: repo)
+            // Must be saved before branches: `saveRepoBranches` updates this row.
+            try? await cacheStore.saveRepoCapability(
+                capability,
+                checkedAt: current,
+                expiresAt: current.addingTimeInterval(86_400)
+            )
         }
-        var fetched = try await syncClient.fetchRepoCopilotCapability(owner: owner, repo: repo)
-        if fetched.copilotAvailable && fetched.branches.isEmpty {
-            let branchCacheKey = "\(fullName)|branches"
-            let branchValidator = (try? await validatorStore.validator(for: branchCacheKey)).map(HTTPValidator.init)
-            if let branchResponse = try? await syncClient.fetchRepoBranches(
-                owner: owner, repo: repo, validator: branchValidator),
-                case .modified(let branches, let newValidator) = branchResponse
-            {
-                if !branches.isEmpty {
-                    try? await cacheStore.saveRepoBranches(
-                        repoFullName: fetched.repoFullName,
-                        branches: branches,
-                        expiresAt: current.addingTimeInterval(3_600)
-                    )
-                    fetched = RepoCapability(
-                        repoFullName: fetched.repoFullName,
-                        copilotAvailable: fetched.copilotAvailable,
-                        copilotBotGlobalID: fetched.copilotBotGlobalID,
-                        defaultBranch: fetched.defaultBranch,
-                        customAgents: fetched.customAgents,
-                        branches: branches
-                    )
-                }
-                if let newValidator {
-                    try? await validatorStore.upsert(
-                        HTTPValidatorRecord(
-                            newValidator,
-                            cacheKey: branchCacheKey,
-                            scopeKey: fullName,
-                            sourceKind: .repoBranches,
-                            requestFingerprint: "GET /repos/\(owner)/\(repo)/branches"
-                        )
-                    )
-                }
-            }
+        // Branches expire sooner than the capability, so revalidate them whenever they are missing.
+        guard capability.copilotAvailable, capability.branches.isEmpty,
+            let branches = await revalidateRepoBranches(owner: owner, repo: repo, fullName: fullName, now: current),
+            !branches.isEmpty
+        else {
+            return capability
         }
-        try? await cacheStore.saveRepoCapability(
-            fetched,
-            checkedAt: current,
-            expiresAt: current.addingTimeInterval(86_400)
+        return RepoCapability(
+            repoFullName: capability.repoFullName,
+            copilotAvailable: capability.copilotAvailable,
+            copilotBotGlobalID: capability.copilotBotGlobalID,
+            defaultBranch: capability.defaultBranch,
+            customAgents: capability.customAgents,
+            branches: branches
         )
-        return fetched
+    }
+
+    /// Best-effort branch list for the delegation sheet. Sends the stored validator, reuses the stored list on `304`,
+    /// and refetches without a validator when a `304` has no stored list to reuse.
+    private func revalidateRepoBranches(owner: String, repo: String, fullName: String, now current: Date) async
+        -> [String]?
+    {
+        let cacheKey = "\(fullName)|branches"
+        let validator = (try? await validatorStore.validator(for: cacheKey)).map(HTTPValidator.init)
+        var response = try? await syncClient.fetchRepoBranches(owner: owner, repo: repo, validator: validator)
+        if case .notModified = response {
+            let stored = (try? await cacheStore.loadRepoBranches(repoFullName: fullName)) ?? []
+            if !stored.isEmpty {
+                try? await cacheStore.saveRepoBranches(
+                    repoFullName: fullName,
+                    branches: stored,
+                    expiresAt: current.addingTimeInterval(3_600)
+                )
+                return stored
+            }
+            response = try? await syncClient.fetchRepoBranches(owner: owner, repo: repo, validator: nil)
+        }
+        guard case .modified(let branches, let newValidator) = response else { return nil }
+        if !branches.isEmpty {
+            try? await cacheStore.saveRepoBranches(
+                repoFullName: fullName,
+                branches: branches,
+                expiresAt: current.addingTimeInterval(3_600)
+            )
+        }
+        if let newValidator {
+            try? await validatorStore.upsert(
+                HTTPValidatorRecord(
+                    newValidator,
+                    cacheKey: cacheKey,
+                    scopeKey: fullName,
+                    sourceKind: .repoBranches,
+                    requestFingerprint: "GET /repos/\(owner)/\(repo)/branches"
+                )
+            )
+        }
+        return branches
     }
 
     package func loadWorkspaceRepositories(

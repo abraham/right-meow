@@ -12,17 +12,21 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
         @Sendable (WorkspaceScope, HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
     package typealias FocusedDetailsHandler = @Sendable (String, String, Int) async throws -> FocusedPRDetails
     package typealias CapabilityHandler = @Sendable (String, String) async throws -> RepoCapability
+    package typealias BranchesHandler =
+        @Sendable (String, String, HTTPValidator?) async throws -> ConditionalResponse<[String]>
 
     private var workHandler: WorkHandler
     private let notificationsHandler: NotificationsHandler
     private let copilotHandler: CopilotHandler
     private let focusedDetailsHandler: FocusedDetailsHandler
     private let capabilityHandler: CapabilityHandler
+    private let branchesHandler: BranchesHandler
 
     package private(set) var workCallCount = 0
     package private(set) var notificationsCallCount = 0
     package private(set) var copilotCallCount = 0
     package private(set) var capabilityFetchCount = 0
+    package private(set) var branchesFetchCount = 0
 
     package init(
         workHandler: @escaping WorkHandler = { _, _ in WorkspaceWorkBatch() },
@@ -33,13 +37,15 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
         focusedDetailsHandler: @escaping FocusedDetailsHandler = { _, _, _ in FocusedPRDetails() },
         capabilityHandler: @escaping CapabilityHandler = { owner, repo in
             RepoCapability(repoFullName: "\(owner)/\(repo)".lowercased(), copilotAvailable: false)
-        }
+        },
+        branchesHandler: @escaping BranchesHandler = { _, _, _ in .modified([], validator: nil) }
     ) {
         self.workHandler = workHandler
         self.notificationsHandler = notificationsHandler
         self.copilotHandler = copilotHandler
         self.focusedDetailsHandler = focusedDetailsHandler
         self.capabilityHandler = capabilityHandler
+        self.branchesHandler = branchesHandler
     }
 
     package func setWorkHandler(_ handler: @escaping WorkHandler) {
@@ -96,6 +102,7 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
     package func fetchRepoBranches(owner: String, repo: String, validator: HTTPValidator?) async throws
         -> ConditionalResponse<[String]>
     {
-        .modified([], validator: nil)
+        branchesFetchCount += 1
+        return try await branchesHandler(owner, repo, validator)
     }
 }

@@ -54,37 +54,44 @@ public struct RootView: View {
     }
 
     private var authenticatedShell: some View {
-        HStack(spacing: 0) {
-            focusStage
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            if store.isActivitySidebarVisible {
-                Divider()
-                ActivitySidebarContainer(store: store)
-                    .frame(width: Theme.sidebarDefaultWidth)
-                    .transition(Motion.drawerTransition(edge: .trailing, reduceMotion: effectiveReduceMotion))
-            }
-        }
-        .animation(Motion.resolve(Motion.drawer, reduceMotion: effectiveReduceMotion), value: store.isActivitySidebarVisible)
-        .overlay(alignment: .bottom) {
-            Group {
-                if let toast = store.undoReopenToast {
-                    UndoReopenToastView(
-                        toast: toast,
-                        onUndoReopen: {
-                            store.dismissUndoReopenToast()
-                            store.send(.undoCloseReopen(taskID: toast.taskID))
-                        },
-                        onDismiss: {
-                            store.dismissUndoReopenToast()
+        focusStage
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .inspector(
+                isPresented: Binding(
+                    get: { store.isActivitySidebarVisible },
+                    set: { desired in
+                        if desired != store.isActivitySidebarVisible {
+                            store.send(.toggleSidebar)
                         }
+                    }
+                )
+            ) {
+                ActivitySidebarContainer(store: store)
+                    .inspectorColumnWidth(
+                        min: Theme.sidebarMinWidth,
+                        ideal: Theme.sidebarDefaultWidth,
+                        max: Theme.sidebarMaxWidth
                     )
-                    .padding(.bottom, 48)
-                    .transition(Motion.bannerTransition(reduceMotion: effectiveReduceMotion))
-                }
             }
-            .animation(Motion.resolve(Motion.snap, reduceMotion: effectiveReduceMotion), value: store.undoReopenToast)
-        }
+            .overlay(alignment: .bottom) {
+                Group {
+                    if let toast = store.undoReopenToast {
+                        UndoReopenToastView(
+                            toast: toast,
+                            onUndoReopen: {
+                                store.dismissUndoReopenToast()
+                                store.send(.undoCloseReopen(taskID: toast.taskID))
+                            },
+                            onDismiss: {
+                                store.dismissUndoReopenToast()
+                            }
+                        )
+                        .padding(.bottom, 48)
+                        .transition(Motion.bannerTransition(reduceMotion: effectiveReduceMotion))
+                    }
+                }
+                .animation(Motion.resolve(Motion.snap, reduceMotion: effectiveReduceMotion), value: store.undoReopenToast)
+            }
         .sheet(
             isPresented: Binding(
                 get: { store.closeReopenConfirmation != nil },
@@ -192,6 +199,7 @@ public struct RootView: View {
                         }
                     )
                 }
+                .help("Switch workspace (⌘K)")
                 .accessibilityLabel("Switch workspace")
                 .accessibilityIdentifier(UIAccessibilityID.toolbarWorkspaceSwitcher)
             }
@@ -215,6 +223,7 @@ public struct RootView: View {
                                 .font(Typography.counterMono)
                         }
                     }
+                    .help("View sync warnings in Activity Log")
                     .accessibilityLabel("View \(headerWarningCount) sync warnings")
                 }
             }
@@ -227,6 +236,7 @@ public struct RootView: View {
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
+                .help("Refresh workspace tasks (⌘R)")
                 .accessibilityLabel("Refresh workspace tasks")
                 .accessibilityHint("Fetches latest updates from GitHub")
                 .accessibilityIdentifier(UIAccessibilityID.toolbarRefresh)
@@ -238,6 +248,7 @@ public struct RootView: View {
                 SettingsLink {
                     Image(systemName: "gearshape")
                 }
+                .help("Open Settings (⌘,)")
                 .accessibilityLabel("Open Settings")
                 .accessibilityHint("Configure account, ranking rules, snoozed tasks, and preferences")
             }
@@ -250,6 +261,7 @@ public struct RootView: View {
                 } label: {
                     Image(systemName: "sidebar.right")
                 }
+                .help("Toggle Activity Log (⌘L)")
                 .accessibilityLabel("Toggle Activity Log sidebar")
                 .accessibilityHint("Shows or hides recent API requests and user actions")
                 .accessibilityIdentifier(UIAccessibilityID.toolbarActivityLog)
@@ -453,91 +465,96 @@ public struct RootView: View {
         inlineFailure: (UIErrorDisplay, RetryDescriptor)?
     ) -> some View {
         VStack(spacing: 0) {
-            VStack(spacing: 16) {
-                let warningSignature = metadata.partialWarnings.map(\.id).joined(separator: "|")
-                if !metadata.partialWarnings.isEmpty && store.dismissedWarningSignature != warningSignature {
-                    PartialWarningBanner(
-                        title: inlineFailure?.0.title ?? "Partial results",
-                        warnings: metadata.partialWarnings,
-                        retryLabel: inlineFailure?.1.label,
-                        onRetry: inlineFailure.map { failure in { handleRetry(failure.1) } },
-                        onDetails: openActivityLogErrors,
-                        onDismiss: {
-                            withAnimation(Motion.resolve(Motion.snap, reduceMotion: effectiveReduceMotion)) {
-                                store.dismissWarnings(signature: warningSignature)
-                            }
+            GeometryReader { proxy in
+                ScrollView(.vertical) {
+                    VStack(spacing: 16) {
+                        let warningSignature = metadata.partialWarnings.map(\.id).joined(separator: "|")
+                        if !metadata.partialWarnings.isEmpty && store.dismissedWarningSignature != warningSignature {
+                            PartialWarningBanner(
+                                title: inlineFailure?.0.title ?? "Partial results",
+                                warnings: metadata.partialWarnings,
+                                retryLabel: inlineFailure?.1.label,
+                                onRetry: inlineFailure.map { failure in { handleRetry(failure.1) } },
+                                onDetails: openActivityLogErrors,
+                                onDismiss: {
+                                    withAnimation(Motion.resolve(Motion.snap, reduceMotion: effectiveReduceMotion)) {
+                                        store.dismissWarnings(signature: warningSignature)
+                                    }
+                                }
+                            )
+                            .transition(Motion.bannerTransition(reduceMotion: effectiveReduceMotion))
                         }
-                    )
-                    .transition(Motion.bannerTransition(reduceMotion: effectiveReduceMotion))
-                }
 
-                if let card = queue.focusedCard {
-                    FocusCardView(
-                        card: card,
-                        snoozedCount: queue.snoozedCount,
-                        actionState: store.actionState(for: .inlineComposer),
-                        inlineComposer: store.inlineComposer,
-                        isSnoozePopoverPresented: Binding(
-                            get: { store.isSnoozePopoverPresented },
-                            set: { store.isSnoozePopoverPresented = $0 }
-                        ),
-                        onOpenOnGitHub: { url in store.send(.openExternalURL(url)) },
-                        onOpenComposer: { mode in
-                            store.openInlineComposer(for: card, mode: mode)
-                        },
-                        onComposerModeChange: { mode in
-                            store.inlineComposer?.mode = mode
-                        },
-                        onComposerDraftChange: { text in
-                            store.inlineComposer?.draftText = text
-                        },
-                        onSubmitComposer: {
-                            guard let composer = store.inlineComposer else { return }
-                            if composer.isPR && composer.mode != .commentOnly {
-                                store.send(.submitPRReview(taskID: composer.taskID, mode: composer.mode, body: composer.draftText))
-                            } else {
-                                store.send(.submitComment(taskID: composer.taskID, body: composer.draftText))
-                            }
-                        },
-                        onCloseComposer: {
-                            store.closeInlineComposer()
-                        },
-                        onCloseOrReopen: {
-                            store.openCloseReopenConfirmation(for: card)
-                        },
-                        onMarkRead: {
-                            store.send(.markNotificationRead(taskID: card.id))
-                        },
-                        onDelegateToCopilot: {
-                            store.openCopilotDelegation(for: card)
-                        },
-                        onSnoozePreset: { preset in
-                            store.send(.snoozeFocusedTask(taskID: card.id, until: preset.targetDate(from: Date())))
-                        },
-                        onManageSnoozed: {
-                            store.isManageSnoozedPresented = true
-                        },
-                        onSkip: { store.send(.skipFocusedTask) }
-                    )
-                    .id(card.id)
-                    .transition(Motion.cardTransition(reduceMotion: effectiveReduceMotion))
-                } else {
-                    InboxZeroView(
-                        scopeTitle: queue.scopeTitle,
-                        snoozedCount: queue.snoozedCount,
-                        onCheckAgain: { store.send(.refreshWorkspace) },
-                        onNewCopilotTask: {
-                            store.openCopilotDelegation(for: nil)
-                        },
-                        onViewSnoozed: {
-                            store.isManageSnoozedPresented = true
+                        if let card = queue.focusedCard {
+                            FocusCardView(
+                                card: card,
+                                snoozedCount: queue.snoozedCount,
+                                actionState: store.actionState(for: .inlineComposer),
+                                inlineComposer: store.inlineComposer,
+                                isSnoozePopoverPresented: Binding(
+                                    get: { store.isSnoozePopoverPresented },
+                                    set: { store.isSnoozePopoverPresented = $0 }
+                                ),
+                                onOpenOnGitHub: { url in store.send(.openExternalURL(url)) },
+                                onOpenComposer: { mode in
+                                    store.openInlineComposer(for: card, mode: mode)
+                                },
+                                onComposerModeChange: { mode in
+                                    store.inlineComposer?.mode = mode
+                                },
+                                onComposerDraftChange: { text in
+                                    store.inlineComposer?.draftText = text
+                                },
+                                onSubmitComposer: {
+                                    guard let composer = store.inlineComposer else { return }
+                                    if composer.isPR && composer.mode != .commentOnly {
+                                        store.send(.submitPRReview(taskID: composer.taskID, mode: composer.mode, body: composer.draftText))
+                                    } else {
+                                        store.send(.submitComment(taskID: composer.taskID, body: composer.draftText))
+                                    }
+                                },
+                                onCloseComposer: {
+                                    store.closeInlineComposer()
+                                },
+                                onCloseOrReopen: {
+                                    store.openCloseReopenConfirmation(for: card)
+                                },
+                                onMarkRead: {
+                                    store.send(.markNotificationRead(taskID: card.id))
+                                },
+                                onDelegateToCopilot: {
+                                    store.openCopilotDelegation(for: card)
+                                },
+                                onSnoozePreset: { preset in
+                                    store.send(.snoozeFocusedTask(taskID: card.id, until: preset.targetDate(from: Date())))
+                                },
+                                onManageSnoozed: {
+                                    store.isManageSnoozedPresented = true
+                                },
+                                onSkip: { store.send(.skipFocusedTask) }
+                            )
+                            .id(card.id)
+                            .transition(Motion.cardTransition(reduceMotion: effectiveReduceMotion))
+                        } else {
+                            InboxZeroView(
+                                scopeTitle: queue.scopeTitle,
+                                snoozedCount: queue.snoozedCount,
+                                onCheckAgain: { store.send(.refreshWorkspace) },
+                                onNewCopilotTask: {
+                                    store.openCopilotDelegation(for: nil)
+                                },
+                                onViewSnoozed: {
+                                    store.isManageSnoozedPresented = true
+                                }
+                            )
                         }
-                    )
+                    }
+                    .padding(28)
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+                    .animation(Motion.resolve(Motion.cardSwap, reduceMotion: effectiveReduceMotion), value: queue.focusedCard?.id)
                 }
             }
-            .padding(28)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .animation(Motion.resolve(Motion.cardSwap, reduceMotion: effectiveReduceMotion), value: queue.focusedCard?.id)
 
             if queue.focusedCard != nil {
                 queueFooter(queue: queue, isDegraded: !metadata.partialWarnings.isEmpty || inlineFailure != nil)

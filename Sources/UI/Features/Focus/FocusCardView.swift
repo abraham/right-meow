@@ -94,13 +94,22 @@ public struct FocusCardView: View {
         }
         .padding(24)
         .frame(maxWidth: Theme.cardMaxWidth, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.cardCornerRadius))
+        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.cardCornerRadius))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.cardCornerRadius)
-                .stroke(borderTint, lineWidth: 1)
+                .stroke(borderTint, lineWidth: borderLineWidth)
         )
+        .shadow(color: Theme.cardShadowColor.opacity(0.6), radius: 2, y: 1)
+        .shadow(color: Theme.cardShadowColor, radius: 14, y: 5)
         .accessibilityIdentifier(UIAccessibilityID.focusCardRoot)
         .animation(Motion.resolve(Motion.drawer, reduceMotion: effectiveReduceMotion), value: inlineComposer?.taskID)
+    }
+
+    private var borderLineWidth: CGFloat {
+        if card.copilotState == .waitingForUser || card.reasons.contains(where: { $0.severity == .critical }) {
+            return 1
+        }
+        return 0.5
     }
 
     private var borderTint: Color {
@@ -156,11 +165,13 @@ public struct FocusCardView: View {
                 HStack(spacing: 4) {
                     Text("Open on GH")
                     Image(systemName: "arrow.up.right")
+                    KeycapHint("O")
                 }
                 .font(.caption.weight(.medium))
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+            .help("Open on GitHub (O)")
         }
     }
 
@@ -179,7 +190,7 @@ public struct FocusCardView: View {
                 .foregroundStyle(.secondary)
                 .tracking(0.6)
 
-            HStack(spacing: 8) {
+            FlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
                 ForEach(card.reasons, id: \.signalID) { reason in
                     reasonBadge(reason)
                 }
@@ -264,97 +275,150 @@ public struct FocusCardView: View {
                 .foregroundStyle(.secondary)
                 .tracking(0.6)
 
-            HStack(spacing: 8) {
-                Button("Comment") {
-                    onOpenComposer(.commentOnly)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier(UIAccessibilityID.focusCardCommentButton)
-
-                if card.kind == .pullRequest {
-                    Button("Approve") {
-                        onOpenComposer(.approve)
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier(UIAccessibilityID.focusCardApproveButton)
-
-                    Button("Request Changes") {
-                        onOpenComposer(.requestChanges)
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier(UIAccessibilityID.focusCardRequestChangesButton)
-
-                    Button(card.isOpen ? "Close PR" : "Reopen PR") {
-                        onCloseOrReopen()
-                    }
-                    .buttonStyle(.bordered)
-                } else if card.kind == .issue {
-                    Button(card.isOpen ? "Close Issue" : "Reopen Issue") {
-                        onCloseOrReopen()
-                    }
-                    .buttonStyle(.bordered)
-
-                    Button {
-                        onDelegateToCopilot()
-                    } label: {
-                        Label("Assign to Copilot", systemImage: "sparkles")
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier(UIAccessibilityID.focusCardDelegateCopilotButton)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    primaryActionButtons
+                    Spacer(minLength: 12)
+                    deferralButtons
                 }
 
-                if card.hasUnreadNotification {
-                    Button {
-                        onMarkRead()
-                    } label: {
-                        Label("Mark Read", systemImage: "checkmark")
+                VStack(alignment: .leading, spacing: 8) {
+                    FlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
+                        primaryActionButtons
                     }
-                    .buttonStyle(.bordered)
-                }
-
-                Spacer(minLength: 8)
-
-                Button {
-                    isSnoozePopoverPresented.wrappedValue.toggle()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "clock")
-                        Text("Snooze")
-                        Image(systemName: "chevron.down")
-                            .font(.caption2)
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        deferralButtons
                     }
                 }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier(UIAccessibilityID.focusCardSnoozeButton)
-                .popover(isPresented: isSnoozePopoverPresented, arrowEdge: .bottom) {
-                    SnoozePopoverView(
-                        snoozedCount: snoozedCount,
-                        onSelectPreset: { preset in
-                            isSnoozePopoverPresented.wrappedValue = false
-                            onSnoozePreset(preset)
-                        },
-                        onSkipSession: {
-                            isSnoozePopoverPresented.wrappedValue = false
-                            onSkip()
-                        },
-                        onManageSnoozed: {
-                            isSnoozePopoverPresented.wrappedValue = false
-                            onManageSnoozed()
-                        }
-                    )
-                }
-
-                Button {
-                    onSkip()
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("Skip")
-                        Image(systemName: "arrow.right")
-                    }
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier(UIAccessibilityID.focusCardSkipButton)
             }
         }
+    }
+
+    @ViewBuilder
+    private var primaryActionButtons: some View {
+        Button {
+            onOpenComposer(.commentOnly)
+        } label: {
+            HStack(spacing: 5) {
+                Text("Comment")
+                KeycapHint("C")
+            }
+        }
+        .buttonStyle(.bordered)
+        .help("Post a comment (C)")
+        .accessibilityIdentifier(UIAccessibilityID.focusCardCommentButton)
+
+        if card.kind == .pullRequest {
+            Button {
+                onOpenComposer(.approve)
+            } label: {
+                HStack(spacing: 5) {
+                    Text("Approve")
+                    KeycapHint("A")
+                }
+            }
+            .buttonStyle(.bordered)
+            .help("Approve pull request (A)")
+            .accessibilityIdentifier(UIAccessibilityID.focusCardApproveButton)
+
+            Button {
+                onOpenComposer(.requestChanges)
+            } label: {
+                HStack(spacing: 5) {
+                    Text("Request Changes")
+                    KeycapHint("R")
+                }
+            }
+            .buttonStyle(.bordered)
+            .help("Request changes on pull request (R)")
+            .accessibilityIdentifier(UIAccessibilityID.focusCardRequestChangesButton)
+
+            Button(card.isOpen ? "Close PR" : "Reopen PR") {
+                onCloseOrReopen()
+            }
+            .buttonStyle(.bordered)
+            .help(card.isOpen ? "Close pull request" : "Reopen pull request")
+        } else if card.kind == .issue {
+            Button(card.isOpen ? "Close Issue" : "Reopen Issue") {
+                onCloseOrReopen()
+            }
+            .buttonStyle(.bordered)
+            .help(card.isOpen ? "Close issue" : "Reopen issue")
+
+            Button {
+                onDelegateToCopilot()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "sparkles")
+                    Text("Assign to Copilot")
+                    KeycapHint("D")
+                }
+            }
+            .buttonStyle(.bordered)
+            .help("Delegate to Copilot cloud agent (D)")
+            .accessibilityIdentifier(UIAccessibilityID.focusCardDelegateCopilotButton)
+        }
+
+        if card.hasUnreadNotification {
+            Button {
+                onMarkRead()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark")
+                    Text("Mark Read")
+                    KeycapHint("M")
+                }
+            }
+            .buttonStyle(.bordered)
+            .help("Mark notification thread as read (M)")
+        }
+    }
+
+    @ViewBuilder
+    private var deferralButtons: some View {
+        Button {
+            isSnoozePopoverPresented.wrappedValue.toggle()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "clock")
+                Text("Snooze")
+                KeycapHint("S")
+                Image(systemName: "chevron.down")
+                    .font(.caption2)
+            }
+        }
+        .buttonStyle(.bordered)
+        .help("Snooze or skip task (S)")
+        .accessibilityIdentifier(UIAccessibilityID.focusCardSnoozeButton)
+        .popover(isPresented: isSnoozePopoverPresented, arrowEdge: .bottom) {
+            SnoozePopoverView(
+                snoozedCount: snoozedCount,
+                onSelectPreset: { preset in
+                    isSnoozePopoverPresented.wrappedValue = false
+                    onSnoozePreset(preset)
+                },
+                onSkipSession: {
+                    isSnoozePopoverPresented.wrappedValue = false
+                    onSkip()
+                },
+                onManageSnoozed: {
+                    isSnoozePopoverPresented.wrappedValue = false
+                    onManageSnoozed()
+                }
+            )
+        }
+
+        Button {
+            onSkip()
+        } label: {
+            HStack(spacing: 4) {
+                Text("Skip")
+                KeycapHint("→")
+            }
+        }
+        .buttonStyle(.bordered)
+        .help("Skip for this session (→)")
+        .accessibilityIdentifier(UIAccessibilityID.focusCardSkipButton)
     }
 }

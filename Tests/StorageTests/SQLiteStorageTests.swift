@@ -68,7 +68,7 @@ struct SQLiteStorageTests {
         try await db.applySourceSync(
             accountLogin: "abraham",
             scope: scope,
-            sourceKind: "assigned_issue",
+            sourceKind: .assignedIssue,
             items: [item1, item2],
             syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now, isTruncated: false)
         )
@@ -78,7 +78,7 @@ struct SQLiteStorageTests {
         try await db.applySourceSync(
             accountLogin: "abraham",
             scope: scope,
-            sourceKind: "mention",
+            sourceKind: .mention,
             items: [item1Mention],
             syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now, isTruncated: false)
         )
@@ -90,7 +90,7 @@ struct SQLiteStorageTests {
         try await db.applySourceSync(
             accountLogin: "abraham",
             scope: scope,
-            sourceKind: "assigned_issue",
+            sourceKind: .assignedIssue,
             items: [item3],
             syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now, isTruncated: false)
         )
@@ -106,7 +106,7 @@ struct SQLiteStorageTests {
         try await db.applySourceSync(
             accountLogin: "abraham",
             scope: scope,
-            sourceKind: "assigned_issue",
+            sourceKind: .assignedIssue,
             items: [item4],
             syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now, isTruncated: true)
         )
@@ -124,7 +124,7 @@ struct SQLiteStorageTests {
         let validator = HTTPValidatorRecord(
             cacheKey: "org:acme-org|notifications",
             scopeKey: scope.scopeKey,
-            sourceKind: "notifications",
+            sourceKind: .notifications,
             requestFingerprint: "GET /notifications",
             etag: "\"abc123\"",
             lastModified: "Sun, 06 Dec 2026 12:00:00 GMT",
@@ -135,7 +135,7 @@ struct SQLiteStorageTests {
         try await db.upsert(validator)
         #expect(try await db.validator(for: validator.cacheKey) == validator)
 
-        try await db.invalidate(scope: scope, sourceKind: "notifications")
+        try await db.invalidate(scope: scope, sourceKind: .notifications)
         #expect(try await db.validator(for: validator.cacheKey) == nil)
 
         try await db.saveRepoCapability(
@@ -161,7 +161,7 @@ struct SQLiteStorageTests {
 
         try await db.recordSourceFailure(
             scope: scope,
-            sourceKind: "notifications",
+            sourceKind: .notifications,
             status: .rateLimited,
             httpStatus: 403,
             message: "Rate limited",
@@ -303,14 +303,14 @@ struct SQLiteStorageTests {
         try await db.applySourceSync(
             accountLogin: "abraham",
             scope: scope,
-            sourceKind: "assigned_issue",
+            sourceKind: .assignedIssue,
             items: [task],
             syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now, isTruncated: false)
         )
         try await db.applySourceSync(
             accountLogin: "abraham",
             scope: scope,
-            sourceKind: "notifications",
+            sourceKind: .notifications,
             items: [notifTask],
             syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now, isTruncated: false)
         )
@@ -344,7 +344,7 @@ struct SQLiteStorageTests {
         let validator = HTTPValidatorRecord(
             cacheKey: "personal:abraham|notifications",
             scopeKey: scope.scopeKey,
-            sourceKind: "notifications",
+            sourceKind: .notifications,
             requestFingerprint: "GET /notifications",
             etag: "\"e1\"",
             fetchedAt: now,

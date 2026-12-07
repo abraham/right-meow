@@ -145,7 +145,7 @@ struct ActionCoordinatorTests {
         try await cacheDB.applySourceSync(
             accountLogin: "abraham",
             scope: scope,
-            sourceKind: "review_requested",
+            sourceKind: .reviewRequested,
             items: [pr],
             syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now)
         )
@@ -153,7 +153,7 @@ struct ActionCoordinatorTests {
             HTTPValidatorRecord(
                 cacheKey: "org:acme-org|review_requested",
                 scopeKey: scope.scopeKey,
-                sourceKind: "review_requested",
+                sourceKind: .reviewRequested,
                 requestFingerprint: "GraphQL",
                 etag: "\"rev-1\"",
                 fetchedAt: now,
@@ -216,14 +216,14 @@ struct ActionCoordinatorTests {
         try await cacheDB.applySourceSync(
             accountLogin: "abraham",
             scope: scope,
-            sourceKind: "assigned_issue",
+            sourceKind: .assignedIssue,
             items: [issue],
             syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now)
         )
         try await cacheDB.applySourceSync(
             accountLogin: "abraham",
             scope: scope,
-            sourceKind: "notifications",
+            sourceKind: .notifications,
             items: [issue],
             syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now)
         )

@@ -165,7 +165,7 @@ enum GitHubDataSteps {
             try await world.cacheDB.applySourceSync(
                 accountLogin: "abraham",
                 scope: scope,
-                sourceKind: "assigned_issue",
+                sourceKind: .assignedIssue,
                 items: [item],
                 syncMeta: SourceSyncMetadata(attemptedAt: world.clock.now(), succeededAt: world.clock.now())
             )

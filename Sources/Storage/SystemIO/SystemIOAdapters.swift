@@ -93,7 +93,7 @@ public actor InMemoryGitHubCacheStore: GitHubCacheStore {
     public func applySourceSync(
         accountLogin: String,
         scope: WorkspaceScope,
-        sourceKind: String,
+        sourceKind: SourceKind,
         items: [TaskItem],
         syncMeta: SourceSyncMetadata
     ) async throws {
@@ -255,13 +255,13 @@ public actor InMemoryGitHubCacheStore: GitHubCacheStore {
         }
     }
 
-    public func recordSourceNotModified(scope: WorkspaceScope, sourceKind: String, at: Date) async throws {
+    public func recordSourceNotModified(scope: WorkspaceScope, sourceKind: SourceKind, at: Date) async throws {
         assertNotMainThread()
     }
 
     public func recordSourceFailure(
         scope: WorkspaceScope,
-        sourceKind: String,
+        sourceKind: SourceKind,
         status: SourceSyncStatus,
         httpStatus: Int?,
         message: String,
@@ -270,7 +270,7 @@ public actor InMemoryGitHubCacheStore: GitHubCacheStore {
     ) async throws {
         assertNotMainThread()
         let existing = workspaceItems[scope.scopeKey] ?? WorkspaceCacheSnapshot()
-        let warning = PartialWarning(id: "\(scope.scopeKey):\(sourceKind)", source: sourceKind, message: SecretRedactor.redact(message))
+        let warning = PartialWarning(id: "\(scope.scopeKey):\(sourceKind.rawValue)", source: sourceKind.rawValue, message: SecretRedactor.redact(message))
         workspaceItems[scope.scopeKey] = WorkspaceCacheSnapshot(
             items: existing.items,
             partialWarnings: existing.partialWarnings + [warning],
@@ -353,7 +353,7 @@ public actor InMemoryHTTPValidatorStore: HTTPValidatorStore {
         records[validator.cacheKey] = validator
     }
 
-    public func invalidate(scope: WorkspaceScope, sourceKind: String) async throws {
+    public func invalidate(scope: WorkspaceScope, sourceKind: SourceKind) async throws {
         assertNotMainThread()
         records = records.filter { !($0.value.scopeKey == scope.scopeKey && $0.value.sourceKind == sourceKind) }
     }

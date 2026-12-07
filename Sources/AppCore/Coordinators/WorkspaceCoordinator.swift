@@ -279,13 +279,16 @@ public actor WorkspaceCoordinator {
                 guard let self else { return .skippedFresh }
                 return await self.syncGraphQLWork(scope: scope, currentUserLogin: currentUserLogin)
             }
-            group.addTask { [weak self] in
-                guard let self else { return .skippedFresh }
-                return await self.syncNotifications(scope: scope, currentUserLogin: currentUserLogin, trigger: trigger)
-            }
-            group.addTask { [weak self] in
-                guard let self else { return .skippedFresh }
-                return await self.syncCopilotTasks(scope: scope, currentUserLogin: currentUserLogin, trigger: trigger)
+            for source in [Self.notificationsSource(syncClient), Self.copilotTasksSource(syncClient, scope: scope)] {
+                group.addTask { [weak self] in
+                    guard let self else { return .skippedFresh }
+                    return await self.syncConditionalSource(
+                        source,
+                        scope: scope,
+                        currentUserLogin: currentUserLogin,
+                        trigger: trigger
+                    )
+                }
             }
 
             var results: [SourceSyncOutcome] = []
@@ -347,15 +350,15 @@ public actor WorkspaceCoordinator {
         do {
             let batch = try await syncClient.fetchWorkspaceWork(scope: scope, currentUserLogin: currentUserLogin)
             let timestamp = now()
-            let slices: [(kind: String, items: [TaskItem])] = [
-                ("authored_pr", batch.authoredPRs),
-                ("assigned_pr", batch.assignedPRs),
-                ("review_requested", batch.reviewRequestedPRs),
-                ("assigned_issue", batch.assignedIssues),
-                ("mention", batch.mentionedItems),
+            let slices: [(kind: SourceKind, items: [TaskItem])] = [
+                (.authoredPR, batch.authoredPRs),
+                (.assignedPR, batch.assignedPRs),
+                (.reviewRequested, batch.reviewRequestedPRs),
+                (.assignedIssue, batch.assignedIssues),
+                (.mention, batch.mentionedItems),
             ]
             for slice in slices {
-                let truncated = batch.isTruncatedBySource[slice.kind] ?? false
+                let truncated = batch.isTruncatedBySource[slice.kind.rawValue] ?? false
                 try await cacheStore.applySourceSync(
                     accountLogin: currentUserLogin,
                     scope: scope,
@@ -375,7 +378,7 @@ public actor WorkspaceCoordinator {
                 let (status, httpCode, msg, retryAt) = Self.describeFailure(partial, sourceName: "GraphQL work")
                 try? await cacheStore.recordSourceFailure(
                     scope: scope,
-                    sourceKind: "graphql_partial",
+                    sourceKind: .graphQLPartial,
                     status: status,
                     httpStatus: httpCode,
                     message: msg,
@@ -383,7 +386,7 @@ public actor WorkspaceCoordinator {
                     at: timestamp
                 )
                 await recordSyncFailureActivity(
-                    endpoint: "GraphQL WorkspaceWorkQuery",
+                    endpoint: Self.graphQLWorkEndpoint,
                     status: status,
                     httpStatus: httpCode,
                     summary: msg,
@@ -394,106 +397,96 @@ public actor WorkspaceCoordinator {
             return .succeeded
         } catch is CancellationError {
             return .skippedFresh
-        } catch let error as GitHubAPIError {
-            let timestamp = now()
-            let (status, httpCode, msg, retryAt) = Self.describeFailure(error, sourceName: "GitHub work")
-            try? await cacheStore.recordSourceFailure(
-                scope: scope,
-                sourceKind: "graphql_work",
-                status: status,
-                httpStatus: httpCode,
-                message: msg,
-                nextRetryAt: retryAt,
-                at: timestamp
-            )
-            if Self.requiresExplicitSyncActivityEntry(error) {
-                await recordSyncFailureActivity(
-                    endpoint: "GraphQL WorkspaceWorkQuery",
-                    status: status,
-                    httpStatus: httpCode,
-                    summary: msg,
-                    error: error,
-                    at: timestamp
-                )
-            }
-            return .failed(error)
         } catch {
-            let timestamp = now()
-            let wrapped = GitHubAPIError.network(code: -1, message: error.localizedDescription)
-            try? await cacheStore.recordSourceFailure(
+            return await recordSourceSyncFailure(
+                error,
                 scope: scope,
-                sourceKind: "graphql_work",
-                status: .error,
-                httpStatus: nil,
-                message: error.localizedDescription,
-                nextRetryAt: nil,
-                at: timestamp
+                sourceKind: .graphQLWork,
+                sourceName: "GitHub work",
+                endpoint: Self.graphQLWorkEndpoint
             )
-            await recordSyncFailureActivity(
-                endpoint: "GraphQL WorkspaceWorkQuery",
-                status: .error,
-                httpStatus: nil,
-                summary: "GitHub work failed to sync",
-                error: error,
-                at: timestamp
-            )
-            return .failed(wrapped)
         }
     }
 
-    private func syncNotifications(
+    private static let graphQLWorkEndpoint = "GraphQL WorkspaceWorkQuery"
+
+    /// A REST source synced with conditional requests (`ETag` / `If-Modified-Since`) and a persisted poll interval.
+    private struct ConditionalSource: Sendable {
+        let kind: SourceKind
+        let displayName: String
+        let endpoint: String
+        let cacheKey: String
+        let scopeKey: String
+        /// Used when the stored validator has no poll interval.
+        let defaultPollInterval: TimeInterval
+        /// Floor GitHub requires between polls (e.g. `X-Poll-Interval` is never below 60s).
+        let minimumPollInterval: TimeInterval
+        /// Global endpoints return items from every owner and must be narrowed to the active workspace.
+        let filtersToScope: Bool
+        let fetch: @Sendable (HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
+    }
+
+    private static func notificationsSource(_ client: any GitHubSyncProviding) -> ConditionalSource {
+        ConditionalSource(
+            kind: .notifications,
+            displayName: "Notifications",
+            endpoint: "GET /notifications",
+            cacheKey: "global|notifications",
+            scopeKey: "global",
+            defaultPollInterval: 60,
+            minimumPollInterval: 60,
+            filtersToScope: true,
+            fetch: { validator in try await client.fetchNotifications(validator: validator) }
+        )
+    }
+
+    private static func copilotTasksSource(_ client: any GitHubSyncProviding, scope: WorkspaceScope) -> ConditionalSource {
+        ConditionalSource(
+            kind: .copilotTasks,
+            displayName: "Copilot tasks",
+            endpoint: "GET /agents/tasks",
+            cacheKey: "\(scope.scopeKey)|copilot_tasks",
+            scopeKey: scope.scopeKey,
+            defaultPollInterval: 30,
+            minimumPollInterval: 0,
+            filtersToScope: false,
+            fetch: { validator in try await client.fetchCopilotTasks(scope: scope, validator: validator) }
+        )
+    }
+
+    private func syncConditionalSource(
+        _ source: ConditionalSource,
         scope: WorkspaceScope,
         currentUserLogin: String,
         trigger: SyncTrigger
     ) async -> SourceSyncOutcome {
-        let cacheKey = "global|notifications"
-        let storedRecord = try? await validatorStore.validator(for: cacheKey)
+        let storedRecord = try? await validatorStore.validator(for: source.cacheKey)
         if trigger == .background, let storedRecord, now() < storedRecord.nextEligibleAt {
             return .skippedFresh
         }
 
-        let apiValidator = storedRecord.map {
-            HTTPValidator(
-                cacheKey: $0.cacheKey,
-                etag: $0.etag,
-                lastModified: $0.lastModified,
-                pollIntervalSeconds: $0.pollIntervalSeconds,
-                fetchedAt: $0.fetchedAt,
-                nextEligibleAt: $0.nextEligibleAt
-            )
-        }
-
         do {
-            let response = try await syncClient.fetchNotifications(validator: apiValidator)
+            let response = try await source.fetch(storedRecord.map(HTTPValidator.init))
             let timestamp = now()
             switch response {
             case .notModified:
-                try? await cacheStore.recordSourceNotModified(scope: scope, sourceKind: "notifications", at: timestamp)
+                try? await cacheStore.recordSourceNotModified(scope: scope, sourceKind: source.kind, at: timestamp)
                 if let storedRecord {
-                    let poll = TimeInterval(max(storedRecord.pollIntervalSeconds ?? 60, 60))
-                    try? await validatorStore.upsert(
-                        HTTPValidatorRecord(
-                            cacheKey: storedRecord.cacheKey,
-                            scopeKey: storedRecord.scopeKey,
-                            sourceKind: storedRecord.sourceKind,
-                            requestFingerprint: storedRecord.requestFingerprint,
-                            etag: storedRecord.etag,
-                            lastModified: storedRecord.lastModified,
-                            pollIntervalSeconds: storedRecord.pollIntervalSeconds,
-                            fetchedAt: timestamp,
-                            nextEligibleAt: timestamp.addingTimeInterval(poll)
-                        )
-                    )
+                    let storedInterval = storedRecord.pollIntervalSeconds.map(TimeInterval.init) ?? source.defaultPollInterval
+                    let pollInterval = max(storedInterval, source.minimumPollInterval)
+                    try? await validatorStore.upsert(storedRecord.refreshed(at: timestamp, pollInterval: pollInterval))
                 }
                 return .notModified
 
             case .modified(let page, let newValidator):
-                let scopedItems = page.items.filter { scope.matches(repoOwner: $0.repoOwner) }
+                let items = source.filtersToScope
+                    ? page.items.filter { scope.matches(repoOwner: $0.repoOwner) }
+                    : page.items
                 try await cacheStore.applySourceSync(
                     accountLogin: currentUserLogin,
                     scope: scope,
-                    sourceKind: "notifications",
-                    items: scopedItems,
+                    sourceKind: source.kind,
+                    items: items,
                     syncMeta: SourceSyncMetadata(
                         status: .ok,
                         attemptedAt: timestamp,
@@ -506,15 +499,11 @@ public actor WorkspaceCoordinator {
                 if let newValidator {
                     try? await validatorStore.upsert(
                         HTTPValidatorRecord(
-                            cacheKey: cacheKey,
-                            scopeKey: "global",
-                            sourceKind: "notifications",
-                            requestFingerprint: "GET /notifications",
-                            etag: newValidator.etag,
-                            lastModified: newValidator.lastModified,
-                            pollIntervalSeconds: newValidator.pollIntervalSeconds,
-                            fetchedAt: newValidator.fetchedAt,
-                            nextEligibleAt: newValidator.nextEligibleAt
+                            newValidator,
+                            cacheKey: source.cacheKey,
+                            scopeKey: source.scopeKey,
+                            sourceKind: source.kind,
+                            requestFingerprint: source.endpoint
                         )
                     )
                 }
@@ -522,146 +511,31 @@ public actor WorkspaceCoordinator {
             }
         } catch is CancellationError {
             return .skippedFresh
-        } catch let error as GitHubAPIError {
-            let timestamp = now()
-            let (status, httpCode, msg, retryAt) = Self.describeFailure(error, sourceName: "Notifications")
-            try? await cacheStore.recordSourceFailure(
-                scope: scope,
-                sourceKind: "notifications",
-                status: status,
-                httpStatus: httpCode,
-                message: msg,
-                nextRetryAt: retryAt,
-                at: timestamp
-            )
-            if Self.requiresExplicitSyncActivityEntry(error) {
-                await recordSyncFailureActivity(
-                    endpoint: "GET /notifications",
-                    status: status,
-                    httpStatus: httpCode,
-                    summary: msg,
-                    error: error,
-                    at: timestamp
-                )
-            }
-            return .failed(error)
         } catch {
-            let timestamp = now()
-            let wrapped = GitHubAPIError.network(code: -1, message: error.localizedDescription)
-            try? await cacheStore.recordSourceFailure(
+            return await recordSourceSyncFailure(
+                error,
                 scope: scope,
-                sourceKind: "notifications",
-                status: .error,
-                httpStatus: nil,
-                message: error.localizedDescription,
-                nextRetryAt: nil,
-                at: timestamp
+                sourceKind: source.kind,
+                sourceName: source.displayName,
+                endpoint: source.endpoint
             )
-            await recordSyncFailureActivity(
-                endpoint: "GET /notifications",
-                status: .error,
-                httpStatus: nil,
-                summary: "Notifications failed to sync",
-                error: error,
-                at: timestamp
-            )
-            return .failed(wrapped)
         }
     }
 
-    private func syncCopilotTasks(
+    /// Records a failed source sync in `source_sync_state` (surfaced as a partial warning) and, when the
+    /// request executor did not already trace it, in the Activity Log.
+    private func recordSourceSyncFailure(
+        _ error: any Error,
         scope: WorkspaceScope,
-        currentUserLogin: String,
-        trigger: SyncTrigger
+        sourceKind: SourceKind,
+        sourceName: String,
+        endpoint: String
     ) async -> SourceSyncOutcome {
-        let cacheKey = "\(scope.scopeKey)|copilot_tasks"
-        let storedRecord = try? await validatorStore.validator(for: cacheKey)
-        if trigger == .background, let storedRecord, now() < storedRecord.nextEligibleAt {
-            return .skippedFresh
-        }
-
-        let apiValidator = storedRecord.map {
-            HTTPValidator(
-                cacheKey: $0.cacheKey,
-                etag: $0.etag,
-                lastModified: $0.lastModified,
-                pollIntervalSeconds: $0.pollIntervalSeconds,
-                fetchedAt: $0.fetchedAt,
-                nextEligibleAt: $0.nextEligibleAt
-            )
-        }
-
-        do {
-            let response = try await syncClient.fetchCopilotTasks(scope: scope, validator: apiValidator)
-            let timestamp = now()
-            switch response {
-            case .notModified:
-                try? await cacheStore.recordSourceNotModified(scope: scope, sourceKind: "copilot_tasks", at: timestamp)
-                return .notModified
-
-            case .modified(let page, let newValidator):
-                try await cacheStore.applySourceSync(
-                    accountLogin: currentUserLogin,
-                    scope: scope,
-                    sourceKind: "copilot_tasks",
-                    items: page.items,
-                    syncMeta: SourceSyncMetadata(
-                        status: .ok,
-                        attemptedAt: timestamp,
-                        succeededAt: timestamp,
-                        httpStatus: 200,
-                        pagesFetched: page.pagesFetched,
-                        isTruncated: page.isTruncated
-                    )
-                )
-                if let newValidator {
-                    try? await validatorStore.upsert(
-                        HTTPValidatorRecord(
-                            cacheKey: cacheKey,
-                            scopeKey: scope.scopeKey,
-                            sourceKind: "copilot_tasks",
-                            requestFingerprint: "GET /agents/tasks",
-                            etag: newValidator.etag,
-                            lastModified: newValidator.lastModified,
-                            pollIntervalSeconds: newValidator.pollIntervalSeconds,
-                            fetchedAt: newValidator.fetchedAt,
-                            nextEligibleAt: newValidator.nextEligibleAt
-                        )
-                    )
-                }
-                return .succeeded
-            }
-        } catch is CancellationError {
-            return .skippedFresh
-        } catch let error as GitHubAPIError {
-            let timestamp = now()
-            let (status, httpCode, msg, retryAt) = Self.describeFailure(error, sourceName: "Copilot tasks")
+        let timestamp = now()
+        guard let apiError = error as? GitHubAPIError else {
             try? await cacheStore.recordSourceFailure(
                 scope: scope,
-                sourceKind: "copilot_tasks",
-                status: status,
-                httpStatus: httpCode,
-                message: msg,
-                nextRetryAt: retryAt,
-                at: timestamp
-            )
-            if Self.requiresExplicitSyncActivityEntry(error) {
-                await recordSyncFailureActivity(
-                    endpoint: "GET /agents/tasks",
-                    status: status,
-                    httpStatus: httpCode,
-                    summary: msg,
-                    error: error,
-                    at: timestamp
-                )
-            }
-            return .failed(error)
-        } catch {
-            let timestamp = now()
-            let wrapped = GitHubAPIError.network(code: -1, message: error.localizedDescription)
-            try? await cacheStore.recordSourceFailure(
-                scope: scope,
-                sourceKind: "copilot_tasks",
+                sourceKind: sourceKind,
                 status: .error,
                 httpStatus: nil,
                 message: error.localizedDescription,
@@ -669,15 +543,37 @@ public actor WorkspaceCoordinator {
                 at: timestamp
             )
             await recordSyncFailureActivity(
-                endpoint: "GET /agents/tasks",
+                endpoint: endpoint,
                 status: .error,
                 httpStatus: nil,
-                summary: "Copilot tasks failed to sync",
+                summary: "\(sourceName) failed to sync",
                 error: error,
                 at: timestamp
             )
-            return .failed(wrapped)
+            return .failed(.network(code: -1, message: error.localizedDescription))
         }
+
+        let (status, httpCode, msg, retryAt) = Self.describeFailure(apiError, sourceName: sourceName)
+        try? await cacheStore.recordSourceFailure(
+            scope: scope,
+            sourceKind: sourceKind,
+            status: status,
+            httpStatus: httpCode,
+            message: msg,
+            nextRetryAt: retryAt,
+            at: timestamp
+        )
+        if Self.requiresExplicitSyncActivityEntry(apiError) {
+            await recordSyncFailureActivity(
+                endpoint: endpoint,
+                status: status,
+                httpStatus: httpCode,
+                summary: msg,
+                error: apiError,
+                at: timestamp
+            )
+        }
+        return .failed(apiError)
     }
 
     // MARK: - Ranking, Focus Pin & Hysteresis

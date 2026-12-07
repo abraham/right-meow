@@ -194,6 +194,8 @@ CREATE TABLE repo_capabilities (
 );
 ```
 
+Once `branches_expires_at` passes (even while the capability is still fresh), `ActionCoordinator.prepareCopilotDelegation` revalidates branches with the stored `ETag`. A `304` reuses `branches_json` (`loadRepoBranches` ignores expiry) and extends the TTL. A `304` with no stored list refetches without a validator.
+
 #### `workspace_repos` — Cached Repository Picker Index
 Caches recently pushed repositories per workspace (`Personal` or `Organization`) for the standalone Copilot task target-repository picker, merged with repositories already observed in `cached_entities`.
 

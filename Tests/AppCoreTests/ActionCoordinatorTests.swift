@@ -529,4 +529,61 @@ struct ActionCoordinatorTests {
         #expect(
             errors.contains { $0.endpointOrAction == "DELETE /notifications/threads/t-104" && $0.outcome == .warning })
     }
+
+    @Test("Copilot branches survive branch expiry: 304 reuses the stored list, and 304 with nothing stored refetches")
+    func copilotBranchRevalidation() async throws {
+        let clock = TestClock(now)
+        let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let syncClient = StubGitHubSyncClient(
+            capabilityHandler: { owner, repo in
+                RepoCapability(repoFullName: "\(owner)/\(repo)".lowercased(), copilotAvailable: true)
+            },
+            branchesHandler: { _, repo, validator in
+                if repo == "legacy" {
+                    return validator == nil ? .modified(["trunk"], validator: nil) : .notModified
+                }
+                if validator?.etag == "b1" {
+                    return .notModified
+                }
+                let etag = HTTPValidator(
+                    cacheKey: "branches", etag: "b1", fetchedAt: clock.now(), nextEligibleAt: clock.now())
+                return .modified(["main", "release"], validator: etag)
+            }
+        )
+        let coordinator = ActionCoordinator(
+            actionClient: StubActionClient(),
+            syncClient: syncClient,
+            cacheStore: cacheDB,
+            validatorStore: cacheDB,
+            userStateStore: userDB,
+            activityLogStore: userDB,
+            now: clock.now
+        )
+
+        let first = try await coordinator.prepareCopilotDelegation(owner: "acme-org", repo: "payments")
+        #expect(first.branches == ["main", "release"])
+
+        // Branches (1 h) have expired; the capability (24 h) is still cached.
+        clock.advance(by: 7_200)
+        let second = try await coordinator.prepareCopilotDelegation(owner: "acme-org", repo: "payments")
+        #expect(second.branches == ["main", "release"])
+        #expect(await syncClient.capabilityFetchCount == 1)
+        #expect(await syncClient.branchesFetchCount == 2)
+
+        // A validator stored without a branch list (older builds) must not leave the list empty.
+        try await cacheDB.upsert(
+            HTTPValidatorRecord(
+                cacheKey: "acme-org/legacy|branches",
+                scopeKey: "acme-org/legacy",
+                sourceKind: .repoBranches,
+                requestFingerprint: "GET /repos/acme-org/legacy/branches",
+                etag: "old",
+                fetchedAt: clock.now(),
+                nextEligibleAt: clock.now()
+            )
+        )
+        let legacy = try await coordinator.prepareCopilotDelegation(owner: "acme-org", repo: "legacy")
+        #expect(legacy.branches == ["trunk"])
+    }
 }

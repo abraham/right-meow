@@ -145,6 +145,19 @@ extension GitHubCacheDatabase {
         }
     }
 
+    package func loadRepoBranches(repoFullName: String) async throws -> [String] {
+        assertNotMainThread()
+        let json = try await writer.read { db in
+            try String.fetchOne(
+                db,
+                sql: "SELECT branches_json FROM repo_capabilities WHERE repo_full_name = ?",
+                arguments: [repoFullName.lowercased()]
+            )
+        }
+        return json.flatMap { $0.data(using: .utf8) }.flatMap { try? JSONDecoder().decode([String].self, from: $0) }
+            ?? []
+    }
+
     package func loadWorkspaceRepositories(scope: WorkspaceScope) async throws -> [RepositorySummary] {
         assertNotMainThread()
         return try await writer.read { db in

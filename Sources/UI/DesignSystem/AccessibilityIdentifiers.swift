@@ -1,5 +1,8 @@
 /// Stable macOS Accessibility / XCUITest identifiers for core Right Meow surfaces.
 public enum UIAccessibilityID {
+    public static let startupFailureRoot = "startupFailure.root"
+    public static let startupFailureRetryButton = "startupFailure.retryButton"
+
     public static let onboardingRoot = "onboarding.root"
     public static let onboardingSignInButton = "onboarding.signInButton"
 

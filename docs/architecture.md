@@ -183,6 +183,7 @@ right-meow/
 │   ├── AppCore/                   # Background coordinators, SWR sync, write-through orchestration
 │   ├── UI/                        # Thin SwiftUI views, @MainActor stores, DisplaySnapshotBuilder, Motion
 │   ├── AppComposition/            # Composition Root: AppDependencies, AppContainerFactory, AppCoreBridge, translators
+│   ├── TestSupport/               # In-memory store doubles for tests & --uitesting (never used by production wiring)
 │   └── RightMeowApp/              # @main executable: scenes, lifecycle, prod vs. --uitesting dependency selection
 ├── Features/                      # Living Cucumber Gherkin .feature specifications
 ├── Tests/

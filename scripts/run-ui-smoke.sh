@@ -68,6 +68,7 @@ SCENARIOS=(
   "copilot-available"
   "copilot-unavailable"
   "rapid-triage"
+  "storage-unavailable"
 )
 
 RESULTS_TMP="$(mktemp)"

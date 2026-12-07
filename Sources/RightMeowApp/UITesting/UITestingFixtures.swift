@@ -4,6 +4,7 @@ import GitHubAPI
 import Storage
 import AppCore
 import AppComposition
+import TestSupport
 
 /// Strict offline HTTP transport for `--uitesting` scenarios; fails immediately on unscripted requests.
 actor ScriptedUITestingTransport: HTTPTransport {
@@ -85,27 +86,14 @@ enum UITestingFixtureSeeder {
         ISO8601DateFormatter().date(from: fixedTimestampString) ?? Date(timeIntervalSince1970: 1_796_558_400)
     }
 
-    static func makeContext(for scenario: UITestingScenario) async -> UITestingSeededContext {
+    static func makeContext(for scenario: UITestingScenario) async throws -> UITestingSeededContext {
         assertNotMainThread()
-        let cacheStore: any GitHubCacheStore
-        let validatorStore: any HTTPValidatorStore
-        if let cacheDB = try? GitHubCacheDatabase(inMemory: true) {
-            cacheStore = cacheDB
-            validatorStore = cacheDB
-        } else {
-            cacheStore = InMemoryGitHubCacheStore()
-            validatorStore = InMemoryHTTPValidatorStore()
-        }
-
-        let userStateStore: any UserStateStore
-        let activityLogStore: any ActivityLogStore
-        if let userDB = try? UserStateDatabase(inMemory: true, maxActivityEntries: 500) {
-            userStateStore = userDB
-            activityLogStore = userDB
-        } else {
-            userStateStore = InMemoryUserStateStore()
-            activityLogStore = InMemoryActivityLogStore()
-        }
+        let cacheDB = try GitHubCacheDatabase(inMemory: true)
+        let cacheStore: any GitHubCacheStore = cacheDB
+        let validatorStore: any HTTPValidatorStore = cacheDB
+        let userDB = try UserStateDatabase(inMemory: true, maxActivityEntries: 500)
+        let userStateStore: any UserStateStore = userDB
+        let activityLogStore: any ActivityLogStore = userDB
 
         let blobStore = InMemoryArtifactBlobStore()
         let tokenStore = InMemoryTokenStore()
@@ -114,7 +102,7 @@ enum UITestingFixtureSeeder {
         )
         await preferencesStore.resetToDefaults()
 
-        if scenario != .onboarding {
+        if scenario.startsSignedIn {
             let syntheticToken = "ui" + "test_session_\(scenario.rawValue)"
             try? await tokenStore.saveSession(
                 AuthSession(
@@ -364,7 +352,7 @@ enum UITestingFixtureSeeder {
 
     private static func workspaceGraphQLPayload(for scenario: UITestingScenario, isOrgQuery: Bool) -> String {
         switch scenario {
-        case .onboarding:
+        case .onboarding, .storageUnavailable:
             return graphQLEnvelope()
 
         case .authenticatedFocus, .activityLog:

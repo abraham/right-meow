@@ -59,13 +59,18 @@ let package = Package(
             swiftSettings: strictConcurrencySettings
         ),
         .target(
+            name: "TestSupport",
+            dependencies: ["Domain", "Storage"],
+            swiftSettings: strictConcurrencySettings
+        ),
+        .target(
             name: "AppComposition",
             dependencies: ["Domain", "GitHubAPI", "Storage", "AI", "AppCore", "UI"],
             swiftSettings: strictConcurrencySettings
         ),
         .executableTarget(
             name: "RightMeowApp",
-            dependencies: ["Domain", "GitHubAPI", "Storage", "AI", "AppCore", "UI", "AppComposition"],
+            dependencies: ["Domain", "GitHubAPI", "Storage", "AI", "AppCore", "UI", "AppComposition", "TestSupport"],
             swiftSettings: strictConcurrencySettings
         ),
         .testTarget(
@@ -80,7 +85,7 @@ let package = Package(
         ),
         .testTarget(
             name: "StorageTests",
-            dependencies: ["Storage", "Domain"],
+            dependencies: ["Storage", "Domain", "TestSupport"],
             swiftSettings: strictConcurrencySettings
         ),
         .testTarget(
@@ -90,7 +95,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AppCoreTests",
-            dependencies: ["AppCore", "Domain", "GitHubAPI", "Storage", "AI"],
+            dependencies: ["AppCore", "Domain", "GitHubAPI", "Storage", "AI", "TestSupport"],
             swiftSettings: strictConcurrencySettings
         ),
         .testTarget(
@@ -100,12 +105,12 @@ let package = Package(
         ),
         .testTarget(
             name: "AppCompositionTests",
-            dependencies: ["AppComposition", "AppCore", "UI", "Domain", "GitHubAPI", "Storage"],
+            dependencies: ["AppComposition", "AppCore", "UI", "Domain", "GitHubAPI", "Storage", "TestSupport"],
             swiftSettings: strictConcurrencySettings
         ),
         .testTarget(
             name: "FeatureTests",
-            dependencies: ["Domain", "GitHubAPI", "Storage", "AI", "AppCore"],
+            dependencies: ["Domain", "GitHubAPI", "Storage", "AI", "AppCore", "TestSupport"],
             swiftSettings: strictConcurrencySettings
         ),
     ],

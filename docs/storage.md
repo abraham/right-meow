@@ -423,6 +423,7 @@ public protocol ClipboardCopying: Sendable {
 4. **Database Corruption Self-Healing:**
    - **`github-cache.sqlite`:** If SQLite fails integrity check or migration fails, delete the file + WAL/SHM sidecars + `blobs/`, recreate a fresh schema, log a warning to Activity Log, and trigger a clean full sync. The user sees a brief loading skeleton, never a crash.
    - **`user-state.sqlite`:** Run numbered, idempotent forward migrations inside transactions, copying a timestamped pre-migration backup (`user-state.bak`) before any schema upgrade.
+   - **Unrecoverable open failure:** If a store still can't be opened (disk full, permissions, `user-state.sqlite` won't open), `AppDependencies.production()` throws `StorageStartupError` and the app shows a full-window recovery screen (`Try Again` · `Show in Finder` · `Quit`). It **never** falls back to in-memory stores, which would silently discard sign-in, snoozes, and history on the next launch.
 5. **Atomic Blob Writes:** Write disk artifacts to a temp file in `blobs/` and atomically rename (`Data.write(to:options:.atomic)`) before inserting the `artifact_index` row so crashes never leave half-written files.
 
 ---

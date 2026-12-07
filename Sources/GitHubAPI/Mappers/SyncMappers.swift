@@ -317,7 +317,7 @@ enum SyncMappers {
     }
 
     static func mapCopilotTask(_ dto: CopilotTaskDTO, scope: WorkspaceScope) -> TaskItem? {
-        guard dto.repository?.archived != true else { return nil }
+        guard dto.repository?.archived != true, dto.archivedAt == nil else { return nil }
         guard let repoIdentity = extractCopilotRepoIdentity(from: dto) else { return nil }
         guard scope.matches(repoOwner: repoIdentity.owner) else { return nil }
 

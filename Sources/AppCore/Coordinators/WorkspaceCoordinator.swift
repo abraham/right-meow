@@ -26,6 +26,7 @@ public actor WorkspaceCoordinator {
     private let prioritizer: any TaskPrioritizing
     private var isFocusPinned: @Sendable () async -> Bool
     private let onUnauthorized: @Sendable (AuthFailureReason) async -> Void
+    private let onActivityEntry: @Sendable (ActivityEntry) async -> Void
     private let now: NowFunction
     private var observer: Observer
 
@@ -46,6 +47,7 @@ public actor WorkspaceCoordinator {
         prioritizer: any TaskPrioritizing = RuleBasedPrioritizer(),
         isFocusPinned: @escaping @Sendable () async -> Bool = { false },
         onUnauthorized: @escaping @Sendable (AuthFailureReason) async -> Void = { _ in },
+        onActivityEntry: @escaping @Sendable (ActivityEntry) async -> Void = { _ in },
         now: @escaping NowFunction = Date.init,
         observer: @escaping Observer = { _ in }
     ) {
@@ -57,6 +59,7 @@ public actor WorkspaceCoordinator {
         self.prioritizer = prioritizer
         self.isFocusPinned = isFocusPinned
         self.onUnauthorized = onUnauthorized
+        self.onActivityEntry = onActivityEntry
         self.now = now
         self.observer = observer
     }
@@ -369,11 +372,20 @@ public actor WorkspaceCoordinator {
                     nextRetryAt: retryAt,
                     at: timestamp
                 )
+                await recordSyncFailureActivity(
+                    endpoint: "GraphQL WorkspaceWorkQuery",
+                    status: status,
+                    httpStatus: httpCode,
+                    summary: msg,
+                    error: partial,
+                    at: timestamp
+                )
             }
             return .succeeded
         } catch is CancellationError {
             return .skippedFresh
         } catch let error as GitHubAPIError {
+            let timestamp = now()
             let (status, httpCode, msg, retryAt) = Self.describeFailure(error, sourceName: "GitHub work")
             try? await cacheStore.recordSourceFailure(
                 scope: scope,
@@ -382,10 +394,21 @@ public actor WorkspaceCoordinator {
                 httpStatus: httpCode,
                 message: msg,
                 nextRetryAt: retryAt,
-                at: now()
+                at: timestamp
             )
+            if Self.requiresExplicitSyncActivityEntry(error) {
+                await recordSyncFailureActivity(
+                    endpoint: "GraphQL WorkspaceWorkQuery",
+                    status: status,
+                    httpStatus: httpCode,
+                    summary: msg,
+                    error: error,
+                    at: timestamp
+                )
+            }
             return .failed(error)
         } catch {
+            let timestamp = now()
             let wrapped = GitHubAPIError.network(code: -1, message: error.localizedDescription)
             try? await cacheStore.recordSourceFailure(
                 scope: scope,
@@ -394,7 +417,15 @@ public actor WorkspaceCoordinator {
                 httpStatus: nil,
                 message: error.localizedDescription,
                 nextRetryAt: nil,
-                at: now()
+                at: timestamp
+            )
+            await recordSyncFailureActivity(
+                endpoint: "GraphQL WorkspaceWorkQuery",
+                status: .error,
+                httpStatus: nil,
+                summary: "GitHub work failed to sync",
+                error: error,
+                at: timestamp
             )
             return .failed(wrapped)
         }
@@ -482,6 +513,7 @@ public actor WorkspaceCoordinator {
         } catch is CancellationError {
             return .skippedFresh
         } catch let error as GitHubAPIError {
+            let timestamp = now()
             let (status, httpCode, msg, retryAt) = Self.describeFailure(error, sourceName: "Notifications")
             try? await cacheStore.recordSourceFailure(
                 scope: scope,
@@ -490,10 +522,21 @@ public actor WorkspaceCoordinator {
                 httpStatus: httpCode,
                 message: msg,
                 nextRetryAt: retryAt,
-                at: now()
+                at: timestamp
             )
+            if Self.requiresExplicitSyncActivityEntry(error) {
+                await recordSyncFailureActivity(
+                    endpoint: "GET /notifications",
+                    status: status,
+                    httpStatus: httpCode,
+                    summary: msg,
+                    error: error,
+                    at: timestamp
+                )
+            }
             return .failed(error)
         } catch {
+            let timestamp = now()
             let wrapped = GitHubAPIError.network(code: -1, message: error.localizedDescription)
             try? await cacheStore.recordSourceFailure(
                 scope: scope,
@@ -502,7 +545,15 @@ public actor WorkspaceCoordinator {
                 httpStatus: nil,
                 message: error.localizedDescription,
                 nextRetryAt: nil,
-                at: now()
+                at: timestamp
+            )
+            await recordSyncFailureActivity(
+                endpoint: "GET /notifications",
+                status: .error,
+                httpStatus: nil,
+                summary: "Notifications failed to sync",
+                error: error,
+                at: timestamp
             )
             return .failed(wrapped)
         }
@@ -573,6 +624,7 @@ public actor WorkspaceCoordinator {
         } catch is CancellationError {
             return .skippedFresh
         } catch let error as GitHubAPIError {
+            let timestamp = now()
             let (status, httpCode, msg, retryAt) = Self.describeFailure(error, sourceName: "Copilot tasks")
             try? await cacheStore.recordSourceFailure(
                 scope: scope,
@@ -581,10 +633,21 @@ public actor WorkspaceCoordinator {
                 httpStatus: httpCode,
                 message: msg,
                 nextRetryAt: retryAt,
-                at: now()
+                at: timestamp
             )
+            if Self.requiresExplicitSyncActivityEntry(error) {
+                await recordSyncFailureActivity(
+                    endpoint: "GET /agents/tasks",
+                    status: status,
+                    httpStatus: httpCode,
+                    summary: msg,
+                    error: error,
+                    at: timestamp
+                )
+            }
             return .failed(error)
         } catch {
+            let timestamp = now()
             let wrapped = GitHubAPIError.network(code: -1, message: error.localizedDescription)
             try? await cacheStore.recordSourceFailure(
                 scope: scope,
@@ -593,7 +656,15 @@ public actor WorkspaceCoordinator {
                 httpStatus: nil,
                 message: error.localizedDescription,
                 nextRetryAt: nil,
-                at: now()
+                at: timestamp
+            )
+            await recordSyncFailureActivity(
+                endpoint: "GET /agents/tasks",
+                status: .error,
+                httpStatus: nil,
+                summary: "Copilot tasks failed to sync",
+                error: error,
+                at: timestamp
             )
             return .failed(wrapped)
         }
@@ -735,6 +806,45 @@ public actor WorkspaceCoordinator {
 
     // MARK: - Error Descriptions
 
+    /// Errors thrown after an HTTP 200 (or outside HTTP transport) are not captured as error traces
+    /// by `GitHubRequestExecutor`, so record them explicitly in the Activity Log.
+    private static func requiresExplicitSyncActivityEntry(_ error: GitHubAPIError) -> Bool {
+        switch error {
+        case .decoding, .graphQLErrors, .notImplemented:
+            return true
+        case .unauthorized, .ssoRequired, .rateLimited, .forbidden, .notFound, .validationFailed, .serverError, .network:
+            return false
+        }
+    }
+
+    private func recordSyncFailureActivity(
+        endpoint: String,
+        status: SourceSyncStatus,
+        httpStatus: Int?,
+        summary: String,
+        error: any Error,
+        at timestamp: Date
+    ) async {
+        let outcome: ActivityOutcome = switch status {
+        case .rateLimited, .ssoRequired, .permissionDenied:
+            .warning
+        case .error, .ok:
+            .error
+        }
+        let rawDetails = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        await onActivityEntry(
+            ActivityEntry(
+                timestamp: timestamp,
+                category: .api,
+                summary: SecretRedactor.redact(summary),
+                endpointOrAction: endpoint,
+                httpStatus: httpStatus,
+                outcome: outcome,
+                redactedDetails: SecretRedactor.redact(rawDetails)
+            )
+        )
+    }
+
     private static func describeFailure(
         _ error: GitHubAPIError,
         sourceName: String
@@ -751,8 +861,22 @@ public actor WorkspaceCoordinator {
             return (.permissionDenied, 404, "\(sourceName) unavailable on this account/repo", nil)
         case .unauthorized(let message):
             return (.error, 401, "\(sourceName) unauthorized: \(message)", nil)
-        default:
-            return (.error, nil, "\(sourceName) failed to sync", nil)
+        case .decoding(_, let message):
+            return (.error, nil, "\(sourceName) failed to decode: \(message)", nil)
+        case .serverError(let statusCode, let message):
+            let suffix = message.map { ": \($0)" } ?? ""
+            return (.error, statusCode, "\(sourceName) server error (HTTP \(statusCode))\(suffix)", nil)
+        case .graphQLErrors(let items):
+            let detail = items.map(\.message).joined(separator: "; ")
+            let suffix = detail.isEmpty ? "" : ": \(detail)"
+            return (.error, nil, "\(sourceName) GraphQL error\(suffix)", nil)
+        case .network(_, let message):
+            return (.error, nil, "\(sourceName) network error: \(message)", nil)
+        case .validationFailed(let message, let details):
+            let extra = details.isEmpty ? "" : " (\(details.joined(separator: "; ")))"
+            return (.error, 422, "\(sourceName) validation failed: \(message)\(extra)", nil)
+        case .notImplemented(let detail):
+            return (.error, nil, "\(sourceName) failed to sync: \(detail)", nil)
         }
     }
 

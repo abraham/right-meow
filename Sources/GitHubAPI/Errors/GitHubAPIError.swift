@@ -56,4 +56,40 @@ public enum GitHubAPIError: Error, LocalizedError, Equatable, Sendable {
             return detail
         }
     }
+
+    public static func describeDecodingError(_ error: any Error) -> String {
+        guard let decodingError = error as? DecodingError else {
+            return error.localizedDescription
+        }
+        switch decodingError {
+        case .keyNotFound(let key, let context):
+            let path = formatCodingPath(context.codingPath)
+            return "Missing key '\(key.stringValue)' at \(path)"
+        case .typeMismatch(let type, let context):
+            let path = formatCodingPath(context.codingPath)
+            return "Type mismatch for \(type) at \(path): \(context.debugDescription)"
+        case .valueNotFound(let type, let context):
+            let path = formatCodingPath(context.codingPath)
+            return "Null value for \(type) at \(path)"
+        case .dataCorrupted(let context):
+            let path = formatCodingPath(context.codingPath)
+            return "Invalid data at \(path): \(context.debugDescription)"
+        @unknown default:
+            return decodingError.localizedDescription
+        }
+    }
+
+    private static func formatCodingPath(_ codingPath: [any CodingKey]) -> String {
+        guard !codingPath.isEmpty else { return "root" }
+        var result = ""
+        for key in codingPath {
+            if let index = key.intValue {
+                result += "[\(index)]"
+            } else {
+                if !result.isEmpty { result += "." }
+                result += key.stringValue
+            }
+        }
+        return result
+    }
 }

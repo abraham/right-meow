@@ -113,10 +113,11 @@ public actor ActivityCoordinator {
             outcome = .error
         }
 
+        let redactedError = trace.errorSummary.map(SecretRedactor.redact)
         let summary: String
         if trace.wasNotModified {
             summary = "\(trace.operation) (304 Not Modified)"
-        } else if let error = trace.errorSummary {
+        } else if let error = redactedError {
             summary = "\(trace.operation) (\(error))"
         } else {
             summary = trace.operation
@@ -131,7 +132,7 @@ public actor ActivityCoordinator {
                 httpStatus: trace.statusCode,
                 durationMilliseconds: trace.durationMilliseconds,
                 outcome: outcome,
-                redactedDetails: trace.errorSummary
+                redactedDetails: redactedError
             )
         )
     }

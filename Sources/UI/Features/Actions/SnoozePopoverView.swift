@@ -61,9 +61,9 @@ public struct SnoozePopoverView: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
-            .contentShape(Rectangle())
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MacOSRowButtonStyle(cornerRadius: 6))
     }
 }
 

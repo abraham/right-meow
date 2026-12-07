@@ -50,11 +50,13 @@ public struct FocusCardSkeletonView: View {
             }
             .padding(24)
             .frame(maxWidth: Theme.cardMaxWidth, alignment: .leading)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.cardCornerRadius))
+            .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.cardCornerRadius))
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.cardCornerRadius)
-                    .stroke(Theme.hairline, lineWidth: 1)
+                    .stroke(Theme.hairline, lineWidth: 0.5)
             )
+            .shadow(color: Theme.cardShadowColor.opacity(0.6), radius: 2, y: 1)
+            .shadow(color: Theme.cardShadowColor, radius: 14, y: 5)
             .shimmer(active: true)
 
             if let statusMessage, !statusMessage.isEmpty {

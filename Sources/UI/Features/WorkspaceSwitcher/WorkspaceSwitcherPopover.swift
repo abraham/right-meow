@@ -98,13 +98,8 @@ public struct WorkspaceSwitcherPopover: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                isSelected ? Color.accentColor.opacity(0.12) : Color.clear,
-                in: RoundedRectangle(cornerRadius: 8)
-            )
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MacOSRowButtonStyle(isSelected: isSelected, cornerRadius: 8))
         .accessibilityIdentifier(UIAccessibilityID.workspaceRow(workspace.scope.displayTitle))
     }
 }

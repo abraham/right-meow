@@ -1,4 +1,6 @@
 import Foundation
+import AppKit
+import SwiftUI
 import Observation
 import CoreGraphics
 import ImageIO
@@ -290,6 +292,60 @@ struct UIFoundationTests {
 
         #expect(formatted.0 == "07:04:09")
         #expect(formatted.1 == "23:59:00")
+    }
+
+    @Test("Adaptive Theme semantic colors differentiate Light/Dark modes and maintain WCAG AA >= 4.5:1 text contrast")
+    func adaptiveThemeColorsAndContrast() throws {
+        let lightAppearance = try #require(NSAppearance(named: .aqua))
+        let darkAppearance = try #require(NSAppearance(named: .darkAqua))
+
+        let whiteLuminance = relativeLuminance(r: 1.0, g: 1.0, b: 1.0)
+        let darkSurfaceLuminance = relativeLuminance(r: 0.11, g: 0.11, b: 0.12) // #1C1C1E
+
+        for color in [Theme.blocker, Theme.copilot, Theme.success, Theme.warning] {
+            let lightRGB = try resolveSRGB(color, appearance: lightAppearance)
+            let darkRGB = try resolveSRGB(color, appearance: darkAppearance)
+            #expect(lightRGB != darkRGB)
+
+            let lightContrast = contrastRatio(
+                relativeLuminance(r: lightRGB.r, g: lightRGB.g, b: lightRGB.b),
+                whiteLuminance
+            )
+            let darkContrast = contrastRatio(
+                relativeLuminance(r: darkRGB.r, g: darkRGB.g, b: darkRGB.b),
+                darkSurfaceLuminance
+            )
+            #expect(lightContrast >= 4.5)
+            #expect(darkContrast >= 4.5)
+        }
+    }
+
+    private struct SRGBTuple: Equatable {
+        let r: Double
+        let g: Double
+        let b: Double
+    }
+
+    private func resolveSRGB(_ color: Color, appearance: NSAppearance) throws -> SRGBTuple {
+        var resolved = NSColor.clear
+        appearance.performAsCurrentDrawingAppearance {
+            resolved = NSColor(color).usingColorSpace(.sRGB) ?? NSColor(color)
+        }
+        let srgb = try #require(resolved.usingColorSpace(.sRGB))
+        return SRGBTuple(r: Double(srgb.redComponent), g: Double(srgb.greenComponent), b: Double(srgb.blueComponent))
+    }
+
+    private func relativeLuminance(r: Double, g: Double, b: Double) -> Double {
+        func linearize(_ c: Double) -> Double {
+            c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b)
+    }
+
+    private func contrastRatio(_ l1: Double, _ l2: Double) -> Double {
+        let lighter = max(l1, l2)
+        let darker = min(l1, l2)
+        return (lighter + 0.05) / (darker + 0.05)
     }
 
     private func makeSolidPNG(width: Int, height: Int) throws -> Data {

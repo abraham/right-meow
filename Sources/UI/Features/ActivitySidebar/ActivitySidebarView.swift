@@ -177,6 +177,7 @@ public struct ActivitySidebarView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
+        .background(HoverHighlightBackground(cornerRadius: 0, isActive: hasDetails))
         .contentShape(Rectangle())
         .onTapGesture {
             guard hasDetails else { return }

@@ -11,20 +11,23 @@ public struct SettingsView: View {
 
     public var body: some View {
         TabView {
-            accountTab
-                .tabItem { Label("Account", systemImage: "person.crop.circle") }
+            Tab("Account", systemImage: "person.crop.circle") {
+                accountTab
+            }
 
-            rankingTab
-                .tabItem { Label("Ranking", systemImage: "line.3.horizontal.decrease.circle") }
+            Tab("Ranking", systemImage: "line.3.horizontal.decrease.circle") {
+                rankingTab
+            }
 
-            snoozedTab
-                .tabItem { Label("Snoozed", systemImage: "clock") }
+            Tab("Snoozed", systemImage: "clock") {
+                snoozedTab
+            }
 
-            generalTab
-                .tabItem { Label("General", systemImage: "gearshape") }
+            Tab("General", systemImage: "gearshape") {
+                generalTab
+            }
         }
-        .padding(20)
-        .frame(width: 580, height: 440)
+        .frame(width: 580, height: 460)
     }
 
     // MARK: - Account Tab
@@ -210,6 +213,7 @@ public struct SettingsView: View {
                 .listStyle(.inset)
             }
         }
+        .padding(20)
     }
 
     // MARK: - General Tab
@@ -287,7 +291,27 @@ public struct SettingsView: View {
                 )
                 .disabled(!prefs.aiPrivacy.remoteCopilotSDKEnabled)
             }
+
+            Section("Keyboard Shortcuts") {
+                shortcutRow("Switch workspace", keys: "⌘K")
+                shortcutRow("Refresh workspace", keys: "⌘R")
+                shortcutRow("Toggle Activity Log", keys: "⌘L")
+                shortcutRow("Open focused task on GitHub", keys: "O")
+                shortcutRow("Comment / Approve / Request Changes", keys: "C / A / R")
+                shortcutRow("Mark notification read", keys: "M")
+                shortcutRow("Delegate to Copilot", keys: "D")
+                shortcutRow("Snooze or skip task", keys: "S / →")
+                shortcutRow("Submit composer or confirm sheet", keys: "⌘↩")
+            }
         }
         .formStyle(.grouped)
+    }
+
+    private func shortcutRow(_ title: String, keys: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            KeycapHint(keys)
+        }
     }
 }

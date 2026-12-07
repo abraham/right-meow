@@ -10,6 +10,13 @@ public struct RootView: View {
         self.store = store
     }
 
+    private var effectiveReduceMotion: Bool {
+        Motion.isReduced(
+            systemReduceMotion: reduceMotion,
+            animationsEnabled: store.snapshot.preferences.animationsEnabled
+        )
+    }
+
     public var body: some View {
         Group {
             switch store.snapshot.auth {
@@ -41,6 +48,7 @@ public struct RootView: View {
                 authenticatedShell
             }
         }
+        .environment(\.animationsEnabled, store.snapshot.preferences.animationsEnabled)
         .frame(minWidth: 700, minHeight: 540)
         .toolbar(removing: .title)
     }
@@ -55,7 +63,7 @@ public struct RootView: View {
                     Divider()
                     activitySidebar
                         .frame(width: Theme.sidebarDefaultWidth)
-                        .transition(Motion.drawerTransition(edge: .trailing, reduceMotion: reduceMotion))
+                        .transition(Motion.drawerTransition(edge: .trailing, reduceMotion: effectiveReduceMotion))
                 }
             }
 
@@ -71,21 +79,21 @@ public struct RootView: View {
                     }
                 )
                 .padding(.bottom, 48)
-                .transition(Motion.bannerTransition(reduceMotion: reduceMotion))
+                .transition(Motion.bannerTransition(reduceMotion: effectiveReduceMotion))
             }
         }
-        .animation(Motion.resolve(Motion.drawer, reduceMotion: reduceMotion), value: store.snapshot.activityLog.isVisible)
-        .animation(Motion.resolve(Motion.snap, reduceMotion: reduceMotion), value: store.undoReopenToast)
+        .animation(Motion.resolve(Motion.drawer, reduceMotion: effectiveReduceMotion), value: store.snapshot.activityLog.isVisible)
+        .animation(Motion.resolve(Motion.snap, reduceMotion: effectiveReduceMotion), value: store.undoReopenToast)
         .sheet(
             isPresented: Binding(
                 get: { store.closeReopenConfirmation != nil },
-                set: { if !$0 { store.closeReopenConfirmation = nil } }
+                set: { if !$0 { store.closeCloseReopenConfirmation() } }
             )
         ) {
             if let confirmation = store.closeReopenConfirmation {
                 CloseReopenConfirmationSheet(
                     state: confirmation,
-                    actionState: store.snapshot.actionState,
+                    actionState: store.actionState(for: .closeReopen),
                     onReasonChange: { reason in
                         store.closeReopenConfirmation?.issueCloseReason = reason
                     },
@@ -97,14 +105,9 @@ public struct RootView: View {
                                 reason: confirmation.kind == .issue && confirmation.isClosing ? confirmation.issueCloseReason : nil
                             )
                         )
-                        if confirmation.isClosing {
-                            let label = confirmation.number.map { "#\($0)" } ?? confirmation.entityWord
-                            store.showUndoReopenToast(for: confirmation.taskID, label: label)
-                        }
-                        store.closeReopenConfirmation = nil
                     },
                     onCancel: {
-                        store.closeReopenConfirmation = nil
+                        store.closeCloseReopenConfirmation()
                     }
                 )
             }
@@ -112,17 +115,23 @@ public struct RootView: View {
         .sheet(
             isPresented: Binding(
                 get: { store.copilotDelegation != nil },
-                set: { if !$0 { store.copilotDelegation = nil } }
+                set: { if !$0 { store.closeCopilotDelegation() } }
             )
         ) {
             if let delegation = store.copilotDelegation {
                 CopilotDelegationSheet(
                     state: delegation,
-                    actionState: store.snapshot.actionState,
+                    actionState: store.actionState(for: .copilotDelegation),
                     onUpdate: { mutate in
                         guard var updated = store.copilotDelegation else { return }
                         mutate(&updated)
                         store.copilotDelegation = updated
+                    },
+                    onSelectRepository: { repo in
+                        store.selectCopilotRepository(repo)
+                    },
+                    onRetryAvailability: {
+                        store.retryCopilotCapabilityCheck()
                     },
                     onSubmit: {
                         guard let current = store.copilotDelegation else { return }
@@ -132,7 +141,7 @@ public struct RootView: View {
                         store.send(.openExternalURL(url))
                     },
                     onDismiss: {
-                        store.copilotDelegation = nil
+                        store.closeCopilotDelegation()
                     }
                 )
             }
@@ -330,9 +339,9 @@ public struct RootView: View {
         case .skipFocusedTask:
             store.send(.skipFocusedTask)
         case .dismissOverlay:
-            store.inlineComposer = nil
-            store.closeReopenConfirmation = nil
-            store.copilotDelegation = nil
+            store.closeInlineComposer()
+            store.closeCloseReopenConfirmation()
+            store.closeCopilotDelegation()
             store.isWorkspaceSwitcherPresented = false
             store.isSnoozePopoverPresented = false
             store.isManageSnoozedPresented = false
@@ -447,22 +456,25 @@ public struct RootView: View {
                 let warningSignature = metadata.partialWarnings.map(\.id).joined(separator: "|")
                 if !metadata.partialWarnings.isEmpty && store.dismissedWarningSignature != warningSignature {
                     PartialWarningBanner(
+                        title: inlineFailure?.0.title ?? "Partial results",
                         warnings: metadata.partialWarnings,
+                        retryLabel: inlineFailure?.1.label,
+                        onRetry: inlineFailure.map { failure in { handleRetry(failure.1) } },
                         onDetails: openActivityLogErrors,
                         onDismiss: {
-                            withAnimation(Motion.resolve(Motion.snap, reduceMotion: reduceMotion)) {
+                            withAnimation(Motion.resolve(Motion.snap, reduceMotion: effectiveReduceMotion)) {
                                 store.dismissWarnings(signature: warningSignature)
                             }
                         }
                     )
-                    .transition(Motion.bannerTransition(reduceMotion: reduceMotion))
+                    .transition(Motion.bannerTransition(reduceMotion: effectiveReduceMotion))
                 }
 
                 if let card = queue.focusedCard {
                     FocusCardView(
                         card: card,
                         snoozedCount: queue.snoozedCount,
-                        actionState: store.snapshot.actionState,
+                        actionState: store.actionState(for: .inlineComposer),
                         inlineComposer: store.inlineComposer,
                         isSnoozePopoverPresented: Binding(
                             get: { store.isSnoozePopoverPresented },
@@ -507,7 +519,7 @@ public struct RootView: View {
                         onSkip: { store.send(.skipFocusedTask) }
                     )
                     .id(card.id)
-                    .transition(Motion.cardTransition(reduceMotion: reduceMotion))
+                    .transition(Motion.cardTransition(reduceMotion: effectiveReduceMotion))
                 } else {
                     InboxZeroView(
                         scopeTitle: queue.scopeTitle,
@@ -524,7 +536,7 @@ public struct RootView: View {
             }
             .padding(28)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .animation(Motion.resolve(Motion.cardSwap, reduceMotion: reduceMotion), value: queue.focusedCard?.id)
+            .animation(Motion.resolve(Motion.cardSwap, reduceMotion: effectiveReduceMotion), value: queue.focusedCard?.id)
 
             if queue.focusedCard != nil {
                 queueFooter(queue: queue, isDegraded: !metadata.partialWarnings.isEmpty || inlineFailure != nil)

@@ -222,11 +222,42 @@ enum UITestingFixtureSeeder {
             }
 
             // Focused PR enrichment endpoints
+            if path.contains("/pulls/") && !path.hasSuffix("/reviews") && method == "GET" {
+                return jsonResponse(
+                    statusCode: 200,
+                    json: """
+                    {
+                      "body": "Resolves org switch race condition.",
+                      "mergeable": true,
+                      "mergeable_state": "clean",
+                      "head": { "ref": "feat/fix-race", "sha": "abc1234" },
+                      "base": { "ref": "main", "sha": "def5678" }
+                    }
+                    """
+                )
+            }
             if path.contains("/commits/") && path.hasSuffix("/check-runs") {
                 return jsonResponse(statusCode: 200, json: #"{"check_runs":[]}"#)
             }
             if path.hasSuffix("/comments") && method == "GET" {
                 return jsonResponse(statusCode: 200, json: "[]")
+            }
+
+            // Copilot repo & branch discovery endpoints
+            if path.hasSuffix("/branches") && method == "GET" {
+                return jsonResponse(statusCode: 200, json: #"[{"name":"main"},{"name":"develop"}]"#)
+            }
+            if path == "/user/repos" && method == "GET" {
+                return jsonResponse(
+                    statusCode: 200,
+                    json: #"[{"name":"right-meow","owner":{"login":"abraham"},"default_branch":"main","private":false,"archived":false}]"#
+                )
+            }
+            if path.hasPrefix("/orgs/") && path.hasSuffix("/repos") && method == "GET" {
+                return jsonResponse(
+                    statusCode: 200,
+                    json: #"[{"name":"payments","owner":{"login":"acme-org"},"default_branch":"main","private":true,"archived":false},{"name":"api","owner":{"login":"acme-org"},"default_branch":"main","private":true,"archived":false}]"#
+                )
             }
 
             // PR Review submission (Scenario 5: mocked HTTP 422 draft preservation)

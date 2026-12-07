@@ -37,6 +37,7 @@ public actor WorkspaceCoordinator {
     private var syncTask: Task<Void, Never>?
     private var enrichmentTask: Task<Void, Never>?
     private var focusedPRDetails: FocusedPRDetails?
+    private var focusedDetailTaskID: TaskCanonicalID?
 
     public init(
         syncClient: any GitHubSyncProviding,
@@ -101,6 +102,7 @@ public actor WorkspaceCoordinator {
         currentUserLogin = nil
         skippedIDs.removeAll()
         focusedPRDetails = nil
+        focusedDetailTaskID = nil
         state = WorkspaceCoreState()
         await observer(state)
     }
@@ -110,7 +112,8 @@ public actor WorkspaceCoordinator {
         state = WorkspaceCoreState(
             activeScope: state.activeScope,
             workspaces: workspaces,
-            loadState: state.loadState
+            loadState: state.loadState,
+            focusedDetail: currentFocusedDetail(for: state.loadState)
         )
         await observer(state)
     }
@@ -127,6 +130,8 @@ public actor WorkspaceCoordinator {
         let capturedEpoch = epoch
         syncTask?.cancel()
         enrichmentTask?.cancel()
+        focusedPRDetails = nil
+        focusedDetailTaskID = nil
 
         _ = await preferencesStore.update { $0.lastWorkspaceScope = scope }
         let resolvedWorkspaces = workspaces ?? (state.workspaces.isEmpty ? [WorkspaceSummary(scope: scope)] : state.workspaces)
@@ -140,7 +145,8 @@ public actor WorkspaceCoordinator {
         state = WorkspaceCoreState(
             activeScope: scope,
             workspaces: resolvedWorkspaces,
-            loadState: cachedLoadState
+            loadState: cachedLoadState,
+            focusedDetail: nil
         )
         await observer(state)
 
@@ -176,14 +182,16 @@ public actor WorkspaceCoordinator {
                         lastUpdated: meta.lastUpdated,
                         isFromCache: meta.isFromCache
                     )
-                )
+                ),
+                focusedDetail: currentFocusedDetail(for: state.loadState)
             )
             await observer(state)
         } else if case .initial = state.loadState {
             state = WorkspaceCoreState(
                 activeScope: scope,
                 workspaces: state.workspaces,
-                loadState: .loading(statusMessage: "Syncing \(scope.displayTitle)...")
+                loadState: .loading(statusMessage: "Syncing \(scope.displayTitle)..."),
+                focusedDetail: nil
             )
             await observer(state)
         }
@@ -227,7 +235,8 @@ public actor WorkspaceCoordinator {
         state = WorkspaceCoreState(
             activeScope: scope,
             workspaces: state.workspaces,
-            loadState: newLoadState
+            loadState: newLoadState,
+            focusedDetail: currentFocusedDetail(for: newLoadState)
         )
         await observer(state)
         scheduleFocusedEnrichmentIfNeeded(for: state.loadState, expectedEpoch: epoch)
@@ -327,7 +336,8 @@ public actor WorkspaceCoordinator {
         state = WorkspaceCoreState(
             activeScope: scope,
             workspaces: state.workspaces,
-            loadState: updatedLoadState
+            loadState: updatedLoadState,
+            focusedDetail: currentFocusedDetail(for: updatedLoadState)
         )
         await observer(state)
         scheduleFocusedEnrichmentIfNeeded(for: updatedLoadState, expectedEpoch: capturedEpoch)
@@ -766,6 +776,30 @@ public actor WorkspaceCoordinator {
 
     // MARK: - Lazy Focused-#1 Enrichment
 
+    private func currentFocusedDetail(
+        for loadState: AsyncState<FocusQueueState, WorkspaceErrorDisplay>
+    ) -> FocusedTaskDetailCore? {
+        guard case .success(let queue, _) = loadState,
+              let focused = queue.focusedTask,
+              let detailTaskID = focusedDetailTaskID,
+              detailTaskID == focused.item.canonicalID,
+              let details = focusedPRDetails
+        else {
+            return nil
+        }
+        let latestComment = details.recentComments.last(where: { !$0.isAuthorBot }) ?? details.recentComments.last
+        return FocusedTaskDetailCore(
+            taskID: detailTaskID,
+            headRefName: details.headRefName,
+            baseRefName: details.baseRefName,
+            failingCheckNames: details.failingChecks.map(\.name),
+            latestCommentAuthor: latestComment?.authorLogin,
+            latestCommentBody: latestComment?.body,
+            latestCommentUpdatedAt: latestComment?.updatedAt,
+            bodyMarkdown: details.body
+        )
+    }
+
     private func scheduleFocusedEnrichmentIfNeeded(
         for loadState: AsyncState<FocusQueueState, WorkspaceErrorDisplay>,
         expectedEpoch: UInt64
@@ -778,7 +812,14 @@ public actor WorkspaceCoordinator {
               let number = focused.item.number
         else {
             focusedPRDetails = nil
+            focusedDetailTaskID = nil
             return
+        }
+
+        let taskID = focused.item.canonicalID
+        if focusedDetailTaskID != taskID {
+            focusedPRDetails = nil
+            focusedDetailTaskID = nil
         }
 
         let owner = focused.item.repoOwner
@@ -792,16 +833,31 @@ public actor WorkspaceCoordinator {
                     number: number,
                     headSHA: nil
                 )
-                await self.storeFocusedDetails(details, expectedEpoch: expectedEpoch)
+                await self.storeFocusedDetails(details, for: taskID, expectedEpoch: expectedEpoch)
             } catch {
                 // Lazy enrichment failures are non-fatal; base Focus Card remains intact.
             }
         }
     }
 
-    private func storeFocusedDetails(_ details: FocusedPRDetails, expectedEpoch: UInt64) {
+    private func storeFocusedDetails(
+        _ details: FocusedPRDetails,
+        for taskID: TaskCanonicalID,
+        expectedEpoch: UInt64
+    ) async {
         guard expectedEpoch == epoch else { return }
+        guard case .success(let queue, _) = state.loadState,
+              queue.focusedTask?.item.canonicalID == taskID
+        else { return }
         focusedPRDetails = details
+        focusedDetailTaskID = taskID
+        state = WorkspaceCoreState(
+            activeScope: state.activeScope,
+            workspaces: state.workspaces,
+            loadState: state.loadState,
+            focusedDetail: currentFocusedDetail(for: state.loadState)
+        )
+        await observer(state)
     }
 
     // MARK: - Error Descriptions

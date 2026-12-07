@@ -254,13 +254,116 @@ public actor ActionCoordinator {
         if let cached = try await cacheStore.loadRepoCapability(repoFullName: fullName, now: current) {
             return cached
         }
-        let fetched = try await syncClient.fetchRepoCopilotCapability(owner: owner, repo: repo)
+        var fetched = try await syncClient.fetchRepoCopilotCapability(owner: owner, repo: repo)
+        if fetched.copilotAvailable && fetched.branches.isEmpty {
+            let branchCacheKey = "\(fullName)|branches"
+            let branchValidator = (try? await validatorStore.validator(for: branchCacheKey)).map {
+                HTTPValidator(
+                    cacheKey: $0.cacheKey,
+                    etag: $0.etag,
+                    lastModified: $0.lastModified,
+                    pollIntervalSeconds: $0.pollIntervalSeconds,
+                    fetchedAt: $0.fetchedAt,
+                    nextEligibleAt: $0.nextEligibleAt
+                )
+            }
+            if let branchResponse = try? await syncClient.fetchRepoBranches(owner: owner, repo: repo, validator: branchValidator),
+               case .modified(let branches, let newValidator) = branchResponse {
+                if !branches.isEmpty {
+                    try? await cacheStore.saveRepoBranches(
+                        repoFullName: fetched.repoFullName,
+                        branches: branches,
+                        expiresAt: current.addingTimeInterval(3_600)
+                    )
+                    fetched = RepoCapability(
+                        repoFullName: fetched.repoFullName,
+                        copilotAvailable: fetched.copilotAvailable,
+                        copilotBotGlobalID: fetched.copilotBotGlobalID,
+                        defaultBranch: fetched.defaultBranch,
+                        customAgents: fetched.customAgents,
+                        branches: branches
+                    )
+                }
+                if let newValidator {
+                    try? await validatorStore.upsert(
+                        HTTPValidatorRecord(
+                            cacheKey: branchCacheKey,
+                            scopeKey: fullName,
+                            sourceKind: "repo_branches",
+                            requestFingerprint: "GET /repos/\(owner)/\(repo)/branches",
+                            etag: newValidator.etag,
+                            lastModified: newValidator.lastModified,
+                            pollIntervalSeconds: newValidator.pollIntervalSeconds,
+                            fetchedAt: newValidator.fetchedAt,
+                            nextEligibleAt: newValidator.nextEligibleAt
+                        )
+                    )
+                }
+            }
+        }
         try? await cacheStore.saveRepoCapability(
             fetched,
             checkedAt: current,
             expiresAt: current.addingTimeInterval(86_400)
         )
         return fetched
+    }
+
+    public func loadWorkspaceRepositories(
+        scope: WorkspaceScope,
+        fallbackRepositories: [String] = []
+    ) async -> [String] {
+        assertNotMainThread()
+        let current = now()
+        var names = (try? await cacheStore.loadWorkspaceRepositories(scope: scope))?.map(\.fullName) ?? []
+
+        let cacheKey = "\(scope.scopeKey)|workspace_repos"
+        let storedValidator = try? await validatorStore.validator(for: cacheKey)
+        let shouldFetch = names.isEmpty || (storedValidator.map { current >= $0.nextEligibleAt } ?? true)
+        if shouldFetch {
+            let apiValidator = storedValidator.map {
+                HTTPValidator(
+                    cacheKey: $0.cacheKey,
+                    etag: $0.etag,
+                    lastModified: $0.lastModified,
+                    pollIntervalSeconds: $0.pollIntervalSeconds,
+                    fetchedAt: $0.fetchedAt,
+                    nextEligibleAt: $0.nextEligibleAt
+                )
+            }
+            if let response = try? await syncClient.fetchWorkspaceRepositories(scope: scope, validator: apiValidator),
+               case .modified(let repos, let newValidator) = response {
+                try? await cacheStore.replaceWorkspaceRepositories(scope: scope, repos: repos, fetchedAt: current)
+                names = repos.map(\.fullName)
+                if let newValidator {
+                    try? await validatorStore.upsert(
+                        HTTPValidatorRecord(
+                            cacheKey: cacheKey,
+                            scopeKey: scope.scopeKey,
+                            sourceKind: "workspace_repos",
+                            requestFingerprint: "GET workspace repos",
+                            etag: newValidator.etag,
+                            lastModified: newValidator.lastModified,
+                            pollIntervalSeconds: newValidator.pollIntervalSeconds,
+                            fetchedAt: newValidator.fetchedAt,
+                            nextEligibleAt: newValidator.nextEligibleAt
+                        )
+                    )
+                }
+            }
+        }
+
+        var seen: Set<String> = []
+        var merged: [String] = []
+        for candidate in names + fallbackRepositories {
+            let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let key = trimmed.lowercased()
+            if seen.insert(key).inserted {
+                merged.append(trimmed)
+            }
+        }
+        return merged
     }
 
     public func assignIssueToCopilot(

@@ -3,6 +3,7 @@ public import SwiftUI
 /// Brief (~220 ms), non-blocking celebratory radial sparkle burst for task completions & Inbox Zero.
 public struct CompletionBurstView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.animationsEnabled) private var animationsEnabled
 
     private let color: Color
     private let triggerID: Int
@@ -12,8 +13,12 @@ public struct CompletionBurstView: View {
         self.triggerID = triggerID
     }
 
+    private var effectiveReduceMotion: Bool {
+        Motion.isReduced(systemReduceMotion: reduceMotion, animationsEnabled: animationsEnabled)
+    }
+
     public var body: some View {
-        if reduceMotion {
+        if effectiveReduceMotion {
             Image(systemName: "checkmark.circle.fill")
                 .font(.title2)
                 .foregroundStyle(color)

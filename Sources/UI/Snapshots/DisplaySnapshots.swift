@@ -208,6 +208,20 @@ public struct ActivityLogSnapshot: Equatable, Sendable {
     }
 }
 
+public struct SnoozedTaskInput: Equatable, Sendable {
+    public let id: TaskCanonicalID
+    public let title: String
+    public let scopeTitle: String
+    public let snoozedUntil: Date
+
+    public init(id: TaskCanonicalID, title: String, scopeTitle: String, snoozedUntil: Date) {
+        self.id = id
+        self.title = title
+        self.scopeTitle = scopeTitle
+        self.snoozedUntil = snoozedUntil
+    }
+}
+
 public struct AppDisplaySnapshot: Equatable, Sendable {
     public let auth: AuthState
     public let activeScope: WorkspaceScope?
@@ -216,6 +230,7 @@ public struct AppDisplaySnapshot: Equatable, Sendable {
     public let actionState: ActionState
     public let activityLog: ActivityLogSnapshot
     public let preferences: AppPreferences
+    public let snoozedItems: [SnoozedItemDisplay]
 
     public static let initial = Self(
         auth: .unknown,
@@ -224,7 +239,8 @@ public struct AppDisplaySnapshot: Equatable, Sendable {
         workspaceState: .initial,
         actionState: .idle,
         activityLog: ActivityLogSnapshot(),
-        preferences: .default
+        preferences: .default,
+        snoozedItems: []
     )
 
     public init(
@@ -234,7 +250,8 @@ public struct AppDisplaySnapshot: Equatable, Sendable {
         workspaceState: AsyncState<FocusQueueSnapshot, UIErrorDisplay>,
         actionState: ActionState,
         activityLog: ActivityLogSnapshot,
-        preferences: AppPreferences = .default
+        preferences: AppPreferences = .default,
+        snoozedItems: [SnoozedItemDisplay] = []
     ) {
         self.auth = auth
         self.activeScope = activeScope
@@ -243,6 +260,7 @@ public struct AppDisplaySnapshot: Equatable, Sendable {
         self.actionState = actionState
         self.activityLog = activityLog
         self.preferences = preferences
+        self.snoozedItems = snoozedItems
     }
 }
 
@@ -304,7 +322,40 @@ public struct DisplaySnapshotBuilder: Sendable {
         )
     }
 
+    public func buildSnoozedItems(
+        _ inputs: [SnoozedTaskInput],
+        now: Date = Date()
+    ) -> [SnoozedItemDisplay] {
+        assertNotMainThread()
+        return inputs
+            .sorted { $0.snoozedUntil < $1.snoozedUntil }
+            .map { input in
+                SnoozedItemDisplay(
+                    id: input.id,
+                    title: input.title,
+                    scopeTitle: input.scopeTitle,
+                    remainingText: formatRemainingTime(until: input.snoozedUntil, relativeTo: now)
+                )
+            }
+    }
+
     // MARK: - Off-Main Formatting Helpers
+
+    public func formatRemainingTime(until target: Date, relativeTo now: Date) -> String {
+        assertNotMainThread()
+        let seconds = Int(max(target.timeIntervalSince(now), 0))
+        if seconds < 60 { return "<1m" }
+        let minutes = seconds / 60
+        if minutes < 60 { return "\(minutes)m" }
+        let hours = minutes / 60
+        let remainingMinutes = minutes % 60
+        if hours < 24 {
+            return remainingMinutes > 0 ? "\(hours)h \(remainingMinutes)m" : "\(hours)h"
+        }
+        let days = hours / 24
+        let remainingHours = hours % 24
+        return remainingHours > 0 ? "\(days)d \(remainingHours)h" : "\(days)d"
+    }
 
     public func formatRelativeTime(_ date: Date, relativeTo now: Date) -> String {
         assertNotMainThread()

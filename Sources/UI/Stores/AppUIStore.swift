@@ -26,9 +26,18 @@ public enum UIIntent: Equatable, Sendable {
     case undoCloseReopen(taskID: TaskCanonicalID)
     case markNotificationRead(taskID: TaskCanonicalID)
     case prepareCopilotDelegation(owner: String, repo: String)
+    case loadCopilotRepositories
     case submitCopilotDelegation(CopilotDelegationSubmission)
     case snoozeFocusedTask(taskID: TaskCanonicalID, until: Date)
     case unsnoozeTask(TaskCanonicalID)
+    case resetActionState
+}
+
+public enum ActiveActionOverlay: Equatable, Sendable {
+    case inlineComposer
+    case closeReopen
+    case copilotDelegation
+    case cardInlineAction
 }
 
 /// Thin @MainActor store holding only immutable pre-formatted snapshots and lightweight UI overlay state.
@@ -36,6 +45,7 @@ public enum UIIntent: Equatable, Sendable {
 @Observable
 public final class AppUIStore {
     public private(set) var snapshot: AppDisplaySnapshot = .initial
+    public private(set) var activeActionOverlay: ActiveActionOverlay?
     public var dismissedWarningSignature: String?
     public var isWorkspaceSwitcherPresented: Bool = false
     public var didRecentlyCopyDeviceCode: Bool = false
@@ -60,15 +70,61 @@ public final class AppUIStore {
         self.dispatchHandler = dispatchHandler
     }
 
+    public func actionState(for overlay: ActiveActionOverlay) -> ActionState {
+        if activeActionOverlay == overlay || activeActionOverlay == nil {
+            return snapshot.actionState
+        }
+        return .idle
+    }
+
+    public var isSubmittingAction: Bool {
+        if case .submitting = snapshot.actionState {
+            return true
+        }
+        return false
+    }
+
     public func commit(_ newSnapshot: AppDisplaySnapshot) {
         guard snapshot != newSnapshot else { return }
-        snapshot = newSnapshot
+        let transitionedToSucceeded: Bool
+        if case .succeeded = newSnapshot.actionState, snapshot.actionState != newSnapshot.actionState {
+            transitionedToSucceeded = true
+        } else {
+            transitionedToSucceeded = false
+        }
 
-        // Preserve inline composer draft on `.failed`; dismiss composer on `.succeeded`.
-        if case .succeeded = newSnapshot.actionState {
-            inlineComposer = nil
-            closeReopenConfirmation = nil
-            copilotDelegation = nil
+        snapshot = newSnapshot
+        snoozedItems = newSnapshot.snoozedItems
+
+        // Preserve inline composer draft on `.failed`; dismiss only the matching overlay on `.succeeded`.
+        if transitionedToSucceeded {
+            switch activeActionOverlay {
+            case .inlineComposer:
+                inlineComposer = nil
+            case .closeReopen:
+                if let confirmation = closeReopenConfirmation {
+                    if confirmation.isClosing {
+                        let label = confirmation.number.map { "#\($0)" } ?? confirmation.entityWord
+                        showUndoReopenToast(for: confirmation.taskID, label: label)
+                    }
+                    closeReopenConfirmation = nil
+                }
+            case .copilotDelegation:
+                copilotDelegation = nil
+            case .cardInlineAction:
+                break
+            case nil:
+                if let confirmation = closeReopenConfirmation, confirmation.isClosing {
+                    let label = confirmation.number.map { "#\($0)" } ?? confirmation.entityWord
+                    showUndoReopenToast(for: confirmation.taskID, label: label)
+                }
+                inlineComposer = nil
+                closeReopenConfirmation = nil
+                copilotDelegation = nil
+            }
+            activeActionOverlay = nil
+        } else if newSnapshot.actionState == .idle {
+            activeActionOverlay = nil
         }
     }
 
@@ -89,6 +145,7 @@ public final class AppUIStore {
             existing.mode = resolvedMode
             inlineComposer = existing
         } else {
+            resetStaleActionStateIfNeeded(for: .inlineComposer)
             inlineComposer = InlineComposerState(
                 taskID: card.id,
                 headerTitle: header,
@@ -99,10 +156,13 @@ public final class AppUIStore {
     }
 
     public func closeInlineComposer() {
+        guard !(activeActionOverlay == .inlineComposer && isSubmittingAction) else { return }
         inlineComposer = nil
+        resetStaleActionStateIfNeeded(for: .inlineComposer)
     }
 
     public func openCloseReopenConfirmation(for card: FocusCardSnapshot) {
+        resetStaleActionStateIfNeeded(for: .closeReopen)
         closeReopenConfirmation = CloseReopenConfirmationState(
             taskID: card.id,
             kind: card.kind,
@@ -111,6 +171,12 @@ public final class AppUIStore {
             repositoryFullName: card.repositoryFullName,
             isClosing: card.isOpen
         )
+    }
+
+    public func closeCloseReopenConfirmation() {
+        guard !(activeActionOverlay == .closeReopen && isSubmittingAction) else { return }
+        closeReopenConfirmation = nil
+        resetStaleActionStateIfNeeded(for: .closeReopen)
     }
 
     public func showUndoReopenToast(for taskID: TaskCanonicalID, label: String, duration: Duration = .seconds(5)) {
@@ -135,9 +201,11 @@ public final class AppUIStore {
         availableBranches: [String] = ["main"],
         availableCustomAgents: [String] = []
     ) {
+        resetStaleActionStateIfNeeded(for: .copilotDelegation)
         let defaultRepo = card?.repositoryFullName ?? availableRepositories.first ?? ""
         let issueNumber = (card?.kind == .issue) ? card?.number : nil
         let mode: CopilotDelegationMode = issueNumber.map { .assignIssue(issueNumber: $0) } ?? .standaloneTask
+        let shouldLoadWorkspaceRepos = availableRepositories.isEmpty && defaultRepo.isEmpty
         copilotDelegation = CopilotDelegationSheetState(
             taskID: card?.id,
             issueNumber: issueNumber,
@@ -147,15 +215,73 @@ public final class AppUIStore {
             baseBranch: availableBranches.first ?? "main",
             availableBranches: availableBranches,
             availableCustomAgents: availableCustomAgents,
-            availability: defaultRepo.isEmpty ? .available : availability
+            availability: defaultRepo.isEmpty ? .available : availability,
+            isLoadingRepositories: shouldLoadWorkspaceRepos
         )
 
         if availability == .checking, !defaultRepo.isEmpty {
-            let parts = defaultRepo.split(separator: "/", maxSplits: 1).map(String.init)
-            if parts.count == 2 {
-                send(.prepareCopilotDelegation(owner: parts[0], repo: parts[1]))
+            probeCopilotCapability(for: defaultRepo)
+        } else if shouldLoadWorkspaceRepos {
+            send(.loadCopilotRepositories)
+        }
+    }
+
+    public func closeCopilotDelegation() {
+        guard !(activeActionOverlay == .copilotDelegation && isSubmittingAction) else { return }
+        copilotDelegation = nil
+        resetStaleActionStateIfNeeded(for: .copilotDelegation)
+    }
+
+    public func selectCopilotRepository(_ repoFullName: String) {
+        guard var current = copilotDelegation else { return }
+        let trimmed = repoFullName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard current.targetRepository.caseInsensitiveCompare(trimmed) != .orderedSame else { return }
+        current.targetRepository = trimmed
+        current.customAgent = ""
+        current.availableCustomAgents = []
+        current.isConfirmed = false
+        if !trimmed.isEmpty && !current.availableRepositories.contains(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+            current.availableRepositories.append(trimmed)
+        }
+        current.availability = trimmed.isEmpty ? .available : .checking
+        copilotDelegation = current
+        if !trimmed.isEmpty {
+            probeCopilotCapability(for: trimmed)
+        }
+    }
+
+    public func retryCopilotCapabilityCheck() {
+        guard var current = copilotDelegation else { return }
+        let repo = current.targetRepository.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !repo.isEmpty else { return }
+        current.availability = .checking
+        copilotDelegation = current
+        probeCopilotCapability(for: repo)
+    }
+
+    public func applyCopilotRepositories(_ repositories: [String]) {
+        guard var current = copilotDelegation else { return }
+        current.isLoadingRepositories = false
+        var seen: Set<String> = []
+        var merged: [String] = []
+        for candidate in current.availableRepositories + repositories {
+            let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let key = trimmed.lowercased()
+            if seen.insert(key).inserted {
+                merged.append(trimmed)
             }
         }
+        current.availableRepositories = merged
+
+        if current.targetRepository.isEmpty, let first = merged.first {
+            current.targetRepository = first
+            current.availability = .checking
+            copilotDelegation = current
+            probeCopilotCapability(for: first)
+            return
+        }
+        copilotDelegation = current
     }
 
     public func applyCopilotCapability(_ capability: RepoCapability) {
@@ -165,11 +291,18 @@ public final class AppUIStore {
         }
         if capability.copilotAvailable {
             current.availability = .available
-            let defaultBranch = capability.defaultBranch ?? "main"
+            let defaultBranch = capability.defaultBranch ?? capability.branches.first ?? "main"
             current.baseBranch = defaultBranch
-            if !current.availableBranches.contains(defaultBranch) {
-                current.availableBranches = [defaultBranch] + current.availableBranches
+            var seenBranches: Set<String> = []
+            var mergedBranches: [String] = []
+            for branch in [defaultBranch] + capability.branches + current.availableBranches {
+                let trimmed = branch.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                if seenBranches.insert(trimmed).inserted {
+                    mergedBranches.append(trimmed)
+                }
             }
+            current.availableBranches = mergedBranches
             current.availableCustomAgents = capability.customAgents
         } else {
             let settingsURL = URL(string: "https://github.com/\(capability.repoFullName)/settings/copilot/coding_agent")
@@ -177,6 +310,34 @@ public final class AppUIStore {
             current.availability = .unavailable(repoFullName: capability.repoFullName, settingsURL: settingsURL)
         }
         copilotDelegation = current
+    }
+
+    public func applyCopilotCapabilityError(repoFullName: String, message: String) {
+        guard var current = copilotDelegation else { return }
+        guard current.targetRepository.caseInsensitiveCompare(repoFullName) == .orderedSame else {
+            return
+        }
+        current.availability = .failed(repoFullName: repoFullName, message: message)
+        copilotDelegation = current
+    }
+
+    private func probeCopilotCapability(for repoFullName: String) {
+        let parts = repoFullName.split(separator: "/", maxSplits: 1).map(String.init)
+        if parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty {
+            send(.prepareCopilotDelegation(owner: parts[0], repo: parts[1]))
+        }
+    }
+
+    private func resetStaleActionStateIfNeeded(for source: ActiveActionOverlay) {
+        if activeActionOverlay == source {
+            activeActionOverlay = nil
+        }
+        switch snapshot.actionState {
+        case .idle, .submitting:
+            break
+        case .confirming, .succeeded, .failed:
+            send(.resetActionState)
+        }
     }
 
     public func markDeviceCodeCopied() {
@@ -208,12 +369,23 @@ public final class AppUIStore {
     }
 
     public func send(_ intent: UIIntent) {
-        if case .copyDeviceCode = intent {
+        switch intent {
+        case .copyDeviceCode, .openDeviceVerificationPage:
             markDeviceCodeCopied()
-        } else if case .openDeviceVerificationPage = intent {
-            markDeviceCodeCopied()
-        } else if case .copyActivityLog = intent {
+        case .copyActivityLog:
             markActivityLogCopied()
+        case .submitComment, .submitPRReview:
+            activeActionOverlay = .inlineComposer
+        case .confirmCloseOrReopen:
+            activeActionOverlay = .closeReopen
+        case .submitCopilotDelegation:
+            activeActionOverlay = .copilotDelegation
+        case .markNotificationRead:
+            activeActionOverlay = .cardInlineAction
+        case .resetActionState:
+            activeActionOverlay = nil
+        default:
+            break
         }
         dispatchHandler(intent)
     }

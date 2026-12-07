@@ -28,9 +28,7 @@ struct RightMeowApp: App {
         let options = UITestingLaunchOptions.parse(arguments: CommandLine.arguments)
         let bridge = AppCoreBridge(launchOptions: options)
         let uiStore = AppUIStore { intent in
-            Task.detached(priority: .userInitiated) {
-                await bridge.forward(intent)
-            }
+            bridge.enqueue(intent)
         }
         self.coordinatorBox = bridge
         self.store = uiStore
@@ -75,12 +73,33 @@ struct RightMeowApp: App {
 actor AppCoreBridge {
     private let snapshotBuilder = DisplaySnapshotBuilder()
     private let launchOptions: UITestingLaunchOptions
+    private let intentStream: AsyncStream<UIIntent>
+    private let intentContinuation: AsyncStream<UIIntent>.Continuation
+    private var intentWorkerTask: Task<Void, Never>?
     private var container: AppContainer?
     private var uiStore: AppUIStore?
     private var fixedDate: Date?
 
     init(launchOptions: UITestingLaunchOptions) {
         self.launchOptions = launchOptions
+        let (stream, continuation) = AsyncStream.makeStream(of: UIIntent.self)
+        self.intentStream = stream
+        self.intentContinuation = continuation
+    }
+
+    nonisolated func enqueue(_ intent: UIIntent) {
+        intentContinuation.yield(intent)
+    }
+
+    private func startIntentWorker() {
+        guard intentWorkerTask == nil else { return }
+        let stream = intentStream
+        intentWorkerTask = Task.detached(priority: .userInitiated) { [weak self] in
+            for await intent in stream {
+                guard let self, !Task.isCancelled else { break }
+                await self.forward(intent)
+            }
+        }
     }
 
     func start(attaching uiStore: AppUIStore) async {
@@ -142,6 +161,7 @@ actor AppCoreBridge {
                 await self?.publish(snapshot)
             }
             await builtContainer.start()
+            startIntentWorker()
             return
         }
 
@@ -219,9 +239,13 @@ actor AppCoreBridge {
             await self?.publish(snapshot)
         }
         await builtContainer.start()
+        startIntentWorker()
     }
 
     func shutdown() async {
+        intentContinuation.finish()
+        intentWorkerTask?.cancel()
+        intentWorkerTask = nil
         await container?.shutdown()
     }
 
@@ -231,16 +255,44 @@ actor AppCoreBridge {
 
     func forward(_ intent: UIIntent) async {
         guard let container else { return }
-        if case .prepareCopilotDelegation(let owner, let repo) = intent {
+        switch intent {
+        case .prepareCopilotDelegation(let owner, let repo):
+            let repoFullName = "\(owner)/\(repo)"
             let targetStore = uiStore
-            if let capability = try? await container.prepareCopilotDelegation(owner: owner, repo: repo),
-               let targetStore {
-                await MainActor.run {
-                    targetStore.applyCopilotCapability(capability)
+            do {
+                let capability = try await container.prepareCopilotDelegation(owner: owner, repo: repo)
+                let workspaceRepos = await container.loadWorkspaceRepositories()
+                if let targetStore {
+                    await MainActor.run {
+                        targetStore.applyCopilotCapability(capability)
+                        if !workspaceRepos.isEmpty {
+                            targetStore.applyCopilotRepositories(workspaceRepos)
+                        }
+                    }
+                }
+            } catch {
+                let message = (error as? any LocalizedError)?.errorDescription ?? error.localizedDescription
+                if let targetStore {
+                    await MainActor.run {
+                        targetStore.applyCopilotCapabilityError(repoFullName: repoFullName, message: message)
+                    }
                 }
             }
             return
+
+        case .loadCopilotRepositories:
+            let repos = await container.loadWorkspaceRepositories()
+            if let targetStore = uiStore {
+                await MainActor.run {
+                    targetStore.applyCopilotRepositories(repos)
+                }
+            }
+            return
+
+        default:
+            break
         }
+
         let coreIntent: AppIntent = switch intent {
         case .startDeviceSignIn: .startDeviceSignIn
         case .cancelSignIn: .cancelSignIn
@@ -277,7 +329,7 @@ actor AppCoreBridge {
             .undoCloseReopen(taskID: taskID)
         case .markNotificationRead(let taskID):
             .markNotificationRead(taskID: taskID)
-        case .prepareCopilotDelegation:
+        case .prepareCopilotDelegation, .loadCopilotRepositories:
             .refreshWorkspace
         case .submitCopilotDelegation(let submission):
             switch submission.mode {
@@ -319,6 +371,8 @@ actor AppCoreBridge {
             .snoozeTask(taskID: taskID, until: until)
         case .unsnoozeTask(let taskID):
             .unsnoozeTask(taskID)
+        case .resetActionState:
+            .resetActionState
         }
         await container.handle(coreIntent)
     }
@@ -331,8 +385,23 @@ actor AppCoreBridge {
         }
     }
 
+    private static func mapFocusedDetail(_ detail: FocusedTaskDetailCore?) -> FocusedTaskDetailInput? {
+        guard let detail else { return nil }
+        return FocusedTaskDetailInput(
+            headRefName: detail.headRefName,
+            baseRefName: detail.baseRefName,
+            failingCheckNames: detail.failingCheckNames,
+            latestCommentAuthor: detail.latestCommentAuthor,
+            latestCommentBody: detail.latestCommentBody,
+            latestCommentUpdatedAt: detail.latestCommentUpdatedAt,
+            bodyMarkdown: detail.bodyMarkdown
+        )
+    }
+
     private func publish(_ core: AppCoreSnapshot) async {
         assertNotMainThread()
+        let now = fixedDate ?? Date()
+        let detailInput = Self.mapFocusedDetail(core.workspace.focusedDetail)
         let workspaceState: AsyncState<FocusQueueSnapshot, UIErrorDisplay> = switch core.workspace.loadState {
         case .initial:
             .initial
@@ -343,7 +412,9 @@ actor AppCoreBridge {
                 snapshotBuilder.buildFocusQueue(
                     scope: queue.scope,
                     rankedTasks: queue.rankedTasks,
-                    snoozedCount: queue.snoozedCount
+                    snoozedCount: queue.snoozedCount,
+                    focusedDetail: detailInput,
+                    now: now
                 ),
                 metadata: meta
             )
@@ -354,7 +425,9 @@ actor AppCoreBridge {
                     snapshotBuilder.buildFocusQueue(
                         scope: $0.scope,
                         rankedTasks: $0.rankedTasks,
-                        snoozedCount: $0.snoozedCount
+                        snoozedCount: $0.snoozedCount,
+                        focusedDetail: detailInput,
+                        now: now
                     )
                 },
                 retry: retry
@@ -370,6 +443,16 @@ actor AppCoreBridge {
             maxEntries: core.activity.maxEntries
         )
 
+        let snoozedInputs = core.snoozedTasks.map {
+            SnoozedTaskInput(
+                id: $0.canonicalID,
+                title: $0.title,
+                scopeTitle: $0.scope.displayTitle,
+                snoozedUntil: $0.snoozedUntil
+            )
+        }
+        let snoozedItems = snapshotBuilder.buildSnoozedItems(snoozedInputs, now: now)
+
         let display = AppDisplaySnapshot(
             auth: core.auth,
             activeScope: core.workspace.activeScope,
@@ -377,7 +460,8 @@ actor AppCoreBridge {
             workspaceState: workspaceState,
             actionState: core.action,
             activityLog: activityLog,
-            preferences: core.preferences
+            preferences: core.preferences,
+            snoozedItems: snoozedItems
         )
 
         if let uiStore {

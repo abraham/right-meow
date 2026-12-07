@@ -82,9 +82,7 @@ enum UITestingSmokeDriver {
                 )
             )
             let store = AppUIStore { intent in
-                Task.detached(priority: .userInitiated) {
-                    await bridge.forward(intent)
-                }
+                bridge.enqueue(intent)
             }
 
             // Host the real SwiftUI RootView in an offscreen NSHostingView so layout & view-body evaluation run for real.
@@ -122,7 +120,15 @@ enum UITestingSmokeDriver {
                 guard queue.nextUpSummary?.contains("#418") == true else {
                     throw SmokeAssertionError.failed("Expected Next Up to include PR #418, got \(queue.nextUpSummary ?? "nil")")
                 }
-                checks.append("Focused PR #420 with 'Copilot waiting for you' badge and Next Up PR #418")
+                try await waitUntil("enriched PR branch context bullet") {
+                    if case .success(let enrichedQueue, _) = store.snapshot.workspaceState,
+                       let enrichedCard = enrichedQueue.focusedCard {
+                        return enrichedCard.contextBullets.contains { $0.id == "branch" && $0.plainText.contains("feat/fix-race") }
+                    }
+                    return false
+                }
+                renderPass(hostingView)
+                checks.append("Focused PR #420 with 'Copilot waiting for you' badge, enriched branch detail, and Next Up PR #418")
 
             case .workspaceSwitch:
                 _ = try await waitForFocusedQueue(store, expectedNumber: 12)
@@ -196,12 +202,12 @@ enum UITestingSmokeDriver {
                 store.send(.snoozeFocusedTask(taskID: card.id, until: snoozeUntil))
                 try await waitUntil("inbox zero after snooze") {
                     if case .success(let updated, _) = store.snapshot.workspaceState {
-                        return updated.isEmpty && updated.snoozedCount == 1
+                        return updated.isEmpty && updated.snoozedCount == 1 && store.snoozedItems.count == 1
                     }
                     return false
                 }
                 renderPass(hostingView)
-                checks.append("Snoozed Issue #101 and transitioned to Empty / All Caught Up view (1 snoozed hidden)")
+                checks.append("Snoozed Issue #101 and transitioned to Empty / All Caught Up view (1 snoozed populated in store)")
 
             case .copilotAvailable:
                 let queue = try await waitForFocusedQueue(store, expectedNumber: 884)

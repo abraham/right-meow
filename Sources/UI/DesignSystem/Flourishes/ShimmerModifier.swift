@@ -3,6 +3,7 @@ public import SwiftUI
 /// Lightweight GPU-composited shimmer for loading skeletons; falls back to a calm static surface under Reduce Motion.
 public struct ShimmerModifier: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.animationsEnabled) private var animationsEnabled
 
     private let isActive: Bool
 
@@ -10,8 +11,12 @@ public struct ShimmerModifier: ViewModifier {
         self.isActive = isActive
     }
 
+    private var effectiveReduceMotion: Bool {
+        Motion.isReduced(systemReduceMotion: reduceMotion, animationsEnabled: animationsEnabled)
+    }
+
     public func body(content: Content) -> some View {
-        if !isActive || reduceMotion {
+        if !isActive || effectiveReduceMotion {
             content
         } else {
             content

@@ -6,6 +6,8 @@ public struct CopilotDelegationSheet: View {
     private let state: CopilotDelegationSheetState
     private let actionState: ActionState
     private let onUpdate: ((inout CopilotDelegationSheetState) -> Void) -> Void
+    private let onSelectRepository: ((String) -> Void)?
+    private let onRetryAvailability: () -> Void
     private let onSubmit: () -> Void
     private let onOpenSettingsURL: (URL) -> Void
     private let onDismiss: () -> Void
@@ -14,6 +16,8 @@ public struct CopilotDelegationSheet: View {
         state: CopilotDelegationSheetState,
         actionState: ActionState,
         onUpdate: @escaping ((inout CopilotDelegationSheetState) -> Void) -> Void,
+        onSelectRepository: ((String) -> Void)? = nil,
+        onRetryAvailability: @escaping () -> Void = {},
         onSubmit: @escaping () -> Void,
         onOpenSettingsURL: @escaping (URL) -> Void,
         onDismiss: @escaping () -> Void
@@ -21,6 +25,8 @@ public struct CopilotDelegationSheet: View {
         self.state = state
         self.actionState = actionState
         self.onUpdate = onUpdate
+        self.onSelectRepository = onSelectRepository
+        self.onRetryAvailability = onRetryAvailability
         self.onSubmit = onSubmit
         self.onOpenSettingsURL = onOpenSettingsURL
         self.onDismiss = onDismiss
@@ -65,6 +71,9 @@ public struct CopilotDelegationSheet: View {
                 unavailableContent(repoFullName: repoFullName, settingsURL: settingsURL)
                     .accessibilityIdentifier(UIAccessibilityID.copilotSheetUnavailableFallback)
 
+            case .failed(let repoFullName, let message):
+                failedAvailabilityContent(repoFullName: repoFullName, message: message)
+
             case .available:
                 availableFormContent
                     .accessibilityIdentifier(UIAccessibilityID.copilotSheetAvailableForm)
@@ -73,6 +82,37 @@ public struct CopilotDelegationSheet: View {
         .padding(22)
         .frame(width: 560)
         .accessibilityIdentifier(UIAccessibilityID.copilotSheetRoot)
+    }
+
+    private func failedAvailabilityContent(repoFullName: String, message: String) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "exclamationmark.octagon.fill")
+                    .foregroundStyle(Theme.blocker)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Couldn't check Copilot availability for \(repoFullName)")
+                        .font(.callout.weight(.semibold))
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.blocker.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(Theme.blocker.opacity(0.30), lineWidth: 1)
+            )
+
+            HStack {
+                Spacer()
+                Button("Close", action: onDismiss)
+                    .buttonStyle(.bordered)
+                Button("Try Again", action: onRetryAvailability)
+                    .buttonStyle(.borderedProminent)
+            }
+        }
     }
 
     private func unavailableContent(repoFullName: String, settingsURL: URL) -> some View {
@@ -137,18 +177,41 @@ public struct CopilotDelegationSheet: View {
                     Text("Target repository:")
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                    Picker(
-                        "Target repository",
-                        selection: Binding(
-                            get: { state.targetRepository },
-                            set: { val in onUpdate { $0.targetRepository = val } }
-                        )
-                    ) {
-                        ForEach(state.availableRepositories, id: \.self) { repo in
-                            Text(repo).tag(repo)
+                    if state.availableRepositories.isEmpty {
+                        HStack(spacing: 8) {
+                            TextField(
+                                "owner/repo",
+                                text: Binding(
+                                    get: { state.targetRepository },
+                                    set: { val in onUpdate { $0.targetRepository = val } }
+                                )
+                            )
+                            .textFieldStyle(.roundedBorder)
+                            if state.isLoadingRepositories {
+                                ProgressView()
+                                    .controlSize(.small)
+                            }
                         }
+                    } else {
+                        Picker(
+                            "Target repository",
+                            selection: Binding(
+                                get: { state.targetRepository },
+                                set: { val in
+                                    if let onSelectRepository {
+                                        onSelectRepository(val)
+                                    } else {
+                                        onUpdate { $0.targetRepository = val }
+                                    }
+                                }
+                            )
+                        ) {
+                            ForEach(state.availableRepositories, id: \.self) { repo in
+                                Text(repo).tag(repo)
+                            }
+                        }
+                        .labelsHidden()
                     }
-                    .labelsHidden()
                 }
 
                 GridRow {

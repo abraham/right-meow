@@ -9,6 +9,7 @@ private actor ControllableSyncClient: GitHubSyncProviding {
     var workHandler: @Sendable (WorkspaceScope, String) async throws -> WorkspaceWorkBatch
     var notificationsHandler: @Sendable (HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
     var copilotHandler: @Sendable (WorkspaceScope, HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
+    var focusedDetailsHandler: @Sendable (String, String, Int) async throws -> FocusedPRDetails
     private(set) var workCallCount = 0
     private(set) var notificationsCallCount = 0
     private(set) var copilotCallCount = 0
@@ -20,11 +21,13 @@ private actor ControllableSyncClient: GitHubSyncProviding {
         },
         copilotHandler: @escaping @Sendable (WorkspaceScope, HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> = { _, _ in
             .modified(PaginatedItems(items: []), validator: nil)
-        }
+        },
+        focusedDetailsHandler: @escaping @Sendable (String, String, Int) async throws -> FocusedPRDetails = { _, _, _ in FocusedPRDetails() }
     ) {
         self.workHandler = workHandler
         self.notificationsHandler = notificationsHandler
         self.copilotHandler = copilotHandler
+        self.focusedDetailsHandler = focusedDetailsHandler
     }
 
     func setWorkHandler(_ handler: @escaping @Sendable (WorkspaceScope, String) async throws -> WorkspaceWorkBatch) {
@@ -47,7 +50,7 @@ private actor ControllableSyncClient: GitHubSyncProviding {
     }
 
     func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws -> FocusedPRDetails {
-        FocusedPRDetails()
+        try await focusedDetailsHandler(owner, repo, number)
     }
 
     func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary] {
@@ -552,6 +555,88 @@ struct WorkspaceAndSchedulerTests {
         } else {
             Issue.record("Expected settled acme-org .success state")
         }
+
+        await prefs.resetToDefaults()
+    }
+
+    @Test("Lazy focused PR enrichment publishes focusedDetail on WorkspaceCoreState and clears it when task changes")
+    func focusedPREnrichmentPublishesFocusedDetail() async throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let scope = WorkspaceScope.personal(ownerLogin: "abraham")
+        let pr = TaskItem(
+            canonicalID: TaskCanonicalID("pr:abraham/right-meow#418"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 418,
+            title: "Fix race",
+            url: URL(string: "https://github.com/abraham/right-meow/pull/418")!,
+            authorLogin: "abraham",
+            sources: [.authoredPR],
+            updatedAt: now,
+            prHealth: PRHealth(
+                isDraft: false,
+                mergeableState: .known(.conflicting),
+                checksState: .known(.failing(count: 1)),
+                reviewDecision: .known(.approved),
+                hasUnresolvedReviewThreads: .known(false)
+            )
+        )
+        let nextIssue = makeTask(number: 101, title: "Next issue", now: now)
+
+        let syncClient = ControllableSyncClient(
+            workHandler: { _, _ in WorkspaceWorkBatch(authoredPRs: [pr], assignedIssues: [nextIssue]) },
+            focusedDetailsHandler: { _, _, _ in
+                FocusedPRDetails(
+                    headRefName: "fix/race",
+                    baseRefName: "main",
+                    failingChecks: [CheckRunDetail(name: "swift-test", status: "completed", conclusion: "failure")],
+                    recentComments: [
+                        TaskCommentSummary(id: 1, authorLogin: "octocat", isAuthorBot: false, body: "Looks good", updatedAt: now),
+                    ],
+                    body: "PR body markdown"
+                )
+            }
+        )
+
+        let cache = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.enrich.\(UUID().uuidString)")
+        await prefs.resetToDefaults()
+
+        let coordinator = WorkspaceCoordinator(
+            syncClient: syncClient,
+            cacheStore: cache,
+            validatorStore: cache,
+            userStateStore: userDB,
+            preferencesStore: prefs,
+            now: { now }
+        )
+
+        await coordinator.selectWorkspace(scope, currentUserLogin: "abraham")
+        await coordinator.waitForActiveSync()
+
+        // Wait briefly for the detached lazy enrichment task to publish focusedDetail.
+        var enriched: FocusedTaskDetailCore?
+        for _ in 0..<40 {
+            if let detail = await coordinator.currentState().focusedDetail {
+                enriched = detail
+                break
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        let detail = try #require(enriched)
+        #expect(detail.taskID == pr.canonicalID)
+        #expect(detail.headRefName == "fix/race")
+        #expect(detail.baseRefName == "main")
+        #expect(detail.failingCheckNames == ["swift-test"])
+        #expect(detail.latestCommentAuthor == "octocat")
+        #expect(detail.bodyMarkdown == "PR body markdown")
+
+        // Skipping PR #418 moves focus to Issue #101 and clears the PR's focusedDetail.
+        await coordinator.skipFocusedTask()
+        #expect(await coordinator.currentState().focusedDetail == nil)
 
         await prefs.resetToDefaults()
     }

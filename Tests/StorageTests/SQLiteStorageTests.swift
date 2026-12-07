@@ -241,6 +241,33 @@ struct SQLiteStorageTests {
         #expect(snoozes.first?.title == "Keep me safe")
     }
 
+    @Test("An environmental open failure (permissions) is rethrown instead of wiping a healthy github-cache.sqlite")
+    func cacheOpenFailureDoesNotWipe() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "rm-noheal-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paths = StoragePaths.temporary(root: root)
+        try paths.ensureDirectoriesExist()
+        let cacheURL = paths.githubCacheDatabaseURL
+        let workspaces = [WorkspaceSummary(scope: .organization(login: "acme-org"))]
+
+        try await Task.detached {
+            let cache = try GitHubCacheDatabase(databaseURL: cacheURL)
+            try await cache.saveWorkspaces(workspaces, syncedAt: Date(timeIntervalSince1970: 1_700_000_000))
+        }.value
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: cacheURL.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: cacheURL.path) }
+        await #expect(throws: (any Error).self) {
+            try await Task.detached { _ = try GitHubCacheDatabase(databaseURL: cacheURL) }.value
+        }
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: cacheURL.path)
+        let reopened = try await Task.detached { try GitHubCacheDatabase(databaseURL: cacheURL) }.value
+        #expect(reopened.didSelfHealOnOpen == false)
+        #expect(try await reopened.loadWorkspaces() == workspaces)
+    }
+
     @Test("SecretRedactor scrubs GitHub tokens, Bearer headers, query tokens, JWTs, and PEM private keys")
     func secretRedactorComprehensiveScrubbing() {
         let classic = "ghp" + "_" + String(repeating: "a", count: 24)

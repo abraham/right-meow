@@ -77,6 +77,7 @@ struct FocusStageView: View {
                                 card: card,
                                 snoozedCount: queue.snoozedCount,
                                 actionState: store.actionState(for: .inlineComposer),
+                                cardActionState: store.actionState(for: .cardInlineAction),
                                 inlineComposer: store.inlineComposer,
                                 isSnoozePopoverPresented: Binding(
                                     get: { store.isSnoozePopoverPresented },
@@ -111,6 +112,9 @@ struct FocusStageView: View {
                                 },
                                 onMerge: {
                                     store.openMergeConfirmation(for: card)
+                                },
+                                onApproveWorkflows: {
+                                    store.send(.approveWorkflows(taskID: card.id))
                                 },
                                 onMarkDone: {
                                     store.send(.markNotificationDone(taskID: card.id))

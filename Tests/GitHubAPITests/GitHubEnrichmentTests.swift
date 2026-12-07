@@ -294,4 +294,48 @@ struct GitHubEnrichmentTests {
         #expect(disallowedDefault.allowedMethods == [.rebase])
         #expect(disallowedDefault.defaultMethod == .rebase)
     }
+
+    @Test("Pending workflows query extracts ACTION_REQUIRED workflow run IDs and ignores non-workflow suites")
+    func pullRequestPendingWorkflows() async throws {
+        let json = """
+            {
+              "data": {
+                "repository": {
+                  "pullRequest": {
+                    "isCrossRepository": true,
+                    "headRefOid": "sha-123",
+                    "commits": {
+                      "nodes": [
+                        {
+                          "commit": {
+                            "checkSuites": {
+                              "nodes": [
+                                { "conclusion": "SUCCESS", "workflowRun": { "databaseId": 100 } },
+                                { "conclusion": "ACTION_REQUIRED", "workflowRun": null },
+                                { "conclusion": "ACTION_REQUIRED", "workflowRun": { "databaseId": 47914497680 } },
+                                { "conclusion": "ACTION_REQUIRED", "workflowRun": { "databaseId": 47914497704 } }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+            """
+        let transport = FakeHTTPTransport(response: HTTPResponse(statusCode: 200, body: Data(json.utf8)))
+        let client = makeClient(transport: transport)
+
+        let pending = try await client.fetchPullRequestPendingWorkflows(owner: "acme-org", repo: "payments", number: 42)
+        #expect(
+            pending
+                == PullRequestPendingWorkflows(
+                    isCrossRepository: true,
+                    headSHA: "sha-123",
+                    runIDs: [47_914_497_680, 47_914_497_704]
+                )
+        )
+    }
 }

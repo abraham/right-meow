@@ -223,7 +223,8 @@ enum SyncMappers {
             mergeableState = .unknown(reason: "unavailable")
         }
 
-        let rollup = node.commits?.nodes.compactMap { $0 }.last?.commit?.statusCheckRollup
+        let latestCommit = node.commits?.nodes.compactMap { $0 }.last?.commit
+        let rollup = latestCommit?.statusCheckRollup
         let checksState: SignalAvailability<ChecksRollup>
         if let state = rollup?.state?.uppercased() {
             switch state {
@@ -260,6 +261,13 @@ enum SyncMappers {
             unresolvedThreads = .unknown(reason: "unavailable")
         }
 
+        let workflowsAwaitingApprovalCount: Int =
+            if canApproveWorkflows(viewerPermission: node.repository?.viewerPermission) {
+                countWorkflowsAwaitingApproval(latestCommit?.checkSuites)
+            } else {
+                0
+            }
+
         return PRHealth(
             isDraft: node.isDraft ?? false,
             mergeableState: mergeableState,
@@ -267,8 +275,38 @@ enum SyncMappers {
             reviewDecision: reviewDecision,
             hasUnresolvedReviewThreads: unresolvedThreads,
             additions: node.additions,
-            deletions: node.deletions
+            deletions: node.deletions,
+            workflowsAwaitingApprovalCount: workflowsAwaitingApprovalCount
         )
+    }
+
+    static func canApproveWorkflows(viewerPermission: String?) -> Bool {
+        guard let permission = viewerPermission?.uppercased() else { return false }
+        return permission == "ADMIN" || permission == "MAINTAIN" || permission == "WRITE"
+    }
+
+    static func countWorkflowsAwaitingApproval(_ checkSuites: CheckSuiteConnectionDTO?) -> Int {
+        guard let nodes = checkSuites?.nodes else { return 0 }
+        return nodes.compactMap { $0 }.filter { suite in
+            suite.conclusion?.uppercased() == "ACTION_REQUIRED" && suite.workflowRun != nil
+        }.count
+    }
+
+    static func pendingWorkflowRunIDs(from checkSuites: CheckSuiteConnectionDTO?) -> [Int] {
+        guard let nodes = checkSuites?.nodes else { return [] }
+        var seen: Set<Int> = []
+        var ids: [Int] = []
+        for suite in nodes.compactMap({ $0 }) {
+            guard suite.conclusion?.uppercased() == "ACTION_REQUIRED",
+                let runID = suite.workflowRun?.databaseId
+            else {
+                continue
+            }
+            if seen.insert(runID).inserted {
+                ids.append(runID)
+            }
+        }
+        return ids
     }
 
     private static func countFailingContexts(

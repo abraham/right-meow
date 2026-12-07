@@ -296,6 +296,93 @@ package actor ActionCoordinator {
         }
     }
 
+    /// Approves pending GitHub Actions workflow runs on the PR's current head commit.
+    /// Uses `/approve` for fork PRs and falls back to `/rerun` when GitHub rejects `/approve` on same-repo
+    /// (e.g. Copilot coding agent) PRs.
+    package func approveWorkflows(task: TaskItem, scope: WorkspaceScope, primarySignalID: String? = nil) async {
+        assertNotMainThread()
+        guard !isSubmitting, task.kind == .pullRequest, let number = task.number else { return }
+        isSubmitting = true
+        defer { isSubmitting = false }
+
+        await emit(.submitting(label: "Approving workflows..."))
+        let start = ContinuousClock.now
+        var endpoint = "POST /repos/\(task.repoOwner)/\(task.repoName)/actions/runs/approve"
+        do {
+            let pending = try await syncClient.fetchPullRequestPendingWorkflows(
+                owner: task.repoOwner,
+                repo: task.repoName,
+                number: number
+            )
+            var approvedCount = 0
+            for runID in pending.runIDs {
+                endpoint = "POST /repos/\(task.repoOwner)/\(task.repoName)/actions/runs/\(runID)/approve"
+                do {
+                    try await actionClient.approveWorkflowRun(
+                        owner: task.repoOwner,
+                        repo: task.repoName,
+                        runID: runID
+                    )
+                    approvedCount += 1
+                } catch let apiError as GitHubAPIError {
+                    guard case .forbidden(let message, _) = apiError else {
+                        throw apiError
+                    }
+                    if !pending.isCrossRepository {
+                        endpoint = "POST /repos/\(task.repoOwner)/\(task.repoName)/actions/runs/\(runID)/rerun"
+                        try await actionClient.rerunWorkflowRun(
+                            owner: task.repoOwner,
+                            repo: task.repoName,
+                            runID: runID
+                        )
+                        approvedCount += 1
+                    } else if approvedCount > 0, message.lowercased().contains("not waiting for approval") {
+                        // Approving the first run on a fork PR can approve sibling runs on the same commit.
+                        continue
+                    } else {
+                        throw apiError
+                    }
+                }
+            }
+
+            let timestamp = now()
+            try? await cacheStore.applyOptimisticPatch(
+                .markWorkflowsApproved(canonicalID: task.canonicalID, updatedAt: timestamp)
+            )
+            let summary: String
+            let feedbackMessage: String
+            switch approvedCount {
+            case 0:
+                summary = "No workflows awaiting approval on PR #\(number)"
+                feedbackMessage = "Workflows already approved on #\(number)"
+            case 1:
+                summary = "Approved 1 workflow on PR #\(number)"
+                feedbackMessage = "Approved workflow on #\(number)"
+            default:
+                summary = "Approved \(approvedCount) workflows on PR #\(number)"
+                feedbackMessage = "Approved \(approvedCount) workflows on #\(number)"
+            }
+            await recordActionSuccess(
+                summary: summary,
+                endpoint: endpoint,
+                start: start,
+                webURL: task.url,
+                primarySignalID: primarySignalID
+            )
+            await emit(.succeeded(SuccessFeedback(message: feedbackMessage)))
+            await onPostActionAdvance()
+        } catch {
+            await handleMutationFailure(
+                error,
+                summary: "Approving workflows failed on #\(number)",
+                endpoint: endpoint,
+                start: start,
+                webURL: task.url,
+                preservedDraft: nil
+            )
+        }
+    }
+
     package func markNotificationDone(task: TaskItem, scope: WorkspaceScope, primarySignalID: String? = nil) async {
         assertNotMainThread()
         guard !isSubmitting, let threadID = task.notificationThreadID, !threadID.isEmpty else { return }

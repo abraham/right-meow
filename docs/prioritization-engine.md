@@ -254,6 +254,7 @@ score = primarySignalScore
 | :--- | :--- | ---: | :--- | :--- |
 | `copilot.waiting_for_user` | Copilot session state is `waiting_for_user` | **+95** | Copilot | `Copilot waiting for you` |
 | `pr.authored.merge_conflict` | Authored/assigned open PR has `.conflicting` merge state | **+90** | PR Blocker | `Merge conflict` |
+| `pr.workflows_awaiting_approval` | Open PR has GitHub Actions workflow runs awaiting maintainer approval (`conclusion == ACTION_REQUIRED`) and viewer has write access | **+88** | PR Blocker | `1 workflow awaiting approval` |
 | `pr.authored.ci_failing` | Authored/assigned open PR has `.failing` checks | **+85** | PR Blocker | `2 checks failing` |
 | `pr.authored.changes_requested` | Authored/assigned open PR has `.changesRequested` | **+80** | PR Blocker | `Changes requested` |
 | `pr.review_requested.direct` | User directly requested as reviewer on open non-draft PR | **+75** | Review | `Review requested` |
@@ -281,8 +282,8 @@ Example: An authored PR with a merge conflict (`90`) + failing checks (`85 * 0.3
 | `mod.snooze_woke` | Item's local snooze expired within last 2 hours | **+15** | Ensures user-scheduled follow-ups actually resurface. |
 | `mod.small_pr_quick_win` | Review requested & `(additions + deletions) <= 150` | **+8** | Fast unblocking wins keep team velocity high. |
 | `mod.epic_sub_issue` | Open issue in queue is a direct or nested sub-issue of an open epic (`label: "epic"` or `issueType: "epic"`, case-insensitive) assigned to the user in the active workspace | **+10** | Advances work under epics the user owns (still applies if the epic itself is snoozed/skipped; surfaces an `Epic sub-issue` reason badge). |
-| `mod.draft_pr` | `prHealth.isDraft == true` | **-35** | Drafts rarely block teammates (still surfaces if mentioned/broken or queue empty). |
-| `mod.bot_author` | `isAuthorBot == true` and not Copilot cloud agent | **-20** | Human teammates take precedence over automated dependency bumps. |
+| `mod.draft_pr` | `prHealth.isDraft == true` and not awaiting workflow approval | **-35** | Drafts rarely block teammates (skipped when CI workflows are stalled awaiting approval, e.g. Copilot draft PRs). |
+| `mod.bot_author` | `isAuthorBot == true` and not Copilot cloud agent or awaiting workflow approval | **-20** | Human teammates take precedence over automated dependency bumps, without penalizing bot PRs stalled on CI approval. |
 | `mod.self_last_actor` | `lastActivityByCurrentUser == true` and no failing CI/conflict/review | **-25** | Waiting on someone else's reply, not the user. |
 | `mod.review_ci_failing` | Review requested on someone else's PR whose CI is failing | **-15** | Avoid reviewing broken PRs before the author fixes CI (unless directly mentioned). |
 | `mod.parked` | A Projects (v2) Status column or label marks the issue/PR as parked: `backlog`, `icebox`, `someday`, `later`, `on hold`. Values are split on `:` and `/`; a segment matches when its letters and digits equal a term (so `status: Backlog`, `🧊 Icebox`, and `On-Hold` match, `backlog-cleanup` doesn't). | **-30** | Kanban "not now" columns signal the team has deliberately deferred the work; urgent signals (Copilot waiting, blockers, review requests) still outrank it. |

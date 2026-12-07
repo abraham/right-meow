@@ -14,6 +14,8 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
     package typealias CapabilityHandler = @Sendable (String, String) async throws -> RepoCapability
     package typealias MergeOptionsHandler =
         @Sendable (String, String, Int) async throws -> PullRequestMergeOptions
+    package typealias PendingWorkflowsHandler =
+        @Sendable (String, String, Int) async throws -> PullRequestPendingWorkflows
     package typealias BranchesHandler =
         @Sendable (String, String, HTTPValidator?) async throws -> ConditionalResponse<[String]>
 
@@ -24,6 +26,7 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
     private let capabilityHandler: CapabilityHandler
     private let branchesHandler: BranchesHandler
     private let mergeOptionsHandler: MergeOptionsHandler
+    private let pendingWorkflowsHandler: PendingWorkflowsHandler
 
     package private(set) var workCallCount = 0
     package private(set) var notificationsCallCount = 0
@@ -44,6 +47,9 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
         branchesHandler: @escaping BranchesHandler = { _, _, _ in .modified([], validator: nil) },
         mergeOptionsHandler: @escaping MergeOptionsHandler = { _, _, _ in
             PullRequestMergeOptions(allowedMethods: [.merge], defaultMethod: .merge, headSHA: "head-sha")
+        },
+        pendingWorkflowsHandler: @escaping PendingWorkflowsHandler = { _, _, _ in
+            PullRequestPendingWorkflows(isCrossRepository: false, headSHA: "head-sha", runIDs: [])
         }
     ) {
         self.workHandler = workHandler
@@ -53,6 +59,7 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
         self.capabilityHandler = capabilityHandler
         self.branchesHandler = branchesHandler
         self.mergeOptionsHandler = mergeOptionsHandler
+        self.pendingWorkflowsHandler = pendingWorkflowsHandler
     }
 
     package func setWorkHandler(_ handler: @escaping WorkHandler) {
@@ -110,6 +117,12 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
         -> PullRequestMergeOptions
     {
         try await mergeOptionsHandler(owner, repo, number)
+    }
+
+    package func fetchPullRequestPendingWorkflows(owner: String, repo: String, number: Int) async throws
+        -> PullRequestPendingWorkflows
+    {
+        try await pendingWorkflowsHandler(owner, repo, number)
     }
 
     package func fetchRepoBranches(owner: String, repo: String, validator: HTTPValidator?) async throws

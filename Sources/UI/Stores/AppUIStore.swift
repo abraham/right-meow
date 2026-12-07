@@ -26,6 +26,7 @@ package enum UIIntent: Equatable, Sendable {
     case confirmCloseOrReopen(taskID: TaskCanonicalID, isClosing: Bool, reason: IssueStateReason?)
     case preparePullRequestMerge(taskID: TaskCanonicalID, owner: String, repo: String, number: Int)
     case confirmMerge(taskID: TaskCanonicalID, method: MergeMethod, expectedHeadSHA: String)
+    case approveWorkflows(taskID: TaskCanonicalID)
     case undoCloseReopen(taskID: TaskCanonicalID)
     case markNotificationDone(taskID: TaskCanonicalID)
     case prepareCopilotDelegation(owner: String, repo: String)
@@ -604,7 +605,7 @@ package final class AppUIStore {
             activeActionOverlay = .merge
         case .submitCopilotDelegation:
             activeActionOverlay = .copilotDelegation
-        case .markNotificationDone:
+        case .markNotificationDone, .approveWorkflows:
             activeActionOverlay = .cardInlineAction
         case .snoozeFocusedTask, .unsnoozeTask, .unsnoozeAll, .signOut, .clearLocalCache, .clearActivityLog,
             .openExternalURL:

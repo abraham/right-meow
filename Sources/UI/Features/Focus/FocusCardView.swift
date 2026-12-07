@@ -14,6 +14,7 @@ package struct FocusCardView: View {
     private let card: FocusCardSnapshot
     private let snoozedCount: Int
     private let actionState: ActionState
+    private let cardActionState: ActionState
     private let inlineComposer: InlineComposerState?
     private let isSnoozePopoverPresented: Binding<Bool>
     private let onOpenOnGitHub: (URL) -> Void
@@ -24,6 +25,7 @@ package struct FocusCardView: View {
     private let onCloseComposer: @MainActor () -> Void
     private let onCloseOrReopen: () -> Void
     private let onMerge: () -> Void
+    private let onApproveWorkflows: () -> Void
     private let onMarkDone: () -> Void
     private let onDelegateToCopilot: () -> Void
     private let onSnoozePreset: (SnoozePreset) -> Void
@@ -34,6 +36,7 @@ package struct FocusCardView: View {
         card: FocusCardSnapshot,
         snoozedCount: Int = 0,
         actionState: ActionState = .idle,
+        cardActionState: ActionState = .idle,
         inlineComposer: InlineComposerState? = nil,
         isSnoozePopoverPresented: Binding<Bool> = .constant(false),
         onOpenOnGitHub: @escaping (URL) -> Void,
@@ -44,6 +47,7 @@ package struct FocusCardView: View {
         onCloseComposer: @escaping @MainActor () -> Void = {},
         onCloseOrReopen: @escaping () -> Void = {},
         onMerge: @escaping () -> Void = {},
+        onApproveWorkflows: @escaping () -> Void = {},
         onMarkDone: @escaping () -> Void = {},
         onDelegateToCopilot: @escaping () -> Void = {},
         onSnoozePreset: @escaping (SnoozePreset) -> Void = { _ in },
@@ -53,6 +57,7 @@ package struct FocusCardView: View {
         self.card = card
         self.snoozedCount = snoozedCount
         self.actionState = actionState
+        self.cardActionState = cardActionState
         self.inlineComposer = inlineComposer
         self.isSnoozePopoverPresented = isSnoozePopoverPresented
         self.onOpenOnGitHub = onOpenOnGitHub
@@ -63,6 +68,7 @@ package struct FocusCardView: View {
         self.onCloseComposer = onCloseComposer
         self.onCloseOrReopen = onCloseOrReopen
         self.onMerge = onMerge
+        self.onApproveWorkflows = onApproveWorkflows
         self.onMarkDone = onMarkDone
         self.onDelegateToCopilot = onDelegateToCopilot
         self.onSnoozePreset = onSnoozePreset
@@ -222,6 +228,7 @@ package struct FocusCardView: View {
 
     private func symbolName(for reason: RankingReason) -> String {
         if reason.signalID.hasPrefix("copilot.") { return "sparkles" }
+        if reason.signalID.contains("workflows_awaiting_approval") { return "play.circle.fill" }
         if reason.signalID.contains("merge_conflict") { return "exclamationmark.triangle.fill" }
         if reason.signalID.contains("ci_failing") { return "xmark.octagon.fill" }
         if reason.signalID.contains("changes_requested") { return "pencil.circle.fill" }
@@ -300,6 +307,13 @@ package struct FocusCardView: View {
         }
     }
 
+    private var isSubmittingCardAction: Bool {
+        if case .submitting = cardActionState {
+            return true
+        }
+        return false
+    }
+
     @ViewBuilder
     private var primaryActionButtons: some View {
         Button {
@@ -315,6 +329,27 @@ package struct FocusCardView: View {
         .accessibilityIdentifier(UIAccessibilityID.focusCardCommentButton)
 
         if card.kind == .pullRequest {
+            if card.canApproveWorkflows {
+                Button {
+                    onApproveWorkflows()
+                } label: {
+                    HStack(spacing: 5) {
+                        if isSubmittingCardAction {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Image(systemName: "play.fill")
+                        }
+                        Text(card.workflowsAwaitingApprovalCount == 1 ? "Approve Workflow" : "Approve Workflows")
+                        KeycapHint("W", onProminent: true)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(isSubmittingCardAction)
+                .help("Approve and run pending workflows (W)")
+                .accessibilityIdentifier(UIAccessibilityID.focusCardApproveWorkflowsButton)
+            }
+
             if card.canMerge {
                 Button {
                     onMerge()

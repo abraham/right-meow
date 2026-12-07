@@ -69,6 +69,10 @@ struct IntentTranslatorTests {
             IntentTranslator.route(for: .confirmMerge(taskID: taskID, method: .rebase, expectedHeadSHA: "abc123"))
                 == .core(.mergePullRequest(taskID: taskID, method: .rebase, expectedHeadSHA: "abc123"))
         )
+        #expect(
+            IntentTranslator.route(for: .approveWorkflows(taskID: taskID))
+                == .core(.approveWorkflows(taskID: taskID))
+        )
     }
 
     @Test("Assigning an issue to Copilot carries every sheet field")

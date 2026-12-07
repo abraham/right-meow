@@ -34,6 +34,7 @@ Single-letter shortcuts are active on the Focus Stage and **automatically suppre
 | `C` | Expand inline Comment composer | Focus Card (`.success`) |
 | `A` | Expand inline PR Review composer in `Approve` mode | PR Focus Card |
 | `R` | Expand inline PR Review composer in `Request Changes` mode | PR Focus Card |
+| `W` | Approve and run pending GitHub Actions workflows | PR with workflows awaiting approval |
 | `M` | Mark notification thread as read | Card with unread notification |
 | `D` | Open Delegate to Copilot Cloud Agent sheet | Issue / Workspace |
 | `S` | Open Snooze / Skip popover | Focus Card (`.success`) |

@@ -78,6 +78,31 @@ struct SettingsAndShortcutsTests {
         // Command-modified keys are left to macOS CommandMenu (not intercepted as single-letter shortcuts).
         #expect(
             KeyboardShortcutRouter.resolve(key: .character("r"), hasCommandOrControl: true, context: prContext) == nil)
+
+        // Approve Workflows (W) fires only on open PRs with workflows awaiting approval.
+        #expect(
+            KeyboardShortcutRouter.resolve(key: .character("w"), hasCommandOrControl: false, context: prContext) == nil)
+        let pendingWorkflowPR = FocusCardSnapshot(
+            id: TaskCanonicalID("pr:acme/api#99"),
+            kind: .pullRequest,
+            kindLabel: "PR #99",
+            repositoryFullName: "acme/api",
+            number: 99,
+            title: "Copilot PR",
+            url: URL(string: "https://github.com/acme/api/pull/99")!,
+            isOpen: true,
+            isDraft: true,
+            workflowsAwaitingApprovalCount: 2,
+            reasons: [],
+            sourceLabels: [],
+            hasUnreadNotification: false
+        )
+        let pendingContext = ShortcutRoutingContext(
+            isEditingText: false, hasOpenOverlayOrComposer: false, focusedCard: pendingWorkflowPR)
+        #expect(
+            KeyboardShortcutRouter.resolve(key: .character("w"), hasCommandOrControl: false, context: pendingContext)
+                == .approveWorkflows(pendingWorkflowPR.id)
+        )
     }
 
     @Test("SettingsView and all deterministic SnapshotFixtures variants construct cleanly on @MainActor")

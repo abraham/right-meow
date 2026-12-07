@@ -242,6 +242,7 @@ package actor AppContainer: AppCoreDriving {
             .submitPRReview,
             .closeOrReopenTask,
             .mergePullRequest,
+            .approveWorkflows,
             .undoCloseReopen,
             .markNotificationDone,
             .assignIssueToCopilot,

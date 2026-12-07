@@ -83,6 +83,12 @@ package actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActi
         try await syncClient.fetchPullRequestMergeOptions(owner: owner, repo: repo, number: number)
     }
 
+    package func fetchPullRequestPendingWorkflows(owner: String, repo: String, number: Int) async throws
+        -> PullRequestPendingWorkflows
+    {
+        try await syncClient.fetchPullRequestPendingWorkflows(owner: owner, repo: repo, number: number)
+    }
+
     package func fetchWorkspaceRepositories(
         scope: WorkspaceScope,
         validator: HTTPValidator?
@@ -121,6 +127,14 @@ package actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActi
     ) async throws {
         try await actionClient.mergePullRequest(
             owner: owner, repo: repo, number: number, method: method, expectedHeadSHA: expectedHeadSHA)
+    }
+
+    package func approveWorkflowRun(owner: String, repo: String, runID: Int) async throws {
+        try await actionClient.approveWorkflowRun(owner: owner, repo: repo, runID: runID)
+    }
+
+    package func rerunWorkflowRun(owner: String, repo: String, runID: Int) async throws {
+        try await actionClient.rerunWorkflowRun(owner: owner, repo: repo, runID: runID)
     }
 
     package func submitPullRequestReview(owner: String, repo: String, number: Int, event: ReviewEvent, body: String?)

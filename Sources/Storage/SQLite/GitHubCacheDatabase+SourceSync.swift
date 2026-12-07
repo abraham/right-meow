@@ -271,7 +271,48 @@ extension GitHubCacheDatabase {
                         reviewDecision: .known(decision),
                         hasUnresolvedReviewThreads: existingDomain.hasUnresolvedReviewThreads,
                         additions: existingDomain.additions,
-                        deletions: existingDomain.deletions
+                        deletions: existingDomain.deletions,
+                        workflowsAwaitingApprovalCount: existingDomain.workflowsAwaitingApprovalCount
+                    )
+                    let patchedJSON = (try? JSONEncoder().encode(CodablePRHealth(patched))).flatMap {
+                        String(data: $0, encoding: .utf8)
+                    }
+                    try db.execute(
+                        sql: "UPDATE cached_entities SET pr_health_json = ?, updated_at = ? WHERE canonical_id = ?",
+                        arguments: [patchedJSON, updatedAt.timeIntervalSince1970, canonicalID.rawValue]
+                    )
+                } else {
+                    try db.execute(
+                        sql: "UPDATE cached_entities SET updated_at = ? WHERE canonical_id = ?",
+                        arguments: [updatedAt.timeIntervalSince1970, canonicalID.rawValue]
+                    )
+                }
+
+            case .markWorkflowsApproved(let canonicalID, let updatedAt):
+                if let existingJSON: String = try String.fetchOne(
+                    db,
+                    sql: "SELECT pr_health_json FROM cached_entities WHERE canonical_id = ?",
+                    arguments: [canonicalID.rawValue]
+                ),
+                    let data = existingJSON.data(using: .utf8),
+                    let existing = try? JSONDecoder().decode(CodablePRHealth.self, from: data)
+                {
+                    let existingDomain = existing.toDomain()
+                    let updatedChecks: SignalAvailability<ChecksRollup> =
+                        if case .known(.failing) = existingDomain.checksState {
+                            existingDomain.checksState
+                        } else {
+                            .known(.pending)
+                        }
+                    let patched = PRHealth(
+                        isDraft: existingDomain.isDraft,
+                        mergeableState: existingDomain.mergeableState,
+                        checksState: updatedChecks,
+                        reviewDecision: existingDomain.reviewDecision,
+                        hasUnresolvedReviewThreads: existingDomain.hasUnresolvedReviewThreads,
+                        additions: existingDomain.additions,
+                        deletions: existingDomain.deletions,
+                        workflowsAwaitingApprovalCount: 0
                     )
                     let patchedJSON = (try? JSONEncoder().encode(CodablePRHealth(patched))).flatMap {
                         String(data: $0, encoding: .utf8)

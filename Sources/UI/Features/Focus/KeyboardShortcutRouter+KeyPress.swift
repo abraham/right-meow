@@ -57,6 +57,8 @@ extension KeyboardShortcutRouter {
             if let card = focusedCard {
                 store.openInlineComposer(for: card, mode: mode)
             }
+        case .approveWorkflows(let taskID):
+            store.send(.approveWorkflows(taskID: taskID))
         case .markNotificationDone(let taskID):
             store.send(.markNotificationDone(taskID: taskID))
         case .openCopilotDelegation:

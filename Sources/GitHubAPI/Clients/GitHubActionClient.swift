@@ -89,6 +89,28 @@ package actor GitHubActionClient: GitHubActionProviding {
         )
     }
 
+    package func approveWorkflowRun(owner: String, repo: String, runID: Int) async throws {
+        assertNotMainThread()
+        let url = await executor.baseURL.appendingPathComponent("repos/\(owner)/\(repo)/actions/runs/\(runID)/approve")
+        _ = try await executor.execute(
+            method: "POST",
+            url: url,
+            operation: "POST /repos/\(owner)/\(repo)/actions/runs/\(runID)/approve",
+            isIdempotentRead: false
+        )
+    }
+
+    package func rerunWorkflowRun(owner: String, repo: String, runID: Int) async throws {
+        assertNotMainThread()
+        let url = await executor.baseURL.appendingPathComponent("repos/\(owner)/\(repo)/actions/runs/\(runID)/rerun")
+        _ = try await executor.execute(
+            method: "POST",
+            url: url,
+            operation: "POST /repos/\(owner)/\(repo)/actions/runs/\(runID)/rerun",
+            isIdempotentRead: false
+        )
+    }
+
     package func submitPullRequestReview(
         owner: String,
         repo: String,

@@ -4,21 +4,26 @@ package import SwiftUI
 /// Subtle macOS `<kbd>`-style shortcut keycap badge for action buttons and shortcut references.
 package struct KeycapHint: View {
     private let keys: String
+    private let onProminent: Bool
 
-    package init(_ keys: String) {
+    package init(_ keys: String, onProminent: Bool = false) {
         self.keys = keys
+        self.onProminent = onProminent
     }
 
     package var body: some View {
         Text(keys)
             .font(.system(size: 10, weight: .medium, design: .rounded))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(onProminent ? AnyShapeStyle(Color.white.opacity(0.9)) : AnyShapeStyle(.secondary))
             .padding(.horizontal, 4)
             .padding(.vertical, 1)
-            .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 4))
+            .background(
+                onProminent ? Color.white.opacity(0.20) : Color.primary.opacity(0.07),
+                in: RoundedRectangle(cornerRadius: 4)
+            )
             .overlay(
                 RoundedRectangle(cornerRadius: 4)
-                    .stroke(Color.primary.opacity(0.12), lineWidth: 0.5)
+                    .stroke(onProminent ? Color.white.opacity(0.32) : Color.primary.opacity(0.12), lineWidth: 0.5)
             )
             .accessibilityHidden(true)
     }

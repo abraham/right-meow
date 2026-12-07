@@ -508,4 +508,49 @@ struct SQLiteStorageTests {
         #expect(loadedAfterUpdate?.issueMetadata == updatedMetadata)
         #expect(loadedAfterUpdate?.workflow == WorkflowMetadata(labels: [], projectStatuses: ["In progress"]))
     }
+
+    @Test("GitHubCacheDatabase persists workflowsAwaitingApprovalCount and clears it via markWorkflowsApproved")
+    func workflowsAwaitingApprovalPersistenceAndPatch() async throws {
+        let db = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let scope = WorkspaceScope.personal(ownerLogin: "abraham")
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let pr = TaskItem(
+            canonicalID: TaskCanonicalID("pr:abraham/right-meow#88"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 88,
+            title: "Contributor PR",
+            url: URL(string: "https://github.com/abraham/right-meow/pull/88")!,
+            authorLogin: "new-contributor",
+            sources: [.ownedRepository],
+            updatedAt: now,
+            prHealth: PRHealth(
+                isDraft: false,
+                mergeableState: .known(.clean),
+                checksState: .unknown(reason: "no_checks"),
+                reviewDecision: .unknown(reason: "none"),
+                hasUnresolvedReviewThreads: .known(false),
+                workflowsAwaitingApprovalCount: 3
+            )
+        )
+        try await db.applySourceSync(
+            accountLogin: "abraham",
+            scope: scope,
+            sourceKind: .ownedRepo,
+            items: [pr],
+            syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now, isTruncated: false)
+        )
+
+        let stored = try #require(try await db.loadWorkspaceSnapshot(scope: scope).items.first)
+        #expect(stored.prHealth?.workflowsAwaitingApprovalCount == 3)
+
+        try await db.applyOptimisticPatch(
+            .markWorkflowsApproved(canonicalID: pr.canonicalID, updatedAt: now.addingTimeInterval(30))
+        )
+        let patched = try #require(try await db.loadWorkspaceSnapshot(scope: scope).items.first)
+        #expect(patched.prHealth?.workflowsAwaitingApprovalCount == 0)
+        #expect(patched.prHealth?.checksState == .known(.pending))
+    }
 }

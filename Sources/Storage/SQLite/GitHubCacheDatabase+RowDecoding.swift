@@ -118,6 +118,8 @@ struct CodablePRHealth: Codable {
     let unresolvedUnknown: String?
     let additions: Int?
     let deletions: Int?
+    /// Optional so rows cached before workflow-approval tracking still decode.
+    let workflowsAwaitingApprovalCount: Int?
 
     init(_ domain: PRHealth) {
         self.isDraft = domain.isDraft
@@ -153,6 +155,7 @@ struct CodablePRHealth: Codable {
         }
         self.additions = domain.additions
         self.deletions = domain.deletions
+        self.workflowsAwaitingApprovalCount = domain.workflowsAwaitingApprovalCount
     }
 
     func toDomain() -> PRHealth {
@@ -179,7 +182,8 @@ struct CodablePRHealth: Codable {
             reviewDecision: reviewState,
             hasUnresolvedReviewThreads: threadsState,
             additions: additions,
-            deletions: deletions
+            deletions: deletions,
+            workflowsAwaitingApprovalCount: workflowsAwaitingApprovalCount ?? 0
         )
     }
 }

@@ -71,6 +71,7 @@ struct RepositoryRefDTO: Decodable {
     let name: String
     let isArchived: Bool?
     let owner: OwnerDTO
+    let viewerPermission: String?
 }
 
 struct CommentConnectionDTO: Decodable {
@@ -106,6 +107,17 @@ struct ReviewThreadConnectionDTO: Decodable {
     let nodes: [ThreadNodeDTO?]
 }
 
+struct CheckSuiteConnectionDTO: Decodable {
+    struct CheckSuiteNodeDTO: Decodable {
+        struct WorkflowRunDTO: Decodable {
+            let databaseId: Int?
+        }
+        let conclusion: String?
+        let workflowRun: WorkflowRunDTO?
+    }
+    let nodes: [CheckSuiteNodeDTO?]
+}
+
 struct CommitChecksConnectionDTO: Decodable {
     struct CommitWrapperDTO: Decodable {
         struct CommitDTO: Decodable {
@@ -130,6 +142,7 @@ struct CommitChecksConnectionDTO: Decodable {
                 let contexts: ContextsDTO?
             }
             let statusCheckRollup: StatusCheckRollupDTO?
+            let checkSuites: CheckSuiteConnectionDTO?
         }
         let commit: CommitDTO?
     }
@@ -335,4 +348,21 @@ struct MergePullRequestDTO: Encodable {
         case mergeMethod = "merge_method"
         case sha
     }
+}
+
+struct PullRequestPendingWorkflowsResponseDTO: Decodable {
+    struct DataDTO: Decodable {
+        struct RepositoryDTO: Decodable {
+            struct PullRequestDTO: Decodable {
+                let isCrossRepository: Bool
+                let headRefOid: String
+                let commits: CommitChecksConnectionDTO?
+            }
+            let pullRequest: PullRequestDTO?
+        }
+        let repository: RepositoryDTO?
+    }
+
+    let data: DataDTO?
+    let errors: [GraphQLResponseErrorDTO]?
 }

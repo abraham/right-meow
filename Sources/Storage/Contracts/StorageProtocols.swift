@@ -158,6 +158,7 @@ package enum CacheMutationPatch: Equatable, Sendable {
     case markNotificationDone(canonicalID: TaskCanonicalID, scope: WorkspaceScope)
     case setOpenState(canonicalID: TaskCanonicalID, isOpen: Bool, updatedAt: Date)
     case markReviewed(canonicalID: TaskCanonicalID, scope: WorkspaceScope, decision: ReviewDecision, updatedAt: Date)
+    case markWorkflowsApproved(canonicalID: TaskCanonicalID, updatedAt: Date)
     case recordCommented(canonicalID: TaskCanonicalID, updatedAt: Date)
     case recordCopilotAssigned(canonicalID: TaskCanonicalID, scope: WorkspaceScope, taskID: String, updatedAt: Date)
 }

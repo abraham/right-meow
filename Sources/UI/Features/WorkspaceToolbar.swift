@@ -21,7 +21,7 @@ struct WorkspaceToolbar: ToolbarContent {
             .popover(
                 isPresented: Binding(
                     get: { store.isWorkspaceSwitcherPresented },
-                    set: { store.isWorkspaceSwitcherPresented = $0 }
+                    set: { store.setWorkspaceSwitcherPresented($0) }
                 ),
                 arrowEdge: .bottom
             ) {
@@ -29,7 +29,7 @@ struct WorkspaceToolbar: ToolbarContent {
                     activeScope: store.activeScope,
                     workspaces: store.workspaces,
                     onSelect: { scope in
-                        store.isWorkspaceSwitcherPresented = false
+                        store.setWorkspaceSwitcherPresented(false)
                         store.send(.selectWorkspace(scope))
                     }
                 )

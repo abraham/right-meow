@@ -1,0 +1,97 @@
+import Domain
+import Foundation
+import Storage
+
+// MARK: - Merging coordinator state into the published AppCoreSnapshot
+
+extension AppContainer {
+    func applyActivityState(_ activityState: ActivityLogCoreState) async {
+        currentState.activity = activityState
+        await publishState()
+    }
+
+    func isActionFocusPinned() -> Bool {
+        currentState.action.isFocusPinned
+    }
+
+    func applyActionState(_ actionState: ActionState) async {
+        currentState.action = actionState
+        currentState.activity = await activityCoordinator.reloadedState()
+        await publishState()
+    }
+
+    func findTask(by id: TaskCanonicalID) -> RankedTask? {
+        if case .success(let queue, _) = currentState.workspace.loadState {
+            return queue.rankedTasks.first { $0.id == id }
+        }
+        return nil
+    }
+
+    func applyWorkspaceState(_ workspaceState: WorkspaceCoreState) async {
+        currentState.workspace = workspaceState
+        currentState.activity = await activityCoordinator.reloadedState()
+        await publishState()
+    }
+
+    func applyAuthOutcome(_ outcome: AuthOutcome) async {
+        let prefs = await preferencesStore.load()
+
+        switch outcome.state {
+        case .signedIn(let user):
+            let personalScope = WorkspaceScope.personal(ownerLogin: user.login)
+            if outcome.didSwitchAccount {
+                await workspaceCoordinator.resetForSignOutOrAccountSwitch()
+                _ = await preferencesStore.update { $0.lastWorkspaceScope = personalScope }
+            }
+            currentSignedInLogin = user.login
+            let targetScope =
+                outcome.didSwitchAccount
+                ? personalScope
+                : (prefs.lastWorkspaceScope ?? currentState.workspace.activeScope ?? personalScope)
+            let workspaces = outcome.workspaces.isEmpty ? [WorkspaceSummary(scope: personalScope)] : outcome.workspaces
+            currentState.workspace = WorkspaceCoreState(
+                activeScope: targetScope,
+                workspaces: workspaces,
+                loadState: currentState.workspace.loadState
+            )
+            await publishAuthState(outcome.state, preferences: prefs)
+            if configuration.enableBackgroundPolling {
+                await syncScheduler.setAuthenticated(true)
+            }
+            await workspaceCoordinator.selectWorkspace(
+                targetScope,
+                currentUserLogin: user.login,
+                workspaces: workspaces,
+                trigger: .workspaceSwitch
+            )
+
+        case .reauthenticationRequired:
+            await syncScheduler.setAuthenticated(false)
+            await workspaceCoordinator.cancelAllWork()
+            await publishAuthState(outcome.state, preferences: prefs)
+
+        case .signedOut:
+            currentSignedInLogin = nil
+            await syncScheduler.setAuthenticated(false)
+            await workspaceCoordinator.resetForSignOutOrAccountSwitch()
+            currentState.workspace = WorkspaceCoreState()
+            currentState.action = .idle
+            await publishAuthState(.signedOut, preferences: prefs)
+
+        case .unknown, .verifyingDevice:
+            await publishAuthState(outcome.state, preferences: prefs)
+        }
+    }
+
+    private func publishAuthState(_ auth: AuthState, preferences: AppPreferences) async {
+        currentState.auth = auth
+        currentState.preferences = preferences
+        currentState.activity = await activityCoordinator.reloadedState()
+        await publishState()
+    }
+
+    func publishState() async {
+        currentState.snoozedTasks = (try? await userStateStore.allActiveSnoozes(now: now())) ?? []
+        await onStateChange(currentState)
+    }
+}

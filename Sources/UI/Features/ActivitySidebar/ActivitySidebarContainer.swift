@@ -19,7 +19,7 @@ struct ActivitySidebarContainer: View {
                 store.send(.copyActivityLog)
             },
             onClearLog: {
-                store.expandedActivityEntryIDs.removeAll()
+                store.collapseAllActivityEntries()
                 store.send(.clearActivityLog)
             },
             onClose: {

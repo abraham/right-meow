@@ -57,20 +57,20 @@ package final class AppUIStore {
     package private(set) var startupFailure: StartupFailureDisplay?
     package private(set) var isRetryingStartup: Bool = false
 
-    package var dismissedWarningSignature: String?
-    package var isWorkspaceSwitcherPresented: Bool = false
-    package var didRecentlyCopyDeviceCode: Bool = false
+    package private(set) var dismissedWarningSignature: String?
+    package private(set) var isWorkspaceSwitcherPresented: Bool = false
+    package private(set) var didRecentlyCopyDeviceCode: Bool = false
 
     // Screens 9–12 transient overlay state
-    package var inlineComposer: InlineComposerState?
-    package var closeReopenConfirmation: CloseReopenConfirmationState?
-    package var undoReopenToast: UndoReopenToastState?
-    package var copilotDelegation: CopilotDelegationSheetState?
-    package var isSnoozePopoverPresented: Bool = false
-    package var isManageSnoozedPresented: Bool = false
-    package var snoozedItems: [SnoozedItemDisplay] = []
-    package var expandedActivityEntryIDs: Set<UUID> = []
-    package var didRecentlyCopyActivityLog: Bool = false
+    package private(set) var inlineComposer: InlineComposerState?
+    package private(set) var closeReopenConfirmation: CloseReopenConfirmationState?
+    package private(set) var undoReopenToast: UndoReopenToastState?
+    package private(set) var copilotDelegation: CopilotDelegationSheetState?
+    package private(set) var isSnoozePopoverPresented: Bool = false
+    package private(set) var isManageSnoozedPresented: Bool = false
+    package private(set) var snoozedItems: [SnoozedItemDisplay] = []
+    package private(set) var expandedActivityEntryIDs: Set<UUID> = []
+    package private(set) var didRecentlyCopyActivityLog: Bool = false
 
     private let dispatchHandler: @Sendable (UIIntent) -> Void
     private var copyResetTask: Task<Void, Never>?
@@ -216,6 +216,32 @@ package final class AppUIStore {
         isWorkspaceSwitcherPresented.toggle()
     }
 
+    package func setWorkspaceSwitcherPresented(_ presented: Bool) {
+        isWorkspaceSwitcherPresented = presented
+    }
+
+    package func setSnoozePopoverPresented(_ presented: Bool) {
+        isSnoozePopoverPresented = presented
+    }
+
+    package func toggleSnoozePopover() {
+        isSnoozePopoverPresented.toggle()
+    }
+
+    package func setManageSnoozedPresented(_ presented: Bool) {
+        isManageSnoozedPresented = presented
+    }
+
+    /// Closes every sheet, popover, and composer (Esc). Overlays that are mid-submit stay open.
+    package func dismissAllOverlays() {
+        closeInlineComposer()
+        closeCloseReopenConfirmation()
+        closeCopilotDelegation()
+        isWorkspaceSwitcherPresented = false
+        isSnoozePopoverPresented = false
+        isManageSnoozedPresented = false
+    }
+
     package func openInlineComposer(for card: FocusCardSnapshot, mode: InlineComposerMode) {
         let header =
             card.kind == .pullRequest
@@ -236,6 +262,14 @@ package final class AppUIStore {
         }
     }
 
+    package func setInlineComposerMode(_ mode: InlineComposerMode) {
+        inlineComposer?.mode = mode
+    }
+
+    package func updateInlineComposerDraft(_ text: String) {
+        inlineComposer?.draftText = text
+    }
+
     package func closeInlineComposer() {
         guard !(activeActionOverlay == .inlineComposer && isSubmittingAction) else { return }
         inlineComposer = nil
@@ -252,6 +286,10 @@ package final class AppUIStore {
             repositoryFullName: card.repositoryFullName,
             isClosing: card.isOpen
         )
+    }
+
+    package func setCloseReason(_ reason: CloseReasonOption) {
+        closeReopenConfirmation?.issueCloseReason = reason
     }
 
     package func closeCloseReopenConfirmation() {
@@ -306,6 +344,12 @@ package final class AppUIStore {
         } else if shouldLoadWorkspaceRepos {
             send(.loadCopilotRepositories)
         }
+    }
+
+    package func updateCopilotDelegation(_ mutate: (inout CopilotDelegationSheetState) -> Void) {
+        guard var updated = copilotDelegation else { return }
+        mutate(&updated)
+        copilotDelegation = updated
     }
 
     package func closeCopilotDelegation() {
@@ -433,6 +477,10 @@ package final class AppUIStore {
             guard !Task.isCancelled else { return }
             self?.didRecentlyCopyDeviceCode = false
         }
+    }
+
+    package func collapseAllActivityEntries() {
+        expandedActivityEntryIDs.removeAll()
     }
 
     package func toggleExpandedActivityEntry(_ id: UUID) {

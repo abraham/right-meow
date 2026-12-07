@@ -178,7 +178,8 @@ right-meow/
 ├── Package.swift                  # Local Swift packages enforcing strict module import boundaries
 ├── RightMeow.xcodeproj            # macOS .app target + XCUITest target linking local Swift packages
 ├── Sources/
-│   ├── Domain/                    # Pure models, AsyncState, deduplication, prioritization engine
+│   ├── Domain/                    # Pure models by topic: Auth/, Activity/, Preferences/, Workspace/, Tasks/,
+│   │                              # Ranking/ (prioritization engine), AI/, State/ (AsyncState, ActionState), Support/
 │   ├── GitHubAPI/                 # Auth, batched GraphQL, conditional REST, Copilot APIs, actions
 │   ├── Storage/                   # GRDB/SQLite stores, blob LRU cache, Keychain, redacted ActivityLog
 │   ├── AI/                        # Disabled, Apple Foundation Models, isolated Copilot SDK pipeline

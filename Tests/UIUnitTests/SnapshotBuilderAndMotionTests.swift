@@ -3,8 +3,8 @@ import Foundation
 import Testing
 import UI
 
-@Suite("UI Unit Scaffold Tests")
-struct UIUnitScaffoldTests {
+@Suite("DisplaySnapshotBuilder & Motion")
+struct SnapshotBuilderAndMotionTests {
     @Test("DisplaySnapshotBuilder builds FocusQueueSnapshot off-main")
     func snapshotBuilderRunsOffMain() async {
         let item = TaskItem(

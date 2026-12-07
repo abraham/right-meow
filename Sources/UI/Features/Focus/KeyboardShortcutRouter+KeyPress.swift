@@ -61,16 +61,11 @@ extension KeyboardShortcutRouter {
         case .openCopilotDelegation:
             store.openCopilotDelegation(for: focusedCard)
         case .toggleSnoozePopover:
-            store.isSnoozePopoverPresented.toggle()
+            store.toggleSnoozePopover()
         case .skipFocusedTask:
             store.send(.skipFocusedTask)
         case .dismissOverlay:
-            store.closeInlineComposer()
-            store.closeCloseReopenConfirmation()
-            store.closeCopilotDelegation()
-            store.isWorkspaceSwitcherPresented = false
-            store.isSnoozePopoverPresented = false
-            store.isManageSnoozedPresented = false
+            store.dismissAllOverlays()
         }
         return .handled
     }

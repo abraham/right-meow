@@ -4,8 +4,8 @@ import GitHubAPI
 import TestSupport
 import Testing
 
-@Suite("GitHubAPI Scaffold Tests")
-struct GitHubAPIScaffoldTests {
+@Suite("GitHubClient facade")
+struct GitHubClientTests {
     @Test("GitHubClient runs off-main without hitting live network")
     func clientRunsOffMain() async throws {
         let client = GitHubClient(

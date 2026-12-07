@@ -2,6 +2,8 @@ import Foundation
 import Domain
 import GitHubAPI
 import Storage
+import AppCore
+import AppComposition
 
 /// Strict offline HTTP transport for `--uitesting` scenarios; fails immediately on unscripted requests.
 actor ScriptedUITestingTransport: HTTPTransport {
@@ -51,6 +53,30 @@ struct UITestingSeededContext: Sendable {
     let urlOpener: RecordingURLOpener
     let clipboardCopier: RecordingClipboardCopier
     let fixedDate: Date
+
+    func makeDependencies() -> AppDependencies {
+        let fixedDate = fixedDate
+        return AppDependencies(
+            configuration: AppConfiguration(
+                oauthClientID: "uitesting-client",
+                isUITesting: true,
+                enableBackgroundPolling: false
+            ),
+            transport: transport,
+            cacheStore: cacheStore,
+            validatorStore: validatorStore,
+            blobStore: blobStore,
+            userStateStore: userStateStore,
+            activityLogStore: activityLogStore,
+            tokenStore: tokenStore,
+            preferencesStore: preferencesStore,
+            urlOpener: urlOpener,
+            clipboardCopier: clipboardCopier,
+            now: { fixedDate },
+            requestRetrySleep: { _ in },
+            coordinatorSleep: { _ in try await Task.sleep(for: .seconds(60)) }
+        )
+    }
 }
 
 enum UITestingFixtureSeeder {

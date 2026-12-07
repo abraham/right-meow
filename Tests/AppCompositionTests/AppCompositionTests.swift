@@ -1,0 +1,250 @@
+import Foundation
+import Testing
+import Domain
+import GitHubAPI
+import Storage
+import AppCore
+import UI
+@testable import AppComposition
+
+@Suite("IntentTranslator")
+struct IntentTranslatorTests {
+    private let taskID = TaskCanonicalID("issue:acme-org/payments#884")
+
+    private func submission(
+        taskID: TaskCanonicalID?,
+        mode: CopilotDelegationMode,
+        repository: String = "acme-org/payments"
+    ) -> CopilotDelegationSubmission {
+        CopilotDelegationSubmission(
+            taskID: taskID,
+            mode: mode,
+            targetRepository: repository,
+            baseBranch: "main",
+            model: "gpt-5.4",
+            customAgent: "triage",
+            instructionsOrPrompt: "Fix the webhook"
+        )
+    }
+
+    @Test("Copilot lookups route to the bridge instead of AppCore")
+    func copilotLookupsRouteToBridge() {
+        #expect(
+            IntentTranslator.route(for: .prepareCopilotDelegation(owner: "acme-org", repo: "payments"))
+                == .prepareCopilotDelegation(owner: "acme-org", repo: "payments")
+        )
+        #expect(IntentTranslator.route(for: .loadCopilotRepositories) == .loadCopilotRepositories)
+    }
+
+    @Test(
+        "PR review composer modes map to GitHub review events",
+        arguments: [
+            (InlineComposerMode.approve, ReviewEvent.approve),
+            (.requestChanges, .requestChanges),
+            (.commentOnly, .comment),
+        ]
+    )
+    func reviewModesMapToEvents(mode: InlineComposerMode, event: ReviewEvent) {
+        #expect(
+            IntentTranslator.route(for: .submitPRReview(taskID: taskID, mode: mode, body: "LGTM"))
+                == .core(.submitPRReview(taskID: taskID, event: event, body: "LGTM"))
+        )
+    }
+
+    @Test("Close reasons map to issue state reasons")
+    func closeReasonsMap() {
+        #expect(
+            IntentTranslator.route(for: .confirmCloseOrReopen(taskID: taskID, isClosing: true, reason: .notPlanned))
+                == .core(.closeOrReopenTask(taskID: taskID, isClosing: true, issueReason: .notPlanned))
+        )
+        #expect(
+            IntentTranslator.route(for: .confirmCloseOrReopen(taskID: taskID, isClosing: false, reason: nil))
+                == .core(.closeOrReopenTask(taskID: taskID, isClosing: false, issueReason: nil))
+        )
+    }
+
+    @Test("Assigning an issue to Copilot carries every sheet field")
+    func assignIssueCarriesFields() {
+        let route = IntentTranslator.route(
+            for: .submitCopilotDelegation(submission(taskID: taskID, mode: .assignIssue(issueNumber: 884)))
+        )
+        #expect(
+            route == .core(
+                .assignIssueToCopilot(
+                    taskID: taskID,
+                    assignment: CopilotIssueAssignment(
+                        targetRepo: "acme-org/payments",
+                        baseBranch: "main",
+                        customInstructions: "Fix the webhook",
+                        customAgent: "triage",
+                        model: "gpt-5.4"
+                    )
+                )
+            )
+        )
+    }
+
+    @Test("Assigning without a selected issue is rejected visibly and keeps the draft")
+    func assignWithoutTaskIsRejected() {
+        let route = IntentTranslator.route(
+            for: .submitCopilotDelegation(submission(taskID: nil, mode: .assignIssue(issueNumber: 884)))
+        )
+        guard case .core(.rejectInvalidRequest(_, let message, let draft)) = route else {
+            Issue.record("Expected rejectInvalidRequest, got \(route)")
+            return
+        }
+        #expect(message.contains("No issue"))
+        #expect(draft == "Fix the webhook")
+    }
+
+    @Test("Standalone Copilot task splits owner/repo and requests a pull request")
+    func standaloneTaskSplitsRepository() {
+        let route = IntentTranslator.route(
+            for: .submitCopilotDelegation(submission(taskID: nil, mode: .standaloneTask))
+        )
+        #expect(
+            route == .core(
+                .startStandaloneCopilotTask(
+                    owner: "acme-org",
+                    repo: "payments",
+                    request: StartCopilotTaskRequest(
+                        prompt: "Fix the webhook",
+                        baseRef: "main",
+                        model: "gpt-5.4",
+                        customAgent: "triage",
+                        createPullRequest: true
+                    )
+                )
+            )
+        )
+    }
+
+    @Test(
+        "Malformed repositories are rejected visibly instead of becoming a refresh",
+        arguments: ["", "payments", "acme-org/", "/payments", "acme-org/payments/extra", "acme-org//payments"]
+    )
+    func malformedRepositoryIsRejected(repository: String) {
+        let route = IntentTranslator.route(
+            for: .submitCopilotDelegation(submission(taskID: nil, mode: .standaloneTask, repository: repository))
+        )
+        guard case .core(.rejectInvalidRequest(_, let message, let draft)) = route else {
+            Issue.record("Expected rejectInvalidRequest for '\(repository)', got \(route)")
+            return
+        }
+        #expect(message.contains("owner/name"))
+        #expect(draft == "Fix the webhook")
+    }
+}
+
+@Suite("DisplaySnapshotMapper")
+struct DisplaySnapshotMapperTests {
+    private let now = Date(timeIntervalSince1970: 1_796_558_400)
+    private let scope = WorkspaceScope.organization(login: "acme-org")
+    private let builder = DisplaySnapshotBuilder()
+    private let mapper = DisplaySnapshotMapper()
+
+    private func makeRankedPR() -> RankedTask {
+        RankedTask(
+            item: TaskItem(
+                canonicalID: TaskCanonicalID("pr:acme-org/payments#418"),
+                repoOwner: "acme-org",
+                repoName: "payments",
+                kind: .pullRequest,
+                number: 418,
+                title: "Fix race",
+                url: URL(string: "https://github.com/acme-org/payments/pull/418")!,
+                authorLogin: "sara",
+                sources: [.reviewRequestedDirectly],
+                updatedAt: now.addingTimeInterval(-3_600)
+            ),
+            deterministicScore: 80
+        )
+    }
+
+    @Test("Focused detail fields reach the focus card builder")
+    func focusedDetailIsForwarded() {
+        let ranked = makeRankedPR()
+        let metadata = LoadMetadata(isRefreshing: true, lastUpdated: now, isFromCache: true)
+        let core = AppCoreSnapshot(
+            workspace: WorkspaceCoreState(
+                activeScope: scope,
+                loadState: .success(FocusQueueState(scope: scope, rankedTasks: [ranked], snoozedCount: 2), metadata: metadata),
+                focusedDetail: FocusedTaskDetailCore(
+                    taskID: ranked.id,
+                    headRefName: "fix-race",
+                    baseRefName: "main",
+                    failingCheckNames: ["lint", "unit"],
+                    latestCommentAuthor: "sara",
+                    latestCommentBody: "Ping",
+                    latestCommentUpdatedAt: now,
+                    bodyMarkdown: "**Body**"
+                )
+            )
+        )
+
+        let expectedQueue = builder.buildFocusQueue(
+            scope: scope,
+            rankedTasks: [ranked],
+            snoozedCount: 2,
+            focusedDetail: FocusedTaskDetailInput(
+                headRefName: "fix-race",
+                baseRefName: "main",
+                failingCheckNames: ["lint", "unit"],
+                latestCommentAuthor: "sara",
+                latestCommentBody: "Ping",
+                latestCommentUpdatedAt: now,
+                bodyMarkdown: "**Body**"
+            ),
+            now: now
+        )
+
+        let display = mapper.displaySnapshot(from: core, now: now)
+        #expect(display.workspaceState == .success(expectedQueue, metadata: metadata))
+        #expect(display.activeScope == scope)
+    }
+
+    @Test("Workspace failures keep the previous queue, error copy, and retry descriptor")
+    func failureKeepsPreviousQueue() {
+        let ranked = makeRankedPR()
+        let retry = RetryDescriptor(label: "Retry", kind: .refresh)
+        let core = AppCoreSnapshot(
+            workspace: WorkspaceCoreState(
+                activeScope: scope,
+                loadState: .failure(
+                    WorkspaceErrorDisplay(title: "Offline", message: "Check your connection"),
+                    previous: FocusQueueState(scope: scope, rankedTasks: [ranked]),
+                    retry: retry
+                )
+            )
+        )
+
+        let display = mapper.displaySnapshot(from: core, now: now)
+        let expectedPrevious = builder.buildFocusQueue(scope: scope, rankedTasks: [ranked], snoozedCount: 0, now: now)
+        #expect(
+            display.workspaceState == .failure(
+                UIErrorDisplay(title: "Offline", message: "Check your connection"),
+                previous: expectedPrevious,
+                retry: retry
+            )
+        )
+    }
+
+    @Test("Snoozed tasks are labeled with their workspace title")
+    func snoozedTasksCarryScopeTitle() {
+        let core = AppCoreSnapshot(
+            snoozedTasks: [
+                SnoozedTask(
+                    canonicalID: TaskCanonicalID("issue:abraham/dotfiles#3"),
+                    scope: .personal(ownerLogin: "abraham"),
+                    title: "Tidy zshrc",
+                    snoozedAt: now,
+                    snoozedUntil: now.addingTimeInterval(3_600)
+                ),
+            ]
+        )
+
+        let items = mapper.displaySnapshot(from: core, now: now).snoozedItems
+        #expect(items.map(\.title) == ["Tidy zshrc"])
+        #expect(items.map(\.scopeTitle) == ["Personal (abraham)"])
+    }
+}

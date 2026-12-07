@@ -58,9 +58,14 @@ let package = Package(
             dependencies: ["Domain"],
             swiftSettings: strictConcurrencySettings
         ),
+        .target(
+            name: "AppComposition",
+            dependencies: ["Domain", "GitHubAPI", "Storage", "AI", "AppCore", "UI"],
+            swiftSettings: strictConcurrencySettings
+        ),
         .executableTarget(
             name: "RightMeowApp",
-            dependencies: ["Domain", "GitHubAPI", "Storage", "AI", "AppCore", "UI"],
+            dependencies: ["Domain", "GitHubAPI", "Storage", "AI", "AppCore", "UI", "AppComposition"],
             swiftSettings: strictConcurrencySettings
         ),
         .testTarget(
@@ -91,6 +96,11 @@ let package = Package(
         .testTarget(
             name: "UIUnitTests",
             dependencies: ["UI", "Domain"],
+            swiftSettings: strictConcurrencySettings
+        ),
+        .testTarget(
+            name: "AppCompositionTests",
+            dependencies: ["AppComposition", "AppCore", "UI", "Domain", "GitHubAPI", "Storage"],
             swiftSettings: strictConcurrencySettings
         ),
         .testTarget(

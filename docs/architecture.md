@@ -27,13 +27,19 @@ This document is the architectural backbone of **Right Meow**. Every subsystem h
 
 ## 2. System Topology & Module Boundaries
 
-Right Meow is organized as a **strict acyclic dependency graph** of Swift modules. Business rules (`Domain`) sit at the center with zero framework or I/O dependencies; infrastructure adapters (`GitHubAPI`, `Storage`, `AI`) sit at the edges behind `Sendable` protocols; `AppCore` orchestrates workflows; `UI` renders pre-built immutable snapshots; and `RightMeowApp` is the sole composition root that wires concrete implementations together.
+Right Meow is organized as a **strict acyclic dependency graph** of Swift modules. Business rules (`Domain`) sit at the center with zero framework or I/O dependencies; infrastructure adapters (`GitHubAPI`, `Storage`, `AI`) sit at the edges behind `Sendable` protocols; `AppCore` orchestrates workflows; `UI` renders pre-built immutable snapshots; `AppComposition` is the testable composition root that wires concrete implementations together and bridges `AppCore` ↔ `UI`; and `RightMeowApp` is the thin executable that picks production or `--uitesting` dependencies and owns app lifecycle.
 
 ```text
                        ┌────────────────────────────────────┐
                        │    RightMeowApp (macOS Target)     │
-                       │  Composition Root · DI · Lifecycle │
-                       │  Prod vs. --uitesting Wiring       │
+                       │  @main · Scenes · Lifecycle        │
+                       │  Prod vs. --uitesting Dependencies │
+                       └─────────────────┬──────────────────┘
+                                         │
+                       ┌─────────────────▼──────────────────┐
+                       │           AppComposition           │
+                       │  ContainerFactory · AppCoreBridge  │
+                       │  IntentTranslator · SnapshotMapper │
                        └───────┬────────────────────┬───────┘
                                │                    │
                 ┌──────────────▼───────┐    ┌───────▼──────────────┐
@@ -70,7 +76,8 @@ Right Meow is organized as a **strict acyclic dependency graph** of Swift module
 | **`AI`** | `Domain`, `Foundation`, optional `FoundationModels` | `GitHubAPI`, `Storage`, `UI`, `SwiftUI` | Background actors + out-of-process helper (Tier 2) |
 | **`AppCore`** | `Domain` + protocol interfaces (`GitHubAPI`, `Storage`, `AI`) | `SwiftUI`, `AppKit`, raw SQL/Keychain/`URLSession` | Background actors & structured concurrency coordinators |
 | **`UI`** | `Domain`, `SwiftUI`, `AppKit` (minimal macOS chrome) | `GitHubAPI`, `Storage`, `AI`, raw networking/DB | `@MainActor` rendering stores + non-isolated `DisplaySnapshotBuilder` |
-| **`RightMeowApp`** | All modules (Composition Root only) | Business logic, ranking rules, direct API calls | App startup, menu commands, graceful shutdown |
+| **`AppComposition`** | All library modules (Composition Root) | Business logic, ranking rules, SwiftUI views | `AppCoreBridge` actor; pure `IntentTranslator` (`UIIntent` → `AppIntent`) & off-main `DisplaySnapshotMapper` (`AppCoreSnapshot` → `AppDisplaySnapshot`) |
+| **`RightMeowApp`** | `AppComposition`, `AppCore`, `UI` + `--uitesting` fixtures | Business logic, wiring, intent/snapshot translation | App startup, menu commands, graceful shutdown |
 
 ---
 
@@ -175,7 +182,8 @@ right-meow/
 │   ├── AI/                        # Disabled, Apple Foundation Models, isolated Copilot SDK pipeline
 │   ├── AppCore/                   # Background coordinators, SWR sync, write-through orchestration
 │   ├── UI/                        # Thin SwiftUI views, @MainActor stores, DisplaySnapshotBuilder, Motion
-│   └── RightMeowApp/              # Composition Root (DI wiring for prod & --uitesting scenarios)
+│   ├── AppComposition/            # Composition Root: AppDependencies, AppContainerFactory, AppCoreBridge, translators
+│   └── RightMeowApp/              # @main executable: scenes, lifecycle, prod vs. --uitesting dependency selection
 ├── Features/                      # Living Cucumber Gherkin .feature specifications
 ├── Tests/
 │   ├── DomainTests/
@@ -184,6 +192,7 @@ right-meow/
 │   ├── AITests/
 │   ├── AppCoreTests/
 │   ├── UIUnitTests/
+│   ├── AppCompositionTests/       # UIIntent → AppIntent and AppCoreSnapshot → AppDisplaySnapshot translation
 │   ├── FeatureTests/              # Headless Cucumber runner driving real AppCore vertical slice
 │   ├── UITests/                   # Lean macOS XCUITest smoke suite (--uitesting fixtures)
 │   └── Fixtures/                  # Sanitized, secret-checked JSON payloads

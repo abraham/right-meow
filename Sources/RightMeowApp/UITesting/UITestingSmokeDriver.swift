@@ -4,6 +4,7 @@ import SwiftUI
 import Domain
 import AppCore
 import UI
+import AppComposition
 
 struct SmokeScenarioResult: Encodable {
     let scenario: String
@@ -72,15 +73,14 @@ enum UITestingSmokeDriver {
         var checks: [String] = []
 
         do {
-            let bridge = AppCoreBridge(
-                launchOptions: UITestingLaunchOptions(
-                    isUITesting: true,
-                    scenario: scenario,
-                    unknownScenarioName: nil,
-                    smokeVerify: true,
-                    reduceMotion: reduceMotion
-                )
+            let launchOptions = UITestingLaunchOptions(
+                isUITesting: true,
+                scenario: scenario,
+                unknownScenarioName: nil,
+                smokeVerify: true,
+                reduceMotion: reduceMotion
             )
+            let bridge = AppCoreBridge()
             let store = AppUIStore { intent in
                 bridge.enqueue(intent)
             }
@@ -89,7 +89,8 @@ enum UITestingSmokeDriver {
             let hostingView = NSHostingView(rootView: RootView(store: store))
             hostingView.frame = NSRect(x: 0, y: 0, width: 960, height: 680)
 
-            await bridge.start(attaching: store)
+            let dependencies = await AppDependencies.forLaunch(launchOptions)
+            await bridge.start(with: dependencies, attaching: store)
             renderPass(hostingView)
 
             switch scenario {

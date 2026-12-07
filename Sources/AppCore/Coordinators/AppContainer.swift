@@ -531,6 +531,13 @@ public actor AppContainer: AppCoreDriving {
 
         case .resetActionState:
             await actionCoordinator.resetToIdle()
+
+        case .rejectInvalidRequest(let summary, let message, let preservedDraft):
+            await actionCoordinator.rejectInvalidRequest(
+                summary: summary,
+                message: message,
+                preservedDraft: preservedDraft
+            )
         }
     }
 

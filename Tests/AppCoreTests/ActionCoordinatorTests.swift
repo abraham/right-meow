@@ -273,4 +273,36 @@ struct ActionCoordinatorTests {
         await coordinator.unsnooze(canonicalID: issue.canonicalID)
         #expect(try await userDB.activeSnoozes(scope: scope, now: now).isEmpty)
     }
+
+    @Test("Requests rejected before reaching GitHub surface as non-retryable failures, keep the draft, and log an error")
+    func rejectedRequestSurfacesFailure() async throws {
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let advances = AdvanceCounter()
+        let coordinator = ActionCoordinator(
+            actionClient: StubActionClient(),
+            syncClient: StubCapabilitySyncClient(capability: RepoCapability(repoFullName: "acme-org/payments", copilotAvailable: true)),
+            cacheStore: cacheDB,
+            validatorStore: cacheDB,
+            userStateStore: userDB,
+            activityLogStore: userDB,
+            onPostActionAdvance: { await advances.increment() },
+            now: { self.now }
+        )
+
+        await coordinator.rejectInvalidRequest(
+            summary: "Starting Copilot task failed",
+            message: "“payments” isn’t a valid repository.",
+            preservedDraft: "Fix the webhook"
+        )
+
+        #expect(
+            await coordinator.currentState()
+                == .failed(ActionErrorDisplay(message: "“payments” isn’t a valid repository.", isRetryable: false), preservedDraft: "Fix the webhook")
+        )
+        #expect(await advances.count == 0)
+        let entry = try #require(try await userDB.recentEntries(filter: .errors, limit: 10).first)
+        #expect(entry.summary == "Starting Copilot task failed")
+        #expect(entry.endpointOrAction == "Local.validation")
+    }
 }

@@ -63,6 +63,8 @@ package final class AppUIStore {
 
     // Screens 9–12 transient overlay state
     package private(set) var inlineComposer: InlineComposerState?
+    /// Composer whose unsaved draft Esc asked to discard; the prompt only shows while that composer is still open.
+    private var pendingDraftDiscardTaskID: TaskCanonicalID?
     package private(set) var closeReopenConfirmation: CloseReopenConfirmationState?
     package private(set) var undoReopenToast: UndoReopenToastState?
     package private(set) var copilotDelegation: CopilotDelegationSheetState?
@@ -232,8 +234,32 @@ package final class AppUIStore {
         isManageSnoozedPresented = presented
     }
 
-    /// Closes every sheet, popover, and composer (Esc). Overlays that are mid-submit stay open.
+    package var isDiscardDraftConfirmationPresented: Bool {
+        pendingDraftDiscardTaskID != nil && pendingDraftDiscardTaskID == inlineComposer?.taskID
+    }
+
+    /// Esc: closes every sheet, popover, and composer. Overlays that are mid-submit stay open, and a composer
+    /// holding an unsaved draft asks for confirmation (`confirmDiscardDraft` / `cancelDiscardDraft`) first.
     package func dismissAllOverlays() {
+        if let composer = inlineComposer, !(activeActionOverlay == .inlineComposer && isSubmittingAction),
+            !composer.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
+            pendingDraftDiscardTaskID = composer.taskID
+            return
+        }
+        dismissAllOverlaysDiscardingDraft()
+    }
+
+    package func confirmDiscardDraft() {
+        pendingDraftDiscardTaskID = nil
+        dismissAllOverlaysDiscardingDraft()
+    }
+
+    package func cancelDiscardDraft() {
+        pendingDraftDiscardTaskID = nil
+    }
+
+    private func dismissAllOverlaysDiscardingDraft() {
         closeInlineComposer()
         closeCloseReopenConfirmation()
         closeCopilotDelegation()
@@ -253,6 +279,7 @@ package final class AppUIStore {
             inlineComposer = existing
         } else {
             resetStaleActionStateIfNeeded(for: .inlineComposer)
+            pendingDraftDiscardTaskID = nil
             inlineComposer = InlineComposerState(
                 taskID: card.id,
                 headerTitle: header,
@@ -273,6 +300,7 @@ package final class AppUIStore {
     package func closeInlineComposer() {
         guard !(activeActionOverlay == .inlineComposer && isSubmittingAction) else { return }
         inlineComposer = nil
+        pendingDraftDiscardTaskID = nil
         resetStaleActionStateIfNeeded(for: .inlineComposer)
     }
 

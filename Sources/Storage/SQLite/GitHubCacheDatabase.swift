@@ -19,7 +19,7 @@ package final class GitHubCacheDatabase: GitHubCacheStore, HTTPValidatorStore, S
             StoragePaths.applyOwnerOnlyPermissions(to: databaseURL)
             self.writer = pool
             self.didSelfHealOnOpen = false
-        } catch {
+        } catch let error as DatabaseError where Self.isRebuildableOpenFailure(error) {
             // Rebuildable cache: delete corrupted SQLite + WAL/SHM + optional blobs and recreate cleanly.
             Self.removeDatabaseFiles(at: databaseURL, blobsDirectoryURL: blobsDirectoryURL)
             let pool = try Self.openAndMigratePool(at: databaseURL)
@@ -27,6 +27,17 @@ package final class GitHubCacheDatabase: GitHubCacheStore, HTTPValidatorStore, S
             self.writer = pool
             self.didSelfHealOnOpen = true
         }
+    }
+
+    /// Corruption and failed migrations are fixed by rebuilding. Environmental failures (busy/locked by another
+    /// process, disk full, I/O, permissions) are not, so they are rethrown for the storage recovery screen instead
+    /// of deleting a database that may be fine.
+    private static func isRebuildableOpenFailure(_ error: DatabaseError) -> Bool {
+        let environmental: [ResultCode] = [
+            .SQLITE_BUSY, .SQLITE_LOCKED, .SQLITE_IOERR, .SQLITE_FULL, .SQLITE_CANTOPEN, .SQLITE_PERM,
+            .SQLITE_READONLY, .SQLITE_NOMEM, .SQLITE_INTERRUPT, .SQLITE_AUTH, .SQLITE_NOLFS,
+        ]
+        return !environmental.contains(error.resultCode)
     }
 
     package init(inMemory: Bool = true) throws {

@@ -43,6 +43,7 @@ Right Meow is structured around strict module boundaries (`Domain`, `GitHubAPI`,
 | **`AITests`** | `DisabledProvider` no-op, prompt-injection framing & closed-world output rejection, outbound `SecretScrubber`, per-org/private-repo privacy gate, deterministic SHA-256 memoization, timeouts/cancellation, circuit breaker state machine, Tier 2 JSON-RPC process supervisor & crash recovery. | `StubModelProvider` + `MockJSONRPCTransport` + `TestClock` |
 | **`AppCoreTests`** | `AsyncState` transitions (`.initial` → `.loading` → `.success(refreshing/partialWarnings/empty)` / `.failure(previous)`), per-action `ActionState` (`.confirming` → `.submitting` → `.succeeded` / `.failed` with draft preservation), focus pin lock, monotonic epoch cancellation on rapid workspace switches. | `:memory:` `Storage` + `MockHTTPTransport` + `TestClock` |
 | **`UIUnitTests`** | `DisplaySnapshotBuilder` off-main execution (`!Thread.isMainThread`), Markdown/date formatting stability, exhaustive `AsyncContentView` state rendering matrix, Reduce Motion `Motion` token fallback. | Static `Domain` fixtures |
+| **`AppCompositionTests`** | `IntentTranslator` (`UIIntent` → `AppIntent`, including visible `rejectInvalidRequest` for malformed Copilot delegation submissions) and `DisplaySnapshotMapper` (`AppCoreSnapshot` → `AppDisplaySnapshot`, focused-detail forwarding, `.failure(previous)` preservation). | Static `Domain`/`AppCore` value fixtures |
 
 ---
 
@@ -227,7 +228,7 @@ Keep `XCUITest` intentionally small (5–8 high-signal scenarios) so it validate
 
 | Command | Scope | Target Runtime |
 | :--- | :--- | ---: |
-| `make test` | `DomainTests`, `GitHubAPITests`, `StorageTests`, `AITests`, `AppCoreTests`, `UIUnitTests` | `< 5 s` |
+| `make test` | `DomainTests`, `GitHubAPITests`, `StorageTests`, `AITests`, `AppCoreTests`, `UIUnitTests`, `AppCompositionTests` | `< 5 s` |
 | `make features` | All Cucumber `Features/*.feature` specs + `build/cucumber-report.json` | `< 5 s` |
 | `make ui-smoke` | Build `RightMeow.app` + run `XCUITest` smoke suite (`--uitesting`) | `< 45 s` |
 | `make check-fixtures` | Verify zero tokens/secrets in fixtures and valid Gherkin syntax | `< 2 s` |

@@ -1,0 +1,51 @@
+public import GitHubAPI
+public import AppCore
+
+/// Single place that builds the GitHub clients and `AppContainer` from `AppDependencies`,
+/// so production and `--uitesting` launches share identical wiring.
+public enum AppContainerFactory {
+    public static func makeContainer(
+        dependencies: AppDependencies,
+        traceHandler: @escaping @Sendable (APITraceEvent) async -> Void = { _ in }
+    ) -> AppContainer {
+        let configuration = dependencies.configuration
+        let tokenStore = dependencies.tokenStore
+
+        let executor = GitHubRequestExecutor(
+            transport: dependencies.transport,
+            rateLimitTracker: RateLimitTracker(),
+            tokenProvider: { try? await tokenStore.loadSession()?.accessToken },
+            appVersion: configuration.appVersion,
+            traceHandler: traceHandler,
+            sleep: dependencies.requestRetrySleep,
+            now: dependencies.now
+        )
+        let authClient = GitHubAuthClient(
+            transport: dependencies.transport,
+            clientID: configuration.oauthClientID,
+            appVersion: configuration.appVersion,
+            traceHandler: traceHandler
+        )
+        let syncClient = GitHubSyncClient(executor: executor, now: dependencies.now)
+        let actionClient = GitHubActionClient(executor: executor, now: dependencies.now)
+
+        return AppContainer(
+            configuration: configuration,
+            authClient: authClient,
+            syncClient: syncClient,
+            actionClient: actionClient,
+            cacheStore: dependencies.cacheStore,
+            validatorStore: dependencies.validatorStore,
+            blobStore: dependencies.blobStore,
+            userStateStore: dependencies.userStateStore,
+            preferencesStore: dependencies.preferencesStore,
+            activityLogStore: dependencies.activityLogStore,
+            tokenStore: tokenStore,
+            urlOpener: dependencies.urlOpener,
+            clipboardCopier: dependencies.clipboardCopier,
+            aiPipeline: dependencies.aiPipeline,
+            sleep: dependencies.coordinatorSleep,
+            now: dependencies.now
+        )
+    }
+}

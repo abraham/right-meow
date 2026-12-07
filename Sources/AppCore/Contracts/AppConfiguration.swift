@@ -61,4 +61,6 @@ public enum AppIntent: Equatable, Sendable {
     case snoozeTask(taskID: TaskCanonicalID, until: Date)
     case unsnoozeTask(TaskCanonicalID)
     case resetActionState
+    /// A UI request that failed validation before reaching GitHub; surfaced as a failed action instead of being dropped.
+    case rejectInvalidRequest(summary: String, message: String, preservedDraft: String?)
 }

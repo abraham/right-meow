@@ -510,6 +510,24 @@ public actor ActionCoordinator {
         await onPostActionAdvance()
     }
 
+    // MARK: - Rejected Requests
+
+    public func rejectInvalidRequest(summary: String, message: String, preservedDraft: String?) async {
+        assertNotMainThread()
+        guard !isSubmitting else { return }
+        await activityLogStore.append(
+            ActivityEntry(
+                timestamp: now(),
+                category: .action,
+                summary: summary,
+                endpointOrAction: "Local.validation",
+                outcome: .error,
+                redactedDetails: message
+            )
+        )
+        await emit(.failed(ActionErrorDisplay(message: message, isRetryable: false), preservedDraft: preservedDraft))
+    }
+
     // MARK: - Helpers
 
     private func emit(_ newState: ActionState) async {

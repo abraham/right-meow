@@ -535,4 +535,68 @@ struct ActionFlowsUITests {
             onDismiss: {}
         )
     }
+
+    @Test("Merge sheet opens only for mergeable PRs, preselects the default method, and closes after merging")
+    @MainActor
+    func mergeConfirmationFlow() {
+        final class IntentBox: @unchecked Sendable {
+            var intents: [UIIntent] = []
+        }
+        let box = IntentBox()
+        let store = AppUIStore { box.intents.append($0) }
+        let blocked = makeCard(kind: .pullRequest, number: 417)
+        let mergeable = FocusCardSnapshot(
+            id: TaskCanonicalID("pr:acme-org/payments#418"),
+            kind: .pullRequest,
+            kindLabel: "PR #418",
+            repositoryFullName: "acme-org/payments",
+            number: 418,
+            title: "Fix race",
+            url: URL(string: "https://github.com/acme-org/payments/pull/418")!,
+            canMerge: true,
+            reasons: [],
+            sourceLabels: [],
+            hasUnreadNotification: false
+        )
+
+        store.openMergeConfirmation(for: blocked)
+        #expect(store.mergeConfirmation == nil)
+
+        store.openMergeConfirmation(for: mergeable)
+        #expect(store.mergeConfirmation?.availability == .loading)
+        #expect(
+            box.intents.last
+                == .preparePullRequestMerge(taskID: mergeable.id, owner: "acme-org", repo: "payments", number: 418))
+        #expect(store.mergeConfirmation?.confirmIntent == nil)
+
+        let options = PullRequestMergeOptions(
+            allowedMethods: [.merge, .squash], defaultMethod: .squash, headSHA: "abc")
+        store.applyMergeOptions(options, for: blocked.id)
+        #expect(store.mergeConfirmation?.availability == .loading)
+        store.applyMergeOptions(options, for: mergeable.id)
+        #expect(store.mergeConfirmation?.selectedMethod == .squash)
+        store.setMergeMethod(.rebase)
+        #expect(store.mergeConfirmation?.selectedMethod == .squash)
+        store.setMergeMethod(.merge)
+
+        guard let intent = store.mergeConfirmation?.confirmIntent else {
+            Issue.record("Expected a confirm intent once options loaded and a method was chosen")
+            return
+        }
+        #expect(intent == .confirmMerge(taskID: mergeable.id, method: .merge, expectedHeadSHA: "abc"))
+        store.send(intent)
+        #expect(store.activeActionOverlay == .merge)
+        store.commit(
+            AppDisplaySnapshot(
+                auth: .signedIn(AuthenticatedUser(login: "abraham")),
+                activeScope: .organization(login: "acme-org"),
+                workspaces: [],
+                workspaceState: .initial,
+                actionState: .succeeded(SuccessFeedback(message: "Merged #418")),
+                activityLog: ActivityLogSnapshot()
+            )
+        )
+        #expect(store.mergeConfirmation == nil)
+        #expect(store.undoReopenToast == nil)
+    }
 }

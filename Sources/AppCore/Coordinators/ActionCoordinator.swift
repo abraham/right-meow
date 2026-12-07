@@ -231,6 +231,63 @@ package actor ActionCoordinator {
         }
     }
 
+    /// Merge options for the confirmation sheet; always fetched fresh so the confirmed head commit is current.
+    package func preparePullRequestMerge(owner: String, repo: String, number: Int) async throws
+        -> PullRequestMergeOptions
+    {
+        assertNotMainThread()
+        return try await syncClient.fetchPullRequestMergeOptions(owner: owner, repo: repo, number: number)
+    }
+
+    /// Merges with the confirmed head commit. There is no Undo: a merge can't be reverted from the app.
+    package func mergePullRequest(
+        task: TaskItem,
+        scope: WorkspaceScope,
+        method: MergeMethod,
+        expectedHeadSHA: String,
+        primarySignalID: String? = nil
+    ) async {
+        assertNotMainThread()
+        guard !isSubmitting, task.kind == .pullRequest, let number = task.number else { return }
+        isSubmitting = true
+        defer { isSubmitting = false }
+
+        await emit(.submitting(label: "Merging #\(number)..."))
+        let start = ContinuousClock.now
+        let endpoint = "PUT /repos/\(task.repoOwner)/\(task.repoName)/pulls/\(number)/merge"
+        do {
+            try await actionClient.mergePullRequest(
+                owner: task.repoOwner,
+                repo: task.repoName,
+                number: number,
+                method: method,
+                expectedHeadSHA: expectedHeadSHA
+            )
+            let timestamp = now()
+            try? await cacheStore.applyOptimisticPatch(
+                .setOpenState(canonicalID: task.canonicalID, isOpen: false, updatedAt: timestamp)
+            )
+            try? await validatorStore.invalidate(scope: scope, sourceKind: .authoredPR)
+            await recordActionSuccess(
+                summary: "Merged PR #\(number)",
+                endpoint: endpoint,
+                start: start,
+                primarySignalID: primarySignalID
+            )
+            await markActiveNotificationDoneIfNeeded(for: task, scope: scope)
+            await emit(.succeeded(SuccessFeedback(message: "Merged #\(number)")))
+            await onPostActionAdvance()
+        } catch {
+            await handleMutationFailure(
+                error,
+                summary: "Merging #\(number) failed",
+                endpoint: endpoint,
+                start: start,
+                preservedDraft: nil
+            )
+        }
+    }
+
     package func markNotificationDone(task: TaskItem, scope: WorkspaceScope, primarySignalID: String? = nil) async {
         assertNotMainThread()
         guard !isSubmitting, let threadID = task.notificationThreadID, !threadID.isEmpty else { return }
@@ -695,6 +752,13 @@ package actor ActionCoordinator {
                 return (403, "HTTP 403: \(msg)")
             case .rateLimited(_, _, _):
                 return (429, "GitHub rate limit exceeded. Try again shortly.")
+            case .serverError(409, let msg):
+                // Only merges send an expected head SHA; GitHub answers 409 when the PR moved after confirmation.
+                return (
+                    409,
+                    "HTTP 409: \(msg ?? "Head branch was modified"). The pull request changed after you opened it; "
+                        + "close this and try again to merge the latest commits."
+                )
             case .serverError(let code, let msg):
                 return (code, "HTTP \(code): \(msg ?? "GitHub server error")")
             default:

@@ -174,6 +174,7 @@ Every write action requires explicit user invocation (with UI confirmation for c
 | **Close Issue** | `PATCH /repos/{owner}/{repo}/issues/{number}` | `{ "state": "closed", "state_reason": "completed" \| "not_planned" }` | `200` |
 | **Reopen Issue** | `PATCH /repos/{owner}/{repo}/issues/{number}` | `{ "state": "open" }` | `200` |
 | **Close / Reopen PR** | `PATCH /repos/{owner}/{repo}/pulls/{number}` | `{ "state": "closed" \| "open" }` | `200` |
+| **Merge PR** | `PUT /repos/{owner}/{repo}/pulls/{number}/merge` | `{ "merge_method": "merge" \| "squash" \| "rebase", "sha": "<head commit confirmed in the sheet>" }`. Options come from GraphQL `repository { mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerDefaultMergeMethod pullRequest(number:) { headRefOid } }` when the sheet opens. | `200` (`405` not mergeable or method disallowed; `409` head moved) |
 | **Submit PR Review** | `POST /repos/{owner}/{repo}/pulls/{number}/reviews` | `{ "event": "APPROVE" \| "REQUEST_CHANGES" \| "COMMENT", "body": "<markdown>" }` (`body` required for `REQUEST_CHANGES` and `COMMENT`) | `200` |
 | **Mark Notification Done** | `DELETE /notifications/threads/{thread_id}` | Empty body | `204` |
 | **Assign Issue to Copilot** | `POST /repos/{owner}/{repo}/issues/{number}/assignees` | `{ "assignees": ["copilot-swe-agent[bot]"], "agent_assignment": { "target_repo": "owner/repo", "base_branch": "<branch>", "custom_instructions": "...", "custom_agent": "...", "model": "..." } }` *(omit empty optional fields)* | `201` |
@@ -265,6 +266,7 @@ package protocol GitHubActionProviding: Sendable {
     func postComment(owner: String, repo: String, number: Int, body: String) async throws -> CreatedComment
     func updateIssueState(owner: String, repo: String, number: Int, state: IssueState, reason: IssueStateReason?) async throws
     func updatePullRequestState(owner: String, repo: String, number: Int, state: PRState) async throws
+    func mergePullRequest(owner: String, repo: String, number: Int, method: MergeMethod, expectedHeadSHA: String) async throws
     func submitPullRequestReview(owner: String, repo: String, number: Int, event: ReviewEvent, body: String?) async throws
     func markNotificationDone(threadID: String) async throws
     func assignIssueToCopilot(owner: String, repo: String, number: Int, assignment: CopilotIssueAssignment) async throws

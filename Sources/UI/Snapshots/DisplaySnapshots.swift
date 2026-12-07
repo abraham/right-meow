@@ -74,6 +74,9 @@ package struct FocusCardSnapshot: Identifiable, Equatable, Sendable {
     package let url: URL
     package let isOpen: Bool
     package let isDraft: Bool
+    /// GitHub reports the PR can merge right now (`mergeStateStatus` CLEAN): open, not a draft, no conflicts, and
+    /// branch protection satisfied.
+    package let canMerge: Bool
     package let relativeUpdatedText: String
     package let diffSummary: String?
     package let failingChecksSummary: String?
@@ -96,6 +99,7 @@ package struct FocusCardSnapshot: Identifiable, Equatable, Sendable {
         url: URL,
         isOpen: Bool = true,
         isDraft: Bool = false,
+        canMerge: Bool = false,
         relativeUpdatedText: String = "",
         diffSummary: String? = nil,
         failingChecksSummary: String? = nil,
@@ -117,6 +121,7 @@ package struct FocusCardSnapshot: Identifiable, Equatable, Sendable {
         self.url = url
         self.isOpen = isOpen
         self.isDraft = isDraft
+        self.canMerge = canMerge
         self.relativeUpdatedText = relativeUpdatedText
         self.diffSummary = diffSummary
         self.failingChecksSummary = failingChecksSummary
@@ -517,6 +522,8 @@ package struct DisplaySnapshotBuilder: Sendable {
             url: item.url,
             isOpen: item.isOpen,
             isDraft: item.prHealth?.isDraft ?? false,
+            canMerge: item.kind == .pullRequest && item.isOpen && item.prHealth?.isDraft == false
+                && item.prHealth?.mergeableState == .known(.clean),
             relativeUpdatedText: relativeTime,
             diffSummary: diff,
             failingChecksSummary: failingChecks,

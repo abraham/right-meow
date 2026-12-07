@@ -401,12 +401,13 @@ Single-letter shortcuts are active on the Focus Stage and **automatically suppre
 
 ---
 
-## Screen 10: Consequential Action Confirmation (Close / Reopen)
+## Screen 10: Consequential Action Confirmation (Close / Reopen / Merge)
 
 - **State:** `ActionState.confirming` → `.submitting` → `.succeeded` / `.failed`.
 - **Rules:**
   - Always confirm destructive or state-changing GitHub mutations before sending the API request. Issues include a `Completed` vs. `Not planned` reason toggle; PRs confirm closing/reopening directly.
   - **Reopen entry points:** (1) Closed items surfaced via unread notifications/mentions show `[ Reopen Issue ]` / `[ Reopen PR ]` directly on the Focus Card; (2) immediately after closing an open issue or PR, a non-blocking `5 s` bottom toast (`"Closed #884 · [ Undo / Reopen ]"`) lets the user reopen it in one click (`PATCH` with `state: "open"`).
+  - **Merge:** PR cards show a green `[ ⑂ Merge ]` button, first among the PR actions, when GitHub reports the PR can merge right now: open, not a draft, `mergeStateStatus` CLEAN (no conflicts, branch protection satisfied). It opens a confirmation sheet that loads the repo's allowed methods, preselects the viewer's default (`viewerDefaultMergeMethod`), and offers a radio picker when more than one method is allowed. The button is titled after the method (`Merge PR` / `Squash and Merge` / `Rebase and Merge`). The merge sends the head commit shown in the sheet; if the PR changed meanwhile, GitHub's `409` is shown inline. Merging can't be undone, so there is no Undo toast, and the head branch is kept.
 
 ```text
           ┌───────────────────────────────────────────────────────────┐

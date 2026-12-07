@@ -83,6 +83,33 @@ struct ActionOverlaysModifier: ViewModifier {
             }
             .sheet(
                 isPresented: Binding(
+                    get: { store.mergeConfirmation != nil },
+                    set: { if !$0 { store.closeMergeConfirmation() } }
+                )
+            ) {
+                if let confirmation = store.mergeConfirmation {
+                    MergeConfirmationSheet(
+                        state: confirmation,
+                        actionState: store.actionState(for: .merge),
+                        onMethodChange: { method in
+                            store.setMergeMethod(method)
+                        },
+                        onRetryOptions: {
+                            store.retryMergeOptions()
+                        },
+                        onConfirm: {
+                            if let intent = confirmation.confirmIntent {
+                                store.send(intent)
+                            }
+                        },
+                        onCancel: {
+                            store.closeMergeConfirmation()
+                        }
+                    )
+                }
+            }
+            .sheet(
+                isPresented: Binding(
                     get: { store.copilotDelegation != nil },
                     set: { if !$0 { store.closeCopilotDelegation() } }
                 )

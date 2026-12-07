@@ -255,4 +255,43 @@ struct GitHubEnrichmentTests {
             Issue.record("Expected .notModified on 304")
         }
     }
+
+    @Test(
+        "Merge options list the repo's allowed methods, preselect the viewer default, and fall back when it's disallowed"
+    )
+    func pullRequestMergeOptions() async throws {
+        func options(viewerDefault: String, merge: Bool, squash: Bool, rebase: Bool) async throws
+            -> PullRequestMergeOptions
+        {
+            let json = """
+                {
+                  "data": {
+                    "repository": {
+                      "mergeCommitAllowed": \(merge),
+                      "squashMergeAllowed": \(squash),
+                      "rebaseMergeAllowed": \(rebase),
+                      "viewerDefaultMergeMethod": "\(viewerDefault)",
+                      "pullRequest": { "headRefOid": "abc123" }
+                    }
+                  }
+                }
+                """
+            let transport = FakeHTTPTransport(response: HTTPResponse(statusCode: 200, body: Data(json.utf8)))
+            let client = makeClient(transport: transport)
+            let result = try await client.fetchPullRequestMergeOptions(owner: "acme-org", repo: "payments", number: 418)
+            let sent = String(decoding: try #require(await transport.requests.first?.body), as: UTF8.self)
+            #expect(sent.contains("pullRequest(number: 418)"))
+            return result
+        }
+
+        let squashDefault = try await options(viewerDefault: "SQUASH", merge: true, squash: true, rebase: false)
+        #expect(
+            squashDefault
+                == PullRequestMergeOptions(
+                    allowedMethods: [.merge, .squash], defaultMethod: .squash, headSHA: "abc123"))
+
+        let disallowedDefault = try await options(viewerDefault: "MERGE", merge: false, squash: false, rebase: true)
+        #expect(disallowedDefault.allowedMethods == [.rebase])
+        #expect(disallowedDefault.defaultMethod == .rebase)
+    }
 }

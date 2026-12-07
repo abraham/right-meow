@@ -307,3 +307,32 @@ struct CopilotTaskDTO: Decodable {
         case updatedAt = "updated_at"
     }
 }
+
+struct PullRequestMergeOptionsResponseDTO: Decodable {
+    struct DataDTO: Decodable {
+        struct RepositoryDTO: Decodable {
+            struct PullRequestDTO: Decodable {
+                let headRefOid: String
+            }
+            let mergeCommitAllowed: Bool
+            let squashMergeAllowed: Bool
+            let rebaseMergeAllowed: Bool
+            let viewerDefaultMergeMethod: String?
+            let pullRequest: PullRequestDTO?
+        }
+        let repository: RepositoryDTO?
+    }
+
+    let data: DataDTO?
+    let errors: [GraphQLResponseErrorDTO]?
+}
+
+struct MergePullRequestDTO: Encodable {
+    let mergeMethod: String
+    let sha: String
+
+    enum CodingKeys: String, CodingKey {
+        case mergeMethod = "merge_method"
+        case sha
+    }
+}

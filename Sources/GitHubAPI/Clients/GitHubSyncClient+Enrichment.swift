@@ -134,6 +134,60 @@ extension GitHubSyncClient {
         }
     }
 
+    package func fetchPullRequestMergeOptions(owner: String, repo: String, number: Int) async throws
+        -> PullRequestMergeOptions
+    {
+        assertNotMainThread()
+        let payload = GraphQLRequestPayload(
+            query: GitHubGraphQLQueries.pullRequestMergeOptions(number: number),
+            variables: ["owner": owner, "name": repo]
+        )
+        let response = try await executor.execute(
+            method: "POST",
+            url: await executor.baseURL.appendingPathComponent("graphql"),
+            operation: "GraphQL PullRequestMergeOptions",
+            body: try JSONEncoder().encode(payload),
+            isIdempotentRead: true
+        )
+        let decoded: PullRequestMergeOptionsResponseDTO
+        do {
+            decoded = try JSONDecoder().decode(PullRequestMergeOptionsResponseDTO.self, from: response.body)
+        } catch {
+            throw GitHubAPIError.decoding(
+                endpoint: "GraphQL PullRequestMergeOptions",
+                message: GitHubAPIError.describeDecodingError(error)
+            )
+        }
+        guard let repository = decoded.data?.repository, let pullRequest = repository.pullRequest else {
+            if let first = SyncMappers.mapGraphQLErrors(decoded.errors ?? []).first {
+                throw first
+            }
+            throw GitHubAPIError.notFound(path: "repos/\(owner)/\(repo)/pulls/\(number)")
+        }
+
+        let allowed: [MergeMethod] = [
+            repository.mergeCommitAllowed ? .merge : nil,
+            repository.squashMergeAllowed ? .squash : nil,
+            repository.rebaseMergeAllowed ? .rebase : nil,
+        ].compactMap { $0 }
+        guard let fallback = allowed.first else {
+            throw GitHubAPIError.validationFailed(
+                message: "\(owner)/\(repo) doesn't allow any merge method", details: [])
+        }
+        let viewerDefault: MergeMethod? =
+            switch repository.viewerDefaultMergeMethod?.uppercased() {
+            case "MERGE": .merge
+            case "SQUASH": .squash
+            case "REBASE": .rebase
+            default: nil
+            }
+        return PullRequestMergeOptions(
+            allowedMethods: allowed,
+            defaultMethod: viewerDefault.flatMap { allowed.contains($0) ? $0 : nil } ?? fallback,
+            headSHA: pullRequest.headRefOid
+        )
+    }
+
     package func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability {
         assertNotMainThread()
         let payload = GraphQLRequestPayload(

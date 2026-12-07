@@ -118,6 +118,21 @@ enum GitHubGraphQLQueries {
         """
     }
 
+    /// `number` is interpolated (it's an `Int`) because request variables are string-typed.
+    static func pullRequestMergeOptions(number: Int) -> String {
+        """
+        query PullRequestMergeOptions($owner: String!, $name: String!) {
+          repository(owner: $owner, name: $name) {
+            mergeCommitAllowed
+            squashMergeAllowed
+            rebaseMergeAllowed
+            viewerDefaultMergeMethod
+            pullRequest(number: \(number)) { headRefOid }
+          }
+        }
+        """
+    }
+
     static let repoCopilotCapability = """
         query RepoCopilotCapability($owner: String!, $name: String!) {
           repository(owner: $owner, name: $name) {

@@ -224,6 +224,7 @@ package protocol GitHubSyncProviding: Sendable {
         -> FocusedPRDetails
     func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary]
     func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability
+    func fetchPullRequestMergeOptions(owner: String, repo: String, number: Int) async throws -> PullRequestMergeOptions
     func fetchWorkspaceRepositories(scope: WorkspaceScope, validator: HTTPValidator?) async throws
         -> ConditionalResponse<[RepositorySummary]>
     func fetchRepoBranches(owner: String, repo: String, validator: HTTPValidator?) async throws -> ConditionalResponse<
@@ -236,6 +237,8 @@ package protocol GitHubActionProviding: Sendable {
     func updateIssueState(owner: String, repo: String, number: Int, state: IssueState, reason: IssueStateReason?)
         async throws
     func updatePullRequestState(owner: String, repo: String, number: Int, state: PRState) async throws
+    func mergePullRequest(owner: String, repo: String, number: Int, method: MergeMethod, expectedHeadSHA: String)
+        async throws
     func submitPullRequestReview(owner: String, repo: String, number: Int, event: ReviewEvent, body: String?)
         async throws
     func markNotificationDone(threadID: String) async throws

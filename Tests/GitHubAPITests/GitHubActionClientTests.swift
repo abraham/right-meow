@@ -125,4 +125,29 @@ struct GitHubActionClientTests {
         }
         #expect(await transport.requests.count == 1)
     }
+
+    @Test("Merging sends PUT .../merge with the chosen method and confirmed head SHA, and never retries")
+    func mergePullRequestPayloadAndNoRetry() async throws {
+        let transport = FakeHTTPTransport(responses: [
+            HTTPResponse(statusCode: 200, body: Data(#"{"merged":true}"#.utf8)),
+            HTTPResponse(statusCode: 409, body: Data(#"{"message":"Head branch was modified."}"#.utf8)),
+            HTTPResponse(statusCode: 200),
+        ])
+        let client = makeClient(transport: transport)
+
+        try await client.mergePullRequest(
+            owner: "acme-org", repo: "payments", number: 418, method: .squash, expectedHeadSHA: "abc123")
+        let merge = try #require(await transport.requests.first)
+        #expect(merge.method == "PUT")
+        #expect(merge.url.path == "/repos/acme-org/payments/pulls/418/merge")
+        let body = String(decoding: merge.body ?? Data(), as: UTF8.self)
+        #expect(body.contains(#""merge_method":"squash""#))
+        #expect(body.contains(#""sha":"abc123""#))
+
+        await #expect(throws: GitHubAPIError.serverError(statusCode: 409, message: "Head branch was modified.")) {
+            try await client.mergePullRequest(
+                owner: "acme-org", repo: "payments", number: 418, method: .merge, expectedHeadSHA: "stale")
+        }
+        #expect(await transport.requests.count == 2)
+    }
 }

@@ -55,3 +55,23 @@ package struct StartCopilotTaskRequest: Equatable, Sendable {
         self.createPullRequest = createPullRequest
     }
 }
+
+package enum MergeMethod: Equatable, Hashable, CaseIterable, Sendable {
+    case merge
+    case squash
+    case rebase
+}
+
+/// What the merge confirmation needs from GitHub: the methods the repository allows, the viewer's default among
+/// them, and the head commit the user is confirming (GitHub rejects the merge if the PR changed meanwhile).
+package struct PullRequestMergeOptions: Equatable, Sendable {
+    package let allowedMethods: [MergeMethod]
+    package let defaultMethod: MergeMethod
+    package let headSHA: String
+
+    package init(allowedMethods: [MergeMethod], defaultMethod: MergeMethod, headSHA: String) {
+        self.allowedMethods = allowedMethods
+        self.defaultMethod = defaultMethod
+        self.headSHA = headSHA
+    }
+}

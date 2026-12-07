@@ -40,6 +40,7 @@ package enum TaskSource: Codable, Equatable, Hashable, Sendable {
     case directMention
     case unreadNotification(reason: NotificationReason)
     case copilotAgentTask(taskID: String)
+    case ownedRepository
 }
 
 package enum SignalAvailability<Value: Equatable & Sendable>: Equatable, Sendable {

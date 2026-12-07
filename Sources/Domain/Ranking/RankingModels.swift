@@ -7,6 +7,7 @@ package enum SignalCategory: String, Codable, Equatable, Sendable {
     case mention
     case prShip
     case assigned
+    case repository
     case notification
     case modifier
     case time

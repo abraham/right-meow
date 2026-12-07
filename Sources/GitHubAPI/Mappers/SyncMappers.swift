@@ -7,6 +7,7 @@ enum WorkAliasKind {
     case reviewRequestedPR
     case assignedIssue
     case mentioned
+    case namespaceItem
 }
 
 enum SyncMappers {
@@ -98,6 +99,8 @@ enum SyncMappers {
             sources.insert(.assignedIssue)
         case .mentioned:
             sources.insert(.directMention)
+        case .namespaceItem:
+            sources.insert(.ownedRepository)
         case .reviewRequestedPR:
             let reqSources = extractReviewRequestSources(
                 from: node.reviewRequests,

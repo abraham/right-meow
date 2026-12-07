@@ -112,13 +112,14 @@ package struct WorkspaceWorkBatch: Equatable, Sendable {
     package let reviewRequestedPRs: [TaskItem]
     package let assignedIssues: [TaskItem]
     package let mentionedItems: [TaskItem]
+    package let namespaceItems: [TaskItem]
     package let isTruncatedBySource: [String: Bool]
     package let partialErrors: [GitHubAPIError]
     package let rateLimitCost: Int?
     package let rateLimitRemaining: Int?
 
     package var allItems: [TaskItem] {
-        authoredPRs + assignedPRs + reviewRequestedPRs + assignedIssues + mentionedItems
+        authoredPRs + assignedPRs + reviewRequestedPRs + assignedIssues + mentionedItems + namespaceItems
     }
 
     package init(
@@ -127,6 +128,7 @@ package struct WorkspaceWorkBatch: Equatable, Sendable {
         reviewRequestedPRs: [TaskItem] = [],
         assignedIssues: [TaskItem] = [],
         mentionedItems: [TaskItem] = [],
+        namespaceItems: [TaskItem] = [],
         isTruncatedBySource: [String: Bool] = [:],
         partialErrors: [GitHubAPIError] = [],
         rateLimitCost: Int? = nil,
@@ -137,6 +139,7 @@ package struct WorkspaceWorkBatch: Equatable, Sendable {
         self.reviewRequestedPRs = reviewRequestedPRs
         self.assignedIssues = assignedIssues
         self.mentionedItems = mentionedItems
+        self.namespaceItems = namespaceItems
         self.isTruncatedBySource = isTruncatedBySource
         self.partialErrors = partialErrors
         self.rateLimitCost = rateLimitCost

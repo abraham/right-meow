@@ -983,4 +983,89 @@ struct GitHubSyncClientTests {
                 TaskCanonicalID("issue:acme-org/roadmap#10"),
             ])
     }
+
+    @Test(
+        "Personal workspace queries namespaceItems for all open issues and PRs in user:<login>, while organization workspace omits it"
+    )
+    func personalNamespaceItemsQueryAndOrgExclusion() async throws {
+        let personalJSON = """
+            {
+              "data": {
+                "rateLimit": { "cost": 3, "remaining": 4997, "resetAt": "2026-12-06T15:00:00Z" },
+                "authoredPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "assignedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "reviewRequestedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "assignedIssues": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "mentionedItems": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "namespaceItems": {
+                  "pageInfo": { "hasNextPage": false, "endCursor": null },
+                  "nodes": [
+                    {
+                      "__typename": "Issue",
+                      "number": 301,
+                      "title": "External bug report",
+                      "url": "https://github.com/abraham/right-meow/issues/301",
+                      "state": "OPEN",
+                      "updatedAt": "2026-12-06T14:00:00Z",
+                      "repository": { "name": "right-meow", "owner": { "login": "abraham" } },
+                      "author": { "login": "sara", "__typename": "User" },
+                      "comments": { "nodes": [] }
+                    },
+                    {
+                      "__typename": "PullRequest",
+                      "number": 302,
+                      "title": "External PR",
+                      "url": "https://github.com/abraham/right-meow/pull/302",
+                      "state": "OPEN",
+                      "isDraft": false,
+                      "updatedAt": "2026-12-06T14:05:00Z",
+                      "repository": { "name": "right-meow", "owner": { "login": "abraham" } },
+                      "author": { "login": "sara", "__typename": "User" },
+                      "mergeable": "MERGEABLE",
+                      "mergeStateStatus": "CLEAN",
+                      "reviewDecision": "REVIEW_REQUIRED",
+                      "reviewRequests": { "nodes": [] },
+                      "commits": { "nodes": [] },
+                      "reviewThreads": { "nodes": [] },
+                      "comments": { "nodes": [] }
+                    }
+                  ]
+                }
+              }
+            }
+            """
+        let orgJSON = """
+            {
+              "data": {
+                "rateLimit": { "cost": 2, "remaining": 4995, "resetAt": "2026-12-06T15:00:00Z" },
+                "authoredPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "assignedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "reviewRequestedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "assignedIssues": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "mentionedItems": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] }
+              }
+            }
+            """
+
+        let transport = FakeHTTPTransport(responses: [
+            HTTPResponse(statusCode: 200, body: Data(personalJSON.utf8)),
+            HTTPResponse(statusCode: 200, body: Data(orgJSON.utf8)),
+        ])
+        let client = GitHubSyncClient(executor: makeExecutor(transport: transport))
+
+        let personalBatch = try await client.fetchWorkspaceWork(
+            scope: .personal(ownerLogin: "abraham"), currentUserLogin: "abraham")
+        let personalSent = String(decoding: try #require(await transport.requests.first?.body), as: UTF8.self)
+        #expect(personalSent.contains("namespaceItemsQuery"))
+        #expect(personalSent.contains("is:open archived:false user:abraham sort:updated-desc"))
+        #expect(personalBatch.namespaceItems.count == 2)
+        #expect(personalBatch.namespaceItems.allSatisfy { $0.sources == [.ownedRepository] })
+        #expect(personalBatch.namespaceItems.map(\.kind) == [.issue, .pullRequest])
+
+        let orgBatch = try await client.fetchWorkspaceWork(
+            scope: .organization(login: "acme-org"), currentUserLogin: "abraham")
+        let orgSent = String(decoding: try #require(await transport.requests.last?.body), as: UTF8.self)
+        #expect(!orgSent.contains("namespaceItemsQuery"))
+        #expect(orgBatch.namespaceItems.isEmpty)
+    }
 }

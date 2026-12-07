@@ -92,6 +92,7 @@ Each workspace refresh runs **3 independent concurrent source groups** (`async l
   3. `reviewRequestedPRs`: `is:pr is:open archived:false review-requested:@me <scope> sort:updated-desc`
   4. `assignedIssues`: `is:issue is:open archived:false assignee:@me <scope> sort:updated-desc`
   5. `mentionedItems`: `is:open archived:false mentions:@me <scope> sort:updated-desc`
+  6. `namespaceItems` *(Personal workspace only)*: `is:open archived:false user:<login> sort:updated-desc` — includes all open issues and pull requests opened on repositories in the user's personal namespace.
 - **Inline `PullRequest` Fields Fetched:**
   - `number`, `title`, `url`, `state`, `isDraft`, `updatedAt`, `additions`, `deletions`
   - `repository { name owner { login } }`

@@ -553,4 +553,54 @@ struct RuleBasedPrioritizerTests {
             #expect(byID[unboosted.canonicalID]?.components.contains { $0.signalID == "mod.epic_sub_issue" } == false)
         }
     }
+
+    @Test(
+        "Owned repository issues and PRs rank cleanly below assigned items, never inflate multi-source bonus on assigned items, and still apply draft/bot dampeners"
+    )
+    func ownedRepositoryItemsRanking() async {
+        let assignedOnly = makeIssue(number: 1, sources: [.assignedIssue])
+        let assignedPlusOwned = makeIssue(number: 2, sources: [.assignedIssue, .ownedRepository])
+        let openRepoPR = makePR(number: 3, author: "sara", sources: [.ownedRepository])
+        let openRepoIssue = makeIssue(number: 4, author: "sara", sources: [.ownedRepository])
+        let botRepoPR = makePR(number: 5, author: "dependabot[bot]", isAuthorBot: true, sources: [.ownedRepository])
+        let subscribedNotif = TaskItem(
+            canonicalID: TaskCanonicalID("notif:sub-owned"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .notificationOnly,
+            title: "Discussion",
+            url: URL(string: "https://github.com/abraham/right-meow")!,
+            authorLogin: "sara",
+            sources: [.unreadNotification(reason: .subscribed)],
+            updatedAt: now.addingTimeInterval(-600),
+            lastHumanActivityAt: now.addingTimeInterval(-600),
+            notificationThreadID: "sub-owned"
+        )
+
+        let ranked = await Task.detached {
+            self.prioritizer.rank(
+                items: [subscribedNotif, botRepoPR, openRepoIssue, openRepoPR, assignedPlusOwned, assignedOnly],
+                context: self.context(),
+                policy: .balanced
+            )
+        }.value
+
+        let byID = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0) })
+
+        // .ownedRepository must NOT inflate an already-assigned issue's score or add mod.multi_source.
+        #expect(
+            abs(byID[assignedOnly.canonicalID]!.finalScore - byID[assignedPlusOwned.canonicalID]!.finalScore) < 0.01)
+        #expect(byID[assignedPlusOwned.canonicalID]!.components.contains { $0.signalID == "mod.multi_source" } == false)
+        #expect(byID[assignedPlusOwned.canonicalID]!.components.contains { $0.signalID == "repo.open_issue" } == false)
+
+        // Ordering: assigned issue (50) > open repo PR (40) > open repo issue (30) > bot repo PR (40-20=20) > subscribed notif (15)
+        let idx = Dictionary(uniqueKeysWithValues: ranked.enumerated().map { ($0.element.id, $0.offset) })
+        #expect(idx[assignedPlusOwned.canonicalID]! < idx[openRepoPR.canonicalID]!)
+        #expect(idx[openRepoPR.canonicalID]! < idx[openRepoIssue.canonicalID]!)
+        #expect(idx[openRepoIssue.canonicalID]! < idx[botRepoPR.canonicalID]!)
+        #expect(idx[botRepoPR.canonicalID]! < idx[subscribedNotif.canonicalID]!)
+
+        #expect(byID[openRepoPR.canonicalID]?.reasons.first?.badgeText == "Open PR")
+        #expect(byID[openRepoIssue.canonicalID]?.reasons.first?.badgeText == "Open issue")
+    }
 }

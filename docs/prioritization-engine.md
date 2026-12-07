@@ -89,6 +89,7 @@ package enum TaskSource: Hashable, Sendable {
     case directMention
     case unreadNotification(reason: NotificationReason)
     case copilotAgentTask(taskID: String)
+    case ownedRepository
 }
 
 package enum SignalAvailability<Value: Equatable & Sendable>: Equatable, Sendable {
@@ -263,7 +264,9 @@ score = primarySignalScore
 | `issue.assigned` | Open issue assigned to user | **+50** | Assigned | `Assigned to you` |
 | `pr.review_requested.team` | Review requested only via a team membership | **+45** | Review | `Team review requested` |
 | `pr.assigned.open` | Open PR assigned to user (no active blockers) | **+42** | Assigned | `Assigned PR` |
+| `repo.open_pr` | Open PR in an owned Personal repository (when not already covered by authored/assigned/review signals) | **+40** | Repository | `Open PR` |
 | `notif.unread.author_or_comment` | Unread notification (`author`, `comment`, `ci_activity`) | **+35** | Notification | `Unread activity` |
+| `repo.open_issue` | Open unassigned issue in an owned Personal repository | **+30** | Repository | `Open issue` |
 | `notif.unread.subscribed` | Unread passive notification (`subscribed`, `state_change`) | **+15** | Notification | `Subscribed update` |
 
 *How primary + secondary works:*

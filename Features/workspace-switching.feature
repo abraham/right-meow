@@ -16,3 +16,11 @@ Feature: Switching Between Personal and Organization Workspaces
     And the focused task should be issue #884
     And the queue should not contain issue #12
     And the saved last workspace preference should be "acme-org"
+
+  Scenario: Personal mode includes open unassigned issues and PRs opened on repositories in the personal namespace
+    Given "Personal" contains an open repository issue #301 "Contributor bug report" opened by "sara"
+    And "Personal" contains an open repository PR #302 "Contributor bug fix" opened by "sara"
+    When I load the "Personal" workspace
+    Then the focused task should be PR #302
+    And the ranking reasons should include "Open PR"
+    And the next queued task should be issue #301

@@ -15,7 +15,7 @@ This document is the architectural backbone of **Right Meow**. Every subsystem h
 | **[architecture.md](./architecture.md)** | System-wide (`RightMeowApp`) | Module DAG, composition root, end-to-end flows, threading & trust boundaries *(this doc)* |
 | **[core.md](./core.md)** | `AppCore` | Coordinators (`Auth`, `Workspace`, `Action`, `SyncScheduler`, `Activity`), SWR orchestration, polling, `401` recovery |
 | **[prioritization-engine.md](./prioritization-engine.md)** | `Domain` | Canonical task models, deduplication, `Personal`/Org scoping, rule scoring, tie-breakers, focus hysteresis |
-| **[github-api.md](./github-api.md)** | `GitHubAPI` | OAuth Device Flow, batched GraphQL work queries, conditional REST, Copilot cloud agent APIs, write actions |
+| **[github-api.md](./github-api.md)** | `GitHubAPI` | OAuth Device Flow, concurrent GraphQL work searches, conditional REST, Copilot cloud agent APIs, write actions |
 | **[storage.md](./storage.md)** | `Storage` | Keychain secrets, durable `user-state.sqlite`, rebuildable `github-cache.sqlite` + `blobs/`, write-through cache, redaction |
 | **[ai.md](./ai.md)** | `AI` | Feature-agnostic tiered model access (Apple Foundation Models / isolated Copilot SDK), 7-stage pipeline, security hardening |
 | **[ui.md](./ui.md)** | `UI` (Engineering) | Zero-non-rendering-work `@MainActor`, off-main `DisplaySnapshotBuilder`, exhaustive `AsyncState`/`ActionState`, `Motion` tokens & flourishes |
@@ -97,7 +97,7 @@ Ties together [design.md](./design.md), [ui.md](./ui.md), [storage.md](./storage
        │              AsyncState.success(snapshot, isRefreshing: true)   [zero layout jump]
        └─ Cache Miss: @MainActor commits AsyncState.loading(...)         [shimmer skeleton]
   5. Coordinator launches 3 concurrent GitHubAPI reads (off-main):
-       ├─ GraphQL 5-alias WorkspaceWorkQuery (PRs, issues, reviews, mentions + PRHealth)
+       ├─ GraphQL work searches, one concurrent request each (PRs, issues, reviews, mentions + PRHealth)
        ├─ REST GET /notifications (If-Modified-Since + X-Poll-Interval -> 304 free path)
        └─ REST GET /agents/tasks (Copilot cloud agent sessions; 403/404 degrades gracefully)
   6. Every request emits a sanitized APITraceEvent -> ActivityLogStore (500-row redacted cap)
@@ -180,7 +180,7 @@ right-meow/
 ├── Sources/
 │   ├── Domain/                    # Pure models by topic: Auth/, Activity/, Preferences/, Workspace/, Tasks/,
 │   │                              # Ranking/ (prioritization engine), AI/, State/ (AsyncState, ActionState), Support/
-│   ├── GitHubAPI/                 # Auth, batched GraphQL, conditional REST, Copilot APIs, actions
+│   ├── GitHubAPI/                 # Auth, GraphQL work searches, conditional REST, Copilot APIs, actions
 │   ├── Storage/                   # GRDB/SQLite stores, blob LRU cache, Keychain, redacted ActivityLog
 │   ├── AI/                        # Disabled, Apple Foundation Models, isolated Copilot SDK pipeline
 │   ├── AppCore/                   # Background coordinators, SWR sync, write-through orchestration
@@ -213,7 +213,7 @@ right-meow/
 | Decision | Choice | Why |
 | :--- | :--- | :--- |
 | **Platform & Language** | Native macOS SwiftUI + Swift 6 Concurrency | ProMotion responsiveness, native materials/Keychain, compile-time data-race safety. |
-| **Primary Read Strategy** | Batched 5-alias GraphQL + Conditional REST (`/notifications`, `/agents/tasks`) | Avoids REST Search's 30 req/min limit; fetches inline `PRHealth` in 1 round-trip; `304` costs 0 points. |
+| **Primary Read Strategy** | Concurrent single-search GraphQL requests + Conditional REST (`/notifications`, `/agents/tasks`) | Avoids REST Search's 30 req/min limit and fetches inline `PRHealth`. Searches are not batched into one query because GitHub runs them sequentially and returns `502` past 10 s. `304` costs 0 points. |
 | **Persistence Engine** | GRDB/SQLite (WAL) split across `Application Support` vs. `Caches` + SHA-256 `blobs/` | Predictable migrations, concurrent reads, `:memory:` tests, Time Machine exclusion, safe cache rebuild. |
 | **Main-Thread Policy** | Pre-formatted `Equatable` `DisplaySnapshot` built off-main | Keeps `@MainActor` commits `< 2 ms` so animations stay locked at 60/120 Hz. |
 | **Async UI Modeling** | Exhaustive `AsyncState` (`.initial`, `.loading`, `.success`, `.failure`) + `ActionState` | Eliminates contradictory boolean flags, preserves drafts on errors, standardizes partial warnings. |

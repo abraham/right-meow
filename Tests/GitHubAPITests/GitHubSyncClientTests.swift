@@ -21,7 +21,7 @@ struct GitHubSyncClientTests {
     }
 
     @Test(
-        "Batched 5-alias GraphQL query scopes Personal with user:<login> and decodes PRHealth, direct vs team reviews, and bots"
+        "Work searches scope Personal with user:<login> and decode PRHealth, direct vs team reviews, and bots"
     )
     func batchedGraphQLWorkQuery() async throws {
         let json = """
@@ -147,7 +147,7 @@ struct GitHubSyncClientTests {
             }
             """
 
-        let transport = FakeHTTPTransport(responses: [HTTPResponse(statusCode: 200, body: Data(json.utf8))])
+        let transport = FakeHTTPTransport(response: HTTPResponse(statusCode: 200, body: Data(json.utf8)))
         let tracker = RateLimitTracker()
         let client = GitHubSyncClient(executor: makeExecutor(transport: transport, tracker: tracker))
 
@@ -158,7 +158,9 @@ struct GitHubSyncClientTests {
         let sentBody = try #require(await transport.requests.first?.body)
         let sentText = String(decoding: sentBody, as: UTF8.self)
         #expect(sentText.contains("user:abraham"))
-        #expect(batch.rateLimitCost == 3)
+        // Personal sends one request per search (6), each reporting cost 3; the batch reports the sync's total.
+        #expect(await transport.requests.count == 6)
+        #expect(batch.rateLimitCost == 18)
         #expect(batch.rateLimitRemaining == 4997)
         #expect(await tracker.snapshot(for: "graphql")?.remaining == 4997)
 
@@ -227,7 +229,7 @@ struct GitHubSyncClientTests {
             {
               "data": {
                 "rateLimit": { "cost": 1, "remaining": 4989, "resetAt": "2026-12-06T15:00:00Z" },
-                "search": {
+                "assignedIssues": {
                   "pageInfo": { "hasNextPage": true, "endCursor": "cursor_2" },
                   "nodes": [
                     {
@@ -247,10 +249,10 @@ struct GitHubSyncClientTests {
             }
             """
 
-        let transport = FakeHTTPTransport(responses: [
-            HTTPResponse(statusCode: 200, body: Data(page1.utf8)),
-            HTTPResponse(statusCode: 200, body: Data(page2.utf8)),
-        ])
+        let transport = FakeHTTPTransport { request in
+            let body = String(decoding: request.body ?? Data(), as: UTF8.self)
+            return HTTPResponse(statusCode: 200, body: Data((body.contains("cursor_1") ? page2 : page1).utf8))
+        }
         let client = GitHubSyncClient(executor: makeExecutor(transport: transport), maxGraphQLPages: 2)
 
         let batch = try await client.fetchWorkspaceWork(
@@ -276,7 +278,7 @@ struct GitHubSyncClientTests {
               ]
             }
             """
-        let transport = FakeHTTPTransport(responses: [HTTPResponse(statusCode: 200, body: Data(json.utf8))])
+        let transport = FakeHTTPTransport(response: HTTPResponse(statusCode: 200, body: Data(json.utf8)))
         let client = GitHubSyncClient(executor: makeExecutor(transport: transport))
 
         let batch = try await client.fetchWorkspaceWork(
@@ -285,6 +287,50 @@ struct GitHubSyncClientTests {
         #expect(batch.isTruncatedBySource["authored_pr"] == true)
         #expect(batch.isTruncatedBySource["assigned_pr"] == false)
         #expect(!batch.partialErrors.isEmpty)
+    }
+
+    @Test("A work search that times out (HTTP 502) becomes a partial warning while the other searches still sync")
+    func failedWorkSearchIsPartial() async throws {
+        let json = """
+            {
+              "data": {
+                "rateLimit": { "cost": 1, "remaining": 4990, "resetAt": "2026-12-06T15:00:00Z" },
+                "assignedIssues": {
+                  "pageInfo": { "hasNextPage": false, "endCursor": null },
+                  "nodes": [
+                    {
+                      "__typename": "Issue",
+                      "number": 7,
+                      "title": "Still synced",
+                      "url": "https://github.com/abraham/right-meow/issues/7",
+                      "state": "OPEN",
+                      "updatedAt": "2026-12-06T12:00:00Z",
+                      "repository": { "name": "right-meow", "owner": { "login": "abraham" } },
+                      "author": { "login": "abraham", "__typename": "User" }
+                    }
+                  ]
+                }
+              }
+            }
+            """
+        let transport = FakeHTTPTransport { request in
+            let body = String(decoding: request.body ?? Data(), as: UTF8.self)
+            return body.contains("namespaceItems:")
+                ? HTTPResponse(statusCode: 502)
+                : HTTPResponse(statusCode: 200, body: Data(json.utf8))
+        }
+        let client = GitHubSyncClient(executor: makeExecutor(transport: transport))
+
+        let batch = try await client.fetchWorkspaceWork(
+            scope: .personal(ownerLogin: "abraham"), currentUserLogin: "abraham")
+        #expect(batch.assignedIssues.map(\.number) == [7])
+        #expect(batch.isTruncatedBySource["owned_repo"] == true)
+        #expect(batch.isTruncatedBySource["assigned_issue"] == false)
+        #expect(
+            batch.partialErrors.contains {
+                if case .serverError(statusCode: 502, _) = $0 { return true }
+                return false
+            })
     }
 
     @Test("Project Status is queried only with read:project, and PR labels and statuses map to workflow metadata")
@@ -318,7 +364,7 @@ struct GitHubSyncClientTests {
             }
             """
         func sentQuery(grantedScopes: [String]) async throws -> (query: String, batch: WorkspaceWorkBatch) {
-            let transport = FakeHTTPTransport(responses: [HTTPResponse(statusCode: 200, body: Data(json.utf8))])
+            let transport = FakeHTTPTransport(response: HTTPResponse(statusCode: 200, body: Data(json.utf8)))
             let client = GitHubSyncClient(
                 executor: makeExecutor(transport: transport), grantedScopes: { grantedScopes })
             let batch = try await client.fetchWorkspaceWork(
@@ -603,10 +649,7 @@ struct GitHubSyncClientTests {
             }
             """
 
-        let transport = FakeHTTPTransport(responses: [
-            HTTPResponse(statusCode: 200, body: Data(okJSON.utf8)),
-            HTTPResponse(statusCode: 200, body: Data(fatalGraphQLError.utf8)),
-        ])
+        let transport = FakeHTTPTransport(response: HTTPResponse(statusCode: 200, body: Data(okJSON.utf8)))
         let client = GitHubSyncClient(executor: makeExecutor(transport: transport))
 
         let batch = try await client.fetchWorkspaceWork(
@@ -625,9 +668,13 @@ struct GitHubSyncClientTests {
         #expect(issue884.canonicalID == TaskCanonicalID("issue:acme-org/api#884"))
         #expect(issue884.sources == [.directMention])
 
-        // Data-less GraphQL error throws mapped error.
+        // Data-less GraphQL errors on every search throw the mapped error.
+        let fatalClient = GitHubSyncClient(
+            executor: makeExecutor(
+                transport: FakeHTTPTransport(
+                    response: HTTPResponse(statusCode: 200, body: Data(fatalGraphQLError.utf8)))))
         await #expect(throws: GitHubAPIError.rateLimited(resource: "graphql", resetAt: nil, isSecondary: false)) {
-            _ = try await client.fetchWorkspaceWork(
+            _ = try await fatalClient.fetchWorkspaceWork(
                 scope: .organization(login: "acme-org"), currentUserLogin: "abraham")
         }
     }
@@ -951,12 +998,16 @@ struct GitHubSyncClientTests {
             ]
             """
 
-        let transport = FakeHTTPTransport(responses: [
-            HTTPResponse(statusCode: 200, body: Data(graphqlJSON.utf8)),
-            HTTPResponse(statusCode: 200, body: Data(notificationsJSON.utf8)),
-            HTTPResponse(statusCode: 200, body: Data(copilotJSON.utf8)),
-            HTTPResponse(statusCode: 200, body: Data(reposJSON.utf8)),
-        ])
+        let transport = FakeHTTPTransport { request in
+            let json =
+                switch request.url.path {
+                case let path where path.hasSuffix("/graphql"): graphqlJSON
+                case let path where path.hasSuffix("/notifications"): notificationsJSON
+                case let path where path.hasSuffix("/agents/tasks"): copilotJSON
+                default: reposJSON
+                }
+            return HTTPResponse(statusCode: 200, body: Data(json.utf8))
+        }
         let client = GitHubSyncClient(executor: makeExecutor(transport: transport))
         let scope = WorkspaceScope.personal(ownerLogin: "abraham")
 
@@ -1039,7 +1090,7 @@ struct GitHubSyncClientTests {
             }
             """
 
-        let transport = FakeHTTPTransport(responses: [HTTPResponse(statusCode: 200, body: Data(json.utf8))])
+        let transport = FakeHTTPTransport(response: HTTPResponse(statusCode: 200, body: Data(json.utf8)))
         let client = GitHubSyncClient(executor: makeExecutor(transport: transport))
 
         let batch = try await client.fetchWorkspaceWork(
@@ -1128,25 +1179,23 @@ struct GitHubSyncClientTests {
             }
             """
 
-        let transport = FakeHTTPTransport(responses: [
-            HTTPResponse(statusCode: 200, body: Data(personalJSON.utf8)),
-            HTTPResponse(statusCode: 200, body: Data(orgJSON.utf8)),
-        ])
-        let client = GitHubSyncClient(executor: makeExecutor(transport: transport))
-
-        let personalBatch = try await client.fetchWorkspaceWork(
-            scope: .personal(ownerLogin: "abraham"), currentUserLogin: "abraham")
-        let personalSent = String(decoding: try #require(await transport.requests.first?.body), as: UTF8.self)
-        #expect(personalSent.contains("namespaceItemsQuery"))
-        #expect(personalSent.contains("is:open archived:false user:abraham sort:updated-desc"))
+        func sentBodies(_ transport: FakeHTTPTransport) async -> [String] {
+            await transport.requests.map { String(decoding: $0.body ?? Data(), as: UTF8.self) }
+        }
+        let personalTransport = FakeHTTPTransport(
+            response: HTTPResponse(statusCode: 200, body: Data(personalJSON.utf8)))
+        let personalBatch = try await GitHubSyncClient(executor: makeExecutor(transport: personalTransport))
+            .fetchWorkspaceWork(scope: .personal(ownerLogin: "abraham"), currentUserLogin: "abraham")
+        let namespaceSent = try #require(await sentBodies(personalTransport).first { $0.contains("namespaceItems:") })
+        #expect(namespaceSent.contains("is:open archived:false user:abraham sort:updated-desc"))
         #expect(personalBatch.namespaceItems.count == 2)
         #expect(personalBatch.namespaceItems.allSatisfy { $0.sources == [.ownedRepository] })
         #expect(personalBatch.namespaceItems.map(\.kind) == [.issue, .pullRequest])
 
-        let orgBatch = try await client.fetchWorkspaceWork(
-            scope: .organization(login: "acme-org"), currentUserLogin: "abraham")
-        let orgSent = String(decoding: try #require(await transport.requests.last?.body), as: UTF8.self)
-        #expect(!orgSent.contains("namespaceItemsQuery"))
+        let orgTransport = FakeHTTPTransport(response: HTTPResponse(statusCode: 200, body: Data(orgJSON.utf8)))
+        let orgBatch = try await GitHubSyncClient(executor: makeExecutor(transport: orgTransport))
+            .fetchWorkspaceWork(scope: .organization(login: "acme-org"), currentUserLogin: "abraham")
+        #expect(await sentBodies(orgTransport).allSatisfy { !$0.contains("namespaceItems:") })
         #expect(orgBatch.namespaceItems.isEmpty)
     }
 }

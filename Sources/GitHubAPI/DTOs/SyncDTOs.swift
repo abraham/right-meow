@@ -37,16 +37,17 @@ struct WorkspaceWorkGraphQLResponseDTO: Decodable {
         let mentionedItems: SearchConnectionDTO?
         let namespaceItems: SearchConnectionDTO?
         let rateLimit: GraphQLRateLimitDTO?
-    }
 
-    let data: DataDTO?
-    let errors: [GraphQLResponseErrorDTO]?
-}
-
-struct SingleSearchGraphQLResponseDTO: Decodable {
-    struct DataDTO: Decodable {
-        let search: SearchConnectionDTO?
-        let rateLimit: GraphQLRateLimitDTO?
+        func connection(for alias: WorkAliasKind) -> SearchConnectionDTO? {
+            switch alias {
+            case .authoredPR: authoredPRs
+            case .assignedPR: assignedPRs
+            case .reviewRequestedPR: reviewRequestedPRs
+            case .assignedIssue: assignedIssues
+            case .mentioned: mentionedItems
+            case .namespaceItem: namespaceItems
+            }
+        }
     }
 
     let data: DataDTO?

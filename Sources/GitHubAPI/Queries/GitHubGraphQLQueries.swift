@@ -100,86 +100,16 @@ enum GitHubGraphQLQueries {
         """
     }
 
-    static func batchedWorkspaceWork(includeProjectStatus: Bool) -> String {
-        """
-        query WorkspaceWorkQuery(
-          $authoredPRsQuery: String!,
-          $assignedPRsQuery: String!,
-          $reviewRequestedPRsQuery: String!,
-          $assignedIssuesQuery: String!,
-          $mentionedItemsQuery: String!
-        ) {
-          rateLimit { cost remaining resetAt }
-          authoredPRs: search(query: $authoredPRsQuery, type: ISSUE, first: 50) {
-            pageInfo { hasNextPage endCursor }
-            nodes { ...WorkNodeFields }
-          }
-          assignedPRs: search(query: $assignedPRsQuery, type: ISSUE, first: 50) {
-            pageInfo { hasNextPage endCursor }
-            nodes { ...WorkNodeFields }
-          }
-          reviewRequestedPRs: search(query: $reviewRequestedPRsQuery, type: ISSUE, first: 50) {
-            pageInfo { hasNextPage endCursor }
-            nodes { ...WorkNodeFields }
-          }
-          assignedIssues: search(query: $assignedIssuesQuery, type: ISSUE, first: 50) {
-            pageInfo { hasNextPage endCursor }
-            nodes { ...WorkNodeFields }
-          }
-          mentionedItems: search(query: $mentionedItemsQuery, type: ISSUE, first: 50) {
-            pageInfo { hasNextPage endCursor }
-            nodes { ...WorkNodeFields }
-          }
-        }
-        \(workNodeFragment(includeProjectStatus: includeProjectStatus))
-        """
-    }
+    /// Nodes per work-search page. Cost grows with nodes × fragment size; 25 keeps each request a few seconds under
+    /// GitHub's 10 s GraphQL timeout.
+    static let workSearchPageSize = 25
 
-    static func batchedPersonalWorkspaceWork(includeProjectStatus: Bool) -> String {
+    /// One page of one work search, under the given alias so a single response DTO decodes every search.
+    static func workSearchPage(alias: String, includeProjectStatus: Bool) -> String {
         """
-        query WorkspaceWorkQuery(
-          $authoredPRsQuery: String!,
-          $assignedPRsQuery: String!,
-          $reviewRequestedPRsQuery: String!,
-          $assignedIssuesQuery: String!,
-          $mentionedItemsQuery: String!,
-          $namespaceItemsQuery: String!
-        ) {
+        query WorkspaceWorkSearch($searchQuery: String!, $afterCursor: String) {
           rateLimit { cost remaining resetAt }
-          authoredPRs: search(query: $authoredPRsQuery, type: ISSUE, first: 50) {
-            pageInfo { hasNextPage endCursor }
-            nodes { ...WorkNodeFields }
-          }
-          assignedPRs: search(query: $assignedPRsQuery, type: ISSUE, first: 50) {
-            pageInfo { hasNextPage endCursor }
-            nodes { ...WorkNodeFields }
-          }
-          reviewRequestedPRs: search(query: $reviewRequestedPRsQuery, type: ISSUE, first: 50) {
-            pageInfo { hasNextPage endCursor }
-            nodes { ...WorkNodeFields }
-          }
-          assignedIssues: search(query: $assignedIssuesQuery, type: ISSUE, first: 50) {
-            pageInfo { hasNextPage endCursor }
-            nodes { ...WorkNodeFields }
-          }
-          mentionedItems: search(query: $mentionedItemsQuery, type: ISSUE, first: 50) {
-            pageInfo { hasNextPage endCursor }
-            nodes { ...WorkNodeFields }
-          }
-          namespaceItems: search(query: $namespaceItemsQuery, type: ISSUE, first: 50) {
-            pageInfo { hasNextPage endCursor }
-            nodes { ...WorkNodeFields }
-          }
-        }
-        \(workNodeFragment(includeProjectStatus: includeProjectStatus))
-        """
-    }
-
-    static func singleAliasPage(includeProjectStatus: Bool) -> String {
-        """
-        query WorkspaceWorkPage($searchQuery: String!, $afterCursor: String!) {
-          rateLimit { cost remaining resetAt }
-          search(query: $searchQuery, type: ISSUE, first: 50, after: $afterCursor) {
+          \(alias): search(query: $searchQuery, type: ISSUE, first: \(workSearchPageSize), after: $afterCursor) {
             pageInfo { hasNextPage endCursor }
             nodes { ...WorkNodeFields }
           }

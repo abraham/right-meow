@@ -1,3 +1,4 @@
+#if UITesting
 import AppKit
 import Foundation
 import SwiftUI
@@ -358,3 +359,4 @@ enum UITestingSmokeDriver {
         }
     }
 }
+#endif

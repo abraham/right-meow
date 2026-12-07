@@ -77,7 +77,7 @@ Right Meow is organized as a **strict acyclic dependency graph** of Swift module
 | **`AppCore`** | `Domain` + protocol interfaces (`GitHubAPI`, `Storage`, `AI`) | `SwiftUI`, `AppKit`, raw SQL/Keychain/`URLSession` | Background actors & structured concurrency coordinators |
 | **`UI`** | `Domain`, `SwiftUI`, `AppKit` (minimal macOS chrome) | `GitHubAPI`, `Storage`, `AI`, raw networking/DB | `@MainActor` rendering stores + non-isolated `DisplaySnapshotBuilder` |
 | **`AppComposition`** | All library modules (Composition Root) | Business logic, ranking rules, SwiftUI views | `AppCoreBridge` actor; pure `IntentTranslator` (`UIIntent` → `AppIntent`) & off-main `DisplaySnapshotMapper` (`AppCoreSnapshot` → `AppDisplaySnapshot`) |
-| **`RightMeowApp`** | `AppComposition`, `AppCore`, `UI` + `--uitesting` fixtures | Business logic, wiring, intent/snapshot translation | App startup, menu commands, graceful shutdown |
+| **`RightMeowApp`** | `AppComposition`, `AppCore`, `UI` (+ `TestSupport` and `--uitesting` fixtures only with the opt-in `UITesting` trait) | Business logic, wiring, intent/snapshot translation | App startup, menu commands, graceful shutdown |
 
 ---
 
@@ -183,7 +183,8 @@ right-meow/
 │   ├── AppCore/                   # Background coordinators, SWR sync, write-through orchestration
 │   ├── UI/                        # Thin SwiftUI views, @MainActor stores, DisplaySnapshotBuilder, Motion
 │   ├── AppComposition/            # Composition Root: AppDependencies, AppContainerFactory, AppCoreBridge, translators
-│   ├── TestSupport/               # In-memory store doubles for tests & --uitesting (never used by production wiring)
+│   ├── TestSupport/               # Shared test doubles (FakeHTTPTransport, RecordingSystemIO, TestClock, StubGitHubSyncClient,
+│   │                              # in-memory stores); linked by tests and the UITesting trait, never into release builds
 │   └── RightMeowApp/              # @main executable: scenes, lifecycle, prod vs. --uitesting dependency selection
 ├── Features/                      # Living Cucumber Gherkin .feature specifications
 ├── Tests/

@@ -57,6 +57,12 @@ if [[ ! -x "$BIN_PATH" ]]; then
   exit 1
 fi
 
+# The UITesting trait (offline fixtures + test doubles) must never ship.
+if strings "$BIN_PATH" | grep -q -- '--uitesting'; then
+  echo "error: release binary contains --uitesting code; build without the UITesting trait" >&2
+  exit 1
+fi
+
 echo "==> Packaging $APP_BUNDLE..."
 rm -rf "$APP_BUNDLE" "$ZIP_PATH" "$SHA_PATH"
 mkdir -p "$APP_MACOS"

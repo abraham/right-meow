@@ -2,27 +2,7 @@ import Foundation
 import Testing
 import Domain
 import GitHubAPI
-
-private actor SyncMockTransport: HTTPTransport {
-    private var queue: [Result<HTTPResponse, any Error>]
-    private(set) var requests: [HTTPRequest] = []
-
-    init(responses: [HTTPResponse]) {
-        self.queue = responses.map { .success($0) }
-    }
-
-    init(results: [Result<HTTPResponse, any Error>]) {
-        self.queue = results
-    }
-
-    func send(_ request: HTTPRequest) async throws -> HTTPResponse {
-        requests.append(request)
-        guard !queue.isEmpty else {
-            return HTTPResponse(statusCode: 500)
-        }
-        return try queue.removeFirst().get()
-    }
-}
+import TestSupport
 
 @Suite("GitHubSyncClient Tests")
 struct GitHubSyncClientTests {
@@ -164,7 +144,7 @@ struct GitHubSyncClientTests {
         }
         """
 
-        let transport = SyncMockTransport(responses: [HTTPResponse(statusCode: 200, body: Data(json.utf8))])
+        let transport = FakeHTTPTransport(responses: [HTTPResponse(statusCode: 200, body: Data(json.utf8))])
         let tracker = RateLimitTracker()
         let client = GitHubSyncClient(executor: makeExecutor(transport: transport, tracker: tracker))
 
@@ -260,7 +240,7 @@ struct GitHubSyncClientTests {
         }
         """
 
-        let transport = SyncMockTransport(responses: [
+        let transport = FakeHTTPTransport(responses: [
             HTTPResponse(statusCode: 200, body: Data(page1.utf8)),
             HTTPResponse(statusCode: 200, body: Data(page2.utf8)),
         ])
@@ -312,7 +292,7 @@ struct GitHubSyncClientTests {
         ]
         """
 
-        let transport = SyncMockTransport(responses: [
+        let transport = FakeHTTPTransport(responses: [
             HTTPResponse(
                 statusCode: 200,
                 headers: [
@@ -397,7 +377,7 @@ struct GitHubSyncClientTests {
         }
         """
 
-        let transport = SyncMockTransport(responses: [
+        let transport = FakeHTTPTransport(responses: [
             HTTPResponse(statusCode: 200, headers: ["ETag": "\"cop-1\""], body: Data(tasksJSON.utf8)),
         ])
         let client = GitHubSyncClient(executor: makeExecutor(transport: transport, now: now), now: { now })
@@ -426,7 +406,7 @@ struct GitHubSyncClientTests {
 
     @Test("Idempotent reads retry transient 503 twice and succeed on attempt 3, while 429 never retries")
     func transientRetryAndRateLimitNoRetry() async throws {
-        let retryTransport = SyncMockTransport(responses: [
+        let retryTransport = FakeHTTPTransport(responses: [
             HTTPResponse(statusCode: 503),
             HTTPResponse(statusCode: 503),
             HTTPResponse(statusCode: 200, body: Data("[]".utf8)),
@@ -440,7 +420,7 @@ struct GitHubSyncClientTests {
         }
         #expect(await retryTransport.requests.count == 3)
 
-        let rateLimitTransport = SyncMockTransport(responses: [
+        let rateLimitTransport = FakeHTTPTransport(responses: [
             HTTPResponse(statusCode: 429, headers: ["Retry-After": "60"], body: Data(#"{"message":"Secondary rate limit"}"#.utf8)),
         ])
         let rlClient = GitHubSyncClient(executor: makeExecutor(transport: rateLimitTransport))
@@ -528,7 +508,7 @@ struct GitHubSyncClientTests {
         }
         """
 
-        let transport = SyncMockTransport(responses: [
+        let transport = FakeHTTPTransport(responses: [
             HTTPResponse(statusCode: 200, body: Data(okJSON.utf8)),
             HTTPResponse(statusCode: 200, body: Data(fatalGraphQLError.utf8)),
         ])
@@ -591,7 +571,7 @@ struct GitHubSyncClientTests {
         ]
         """
 
-        let transport = SyncMockTransport(responses: [
+        let transport = FakeHTTPTransport(responses: [
             HTTPResponse(
                 statusCode: 200,
                 headers: [
@@ -641,7 +621,7 @@ struct GitHubSyncClientTests {
         ]
         """
 
-        let transport = SyncMockTransport(responses: [
+        let transport = FakeHTTPTransport(responses: [
             HTTPResponse(statusCode: 200, headers: ["ETag": "\"et-1\""], body: Data(arrayPayload.utf8)),
             HTTPResponse(statusCode: 304),
             HTTPResponse(statusCode: 404, body: Data(#"{"message":"Not Found"}"#.utf8)),
@@ -712,7 +692,7 @@ struct GitHubSyncClientTests {
         }
         """
 
-        let transport = SyncMockTransport(responses: [
+        let transport = FakeHTTPTransport(responses: [
             HTTPResponse(statusCode: 200, body: Data(realShapePayload.utf8)),
             HTTPResponse(statusCode: 200, body: Data(malformedPayload.utf8)),
         ])
@@ -739,7 +719,7 @@ struct GitHubSyncClientTests {
 
     @Test("GitHubRequestExecutor rejects missing token without sending HTTP and never retries non-idempotent writes")
     func executorAuthAndNoWriteRetry() async throws {
-        let transport = SyncMockTransport(responses: [HTTPResponse(statusCode: 503)])
+        let transport = FakeHTTPTransport(responses: [HTTPResponse(statusCode: 503)])
         let noTokenExecutor = GitHubRequestExecutor(
             transport: transport,
             tokenProvider: { nil },
@@ -867,7 +847,7 @@ struct GitHubSyncClientTests {
         ]
         """
 
-        let transport = SyncMockTransport(responses: [
+        let transport = FakeHTTPTransport(responses: [
             HTTPResponse(statusCode: 200, body: Data(graphqlJSON.utf8)),
             HTTPResponse(statusCode: 200, body: Data(notificationsJSON.utf8)),
             HTTPResponse(statusCode: 200, body: Data(copilotJSON.utf8)),

@@ -54,19 +54,6 @@ private actor RecordingSleep {
     }
 }
 
-private actor RecordingSystemIO: URLOpening, ClipboardCopying {
-    private(set) var openedURLs: [URL] = []
-    private(set) var copiedStrings: [String] = []
-
-    func openExternalURL(_ url: URL) async throws {
-        openedURLs.append(url)
-    }
-
-    func copyString(_ value: String) async {
-        copiedStrings.append(value)
-    }
-}
-
 private struct PurgeFailure: Error {}
 
 /// Blob store whose `purgeAll()` fails, to exercise privacy-critical purge paths.

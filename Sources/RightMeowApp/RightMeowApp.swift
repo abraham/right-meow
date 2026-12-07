@@ -8,12 +8,13 @@ import AppComposition
 enum RightMeowMain {
     @MainActor
     static func main() {
+        #if UITesting
         let options = UITestingLaunchOptions.parse(arguments: CommandLine.arguments)
         if options.isUITesting && options.smokeVerify {
             UITestingSmokeDriver.runAndExit(options: options)
-        } else {
-            RightMeowApp.main()
         }
+        #endif
+        RightMeowApp.main()
     }
 }
 
@@ -68,7 +69,6 @@ struct RightMeowApp: App {
     private let lifecycleMonitor: AppLifecycleMonitor
 
     init() {
-        let options = UITestingLaunchOptions.parse(arguments: CommandLine.arguments)
         let bridge = AppCoreBridge()
         let uiStore = AppUIStore { intent in
             bridge.enqueue(intent)
@@ -79,10 +79,15 @@ struct RightMeowApp: App {
             bridge.enqueueLifecycle(event)
         }
 
+        #if UITesting
+        let options = UITestingLaunchOptions.parse(arguments: CommandLine.arguments)
+        let makeDependencies: AppCoreBridge.DependencyFactory = { try await AppDependencies.forLaunch(options) }
+        #else
+        // Release builds contain no `--uitesting` fixtures and always use real storage and GitHub.
+        let makeDependencies: AppCoreBridge.DependencyFactory = { try AppDependencies.production() }
+        #endif
         Task.detached(priority: .userInitiated) {
-            await bridge.start(attaching: uiStore) {
-                try await AppDependencies.forLaunch(options)
-            }
+            await bridge.start(attaching: uiStore, makeDependencies: makeDependencies)
         }
     }
 
@@ -117,37 +122,5 @@ struct RightMeowApp: App {
         Settings {
             SettingsView(store: store)
         }
-    }
-}
-
-extension AppDependencies {
-    /// Production dependencies, or seeded offline fixtures when launched with `--uitesting`.
-    @concurrent
-    static func forLaunch(_ options: UITestingLaunchOptions) async throws -> AppDependencies {
-        guard options.isUITesting else {
-            return try .production()
-        }
-        let scenario = options.scenario ?? .authenticatedFocus
-        if scenario == .storageUnavailable {
-            try await UITestingStorageFailure.shared.failFirstAttempt()
-        }
-        let seeded = try await UITestingFixtureSeeder.makeContext(for: scenario)
-        return seeded.makeDependencies()
-    }
-}
-
-/// Fails the first storage open for the `storage-unavailable` scenario so Try Again can succeed.
-actor UITestingStorageFailure {
-    static let shared = UITestingStorageFailure()
-    private var hasFailed = false
-
-    func failFirstAttempt() throws(StorageStartupError) {
-        guard !hasFailed else { return }
-        hasFailed = true
-        throw StorageStartupError(
-            component: .userState,
-            location: URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("RightMeow/user-state.sqlite"),
-            reason: "SQLite error 10: disk I/O error (simulated by --uitesting)"
-        )
     }
 }

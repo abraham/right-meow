@@ -1,3 +1,4 @@
+#if UITesting
 import Foundation
 import Domain
 import GitHubAPI
@@ -6,44 +7,9 @@ import AppCore
 import AppComposition
 import TestSupport
 
-/// Strict offline HTTP transport for `--uitesting` scenarios; fails immediately on unscripted requests.
-actor ScriptedUITestingTransport: HTTPTransport {
-    typealias Handler = @Sendable (HTTPRequest) throws -> HTTPResponse
-
-    private let handler: Handler
-    private(set) var recordedRequests: [(method: String, url: String)] = []
-
-    init(handler: @escaping Handler) {
-        self.handler = handler
-    }
-
-    func send(_ request: HTTPRequest) async throws -> HTTPResponse {
-        recordedRequests.append((method: request.method, url: request.url.absoluteString))
-        return try handler(request)
-    }
-}
-
-/// Offline URL opener double for UI testing (records opened URLs without launching a browser).
-actor RecordingURLOpener: URLOpening {
-    private(set) var openedURLs: [URL] = []
-
-    func openExternalURL(_ url: URL) async throws {
-        openedURLs.append(url)
-    }
-}
-
-/// Offline clipboard double for UI testing (never touches macOS general pasteboard).
-actor RecordingClipboardCopier: ClipboardCopying {
-    private(set) var copiedStrings: [String] = []
-
-    func copyString(_ value: String) async {
-        copiedStrings.append(value)
-    }
-}
-
 struct UITestingSeededContext: Sendable {
     let scenario: UITestingScenario
-    let transport: ScriptedUITestingTransport
+    let transport: FakeHTTPTransport
     let cacheStore: any GitHubCacheStore
     let validatorStore: any HTTPValidatorStore
     let blobStore: any ArtifactBlobStore
@@ -51,8 +17,7 @@ struct UITestingSeededContext: Sendable {
     let activityLogStore: any ActivityLogStore
     let tokenStore: any TokenStore
     let preferencesStore: any PreferencesStore
-    let urlOpener: RecordingURLOpener
-    let clipboardCopier: RecordingClipboardCopier
+    let systemIO: RecordingSystemIO
     let fixedDate: Date
 
     func makeDependencies() -> AppDependencies {
@@ -71,8 +36,8 @@ struct UITestingSeededContext: Sendable {
             activityLogStore: activityLogStore,
             tokenStore: tokenStore,
             preferencesStore: preferencesStore,
-            urlOpener: urlOpener,
-            clipboardCopier: clipboardCopier,
+            urlOpener: systemIO,
+            clipboardCopier: systemIO,
             now: { fixedDate },
             requestRetrySleep: { _ in },
             coordinatorSleep: { _ in try await Task.sleep(for: .seconds(60)) }
@@ -135,7 +100,8 @@ enum UITestingFixtureSeeder {
             )
         }
 
-        let transport = ScriptedUITestingTransport(handler: makeTransportHandler(for: scenario))
+        // Fails immediately on any request a scenario hasn't scripted.
+        let transport = FakeHTTPTransport(handler: makeTransportHandler(for: scenario))
 
         return UITestingSeededContext(
             scenario: scenario,
@@ -147,15 +113,14 @@ enum UITestingFixtureSeeder {
             activityLogStore: activityLogStore,
             tokenStore: tokenStore,
             preferencesStore: preferencesStore,
-            urlOpener: RecordingURLOpener(),
-            clipboardCopier: RecordingClipboardCopier(),
+            systemIO: RecordingSystemIO(),
             fixedDate: fixedDate
         )
     }
 
     // MARK: - Scripted HTTP Responses
 
-    private static func makeTransportHandler(for scenario: UITestingScenario) -> ScriptedUITestingTransport.Handler {
+    private static func makeTransportHandler(for scenario: UITestingScenario) -> FakeHTTPTransport.Handler {
         return { request in
             let url = request.url.absoluteString
             let path = request.url.path
@@ -540,3 +505,4 @@ enum UITestingFixtureSeeder {
         return HTTPResponse(statusCode: statusCode, headers: allHeaders, body: Data(json.utf8))
     }
 }
+#endif

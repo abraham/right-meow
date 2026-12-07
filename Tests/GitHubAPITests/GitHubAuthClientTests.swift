@@ -2,23 +2,7 @@ import Foundation
 import Testing
 import Domain
 import GitHubAPI
-
-private actor QueuedHTTPTransport: HTTPTransport {
-    private var responses: [HTTPResponse]
-    private(set) var recordedRequests: [HTTPRequest] = []
-
-    init(responses: [HTTPResponse]) {
-        self.responses = responses
-    }
-
-    func send(_ request: HTTPRequest) async throws -> HTTPResponse {
-        recordedRequests.append(request)
-        guard !responses.isEmpty else {
-            return HTTPResponse(statusCode: 500)
-        }
-        return responses.removeFirst()
-    }
-}
+import TestSupport
 
 private actor TraceRecorder {
     private(set) var events: [APITraceEvent] = []
@@ -45,7 +29,7 @@ struct GitHubAuthClientTests {
         let syntheticToken = "gho" + "_testtoken1234567890"
         let tokenJSON = #"{"access_token": ""# + syntheticToken + #"", "token_type": "bearer", "scope": "repo,notifications,read:org"}"#
 
-        let transport = QueuedHTTPTransport(responses: [
+        let transport = FakeHTTPTransport(responses: [
             HTTPResponse(statusCode: 200, body: Data(codeJSON.utf8)),
             HTTPResponse(statusCode: 200, body: Data(pendingJSON.utf8)),
             HTTPResponse(statusCode: 200, body: Data(slowDownJSON.utf8)),
@@ -81,7 +65,7 @@ struct GitHubAuthClientTests {
     @Test("fetchAuthenticatedUser decodes user + X-OAuth-Scopes and maps 401/SSO errors")
     func userAndErrorMapping() async throws {
         let userJSON = #"{"login": "abraham", "name": "Abraham Williams", "avatar_url": "https://avatars.githubusercontent.com/u/1"}"#
-        let transport = QueuedHTTPTransport(responses: [
+        let transport = FakeHTTPTransport(responses: [
             HTTPResponse(
                 statusCode: 200,
                 headers: ["X-OAuth-Scopes": "repo, notifications, read:org"],
@@ -118,7 +102,7 @@ struct GitHubAuthClientTests {
     func organizationsPagination() async throws {
         let page1 = #"[{"login": "zeta-org"}]"#
         let page2 = #"[{"login": "acme-org"}]"#
-        let transport = QueuedHTTPTransport(responses: [
+        let transport = FakeHTTPTransport(responses: [
             HTTPResponse(
                 statusCode: 200,
                 headers: ["Link": #"<https://api.github.com/user/orgs?per_page=100&page=2>; rel="next""#],
@@ -134,7 +118,7 @@ struct GitHubAuthClientTests {
 
     @Test("Device flow maps expired_token and access_denied terminal poll states without leaking secrets in traces")
     func deviceFlowTerminalErrorsAndTraceRedaction() async throws {
-        let transport = QueuedHTTPTransport(responses: [
+        let transport = FakeHTTPTransport(responses: [
             HTTPResponse(statusCode: 200, body: Data(#"{"error":"expired_token"}"#.utf8)),
             HTTPResponse(statusCode: 200, body: Data(#"{"error":"access_denied"}"#.utf8)),
         ])
@@ -158,7 +142,7 @@ struct GitHubAuthClientTests {
 
     @Test("requestDeviceCode fails clearly when clientID is empty or GitHub returns device_flow_disabled")
     func deviceCodeMissingClientIDAndOAuthError() async throws {
-        let transport = QueuedHTTPTransport(responses: [
+        let transport = FakeHTTPTransport(responses: [
             HTTPResponse(
                 statusCode: 200,
                 body: Data(#"{"error":"device_flow_disabled","error_description":"Device flow is not enabled for this OAuth application."}"#.utf8)
@@ -173,7 +157,7 @@ struct GitHubAuthClientTests {
         } catch let error as GitHubAPIError {
             #expect(error.localizedDescription.contains("RIGHT_MEOW_GITHUB_CLIENT_ID"))
         }
-        #expect(await transport.recordedRequests.isEmpty)
+        #expect(await transport.requests.isEmpty)
 
         let configuredClient = GitHubAuthClient(transport: transport, clientID: "Iv1.disabled")
         do {

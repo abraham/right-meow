@@ -12,9 +12,9 @@ REPORT_FILE="$BUILD_DIR/ui-smoke-report.json"
 
 mkdir -p "$APP_MACOS"
 
-echo "==> Building RightMeow executable..."
-swift build --product RightMeow
-BIN_PATH="$(swift build --show-bin-path)/RightMeow"
+echo "==> Building RightMeow executable with the UITesting trait..."
+swift build --product RightMeow --traits UITesting
+BIN_PATH="$(swift build --traits UITesting --show-bin-path)/RightMeow"
 
 if [[ ! -x "$BIN_PATH" ]]; then
   echo "error: expected built binary at $BIN_PATH" >&2

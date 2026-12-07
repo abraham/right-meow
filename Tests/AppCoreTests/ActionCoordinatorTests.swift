@@ -63,27 +63,6 @@ private actor StubActionClient: GitHubActionProviding {
     }
 }
 
-private actor StubCapabilitySyncClient: GitHubSyncProviding {
-    let capability: RepoCapability
-    private(set) var capabilityFetchCount = 0
-
-    init(capability: RepoCapability) {
-        self.capability = capability
-    }
-
-    func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch { WorkspaceWorkBatch() }
-    func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> { .notModified }
-    func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> { .notModified }
-    func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws -> FocusedPRDetails { FocusedPRDetails() }
-    func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary] { [] }
-    func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability {
-        capabilityFetchCount += 1
-        return capability
-    }
-    func fetchWorkspaceRepositories(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<[RepositorySummary]> { .notModified }
-    func fetchRepoBranches(owner: String, repo: String, validator: HTTPValidator?) async throws -> ConditionalResponse<[String]> { .notModified }
-}
-
 private struct StoreWriteFailure: Error, LocalizedError {
     var errorDescription: String? { "disk I/O error" }
 }
@@ -120,11 +99,6 @@ private actor PartiallyFailingUserStateStore: UserStateStore {
     }
 
     func recordRankingDiagnostic(signalID: String, event: DiagnosticEvent, now: Date) async throws {}
-}
-
-private actor AdvanceCounter {
-    private(set) var count = 0
-    func increment() { count += 1 }
 }
 
 @Suite("ActionCoordinator Tests")
@@ -177,8 +151,8 @@ struct ActionCoordinatorTests {
         let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
         let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
         let actionClient = StubActionClient()
-        let syncClient = StubCapabilitySyncClient(capability: RepoCapability(repoFullName: "acme-org/payments", copilotAvailable: true))
-        let advances = AdvanceCounter()
+        let syncClient = StubGitHubSyncClient(capabilityHandler: { _, _ in RepoCapability(repoFullName: "acme-org/payments", copilotAvailable: true) })
+        let advances = CallCounter()
 
         let pr = makePR()
         try await cacheDB.applySourceSync(
@@ -246,10 +220,10 @@ struct ActionCoordinatorTests {
         let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
         let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
         let actionClient = StubActionClient()
-        let syncClient = StubCapabilitySyncClient(
-            capability: RepoCapability(repoFullName: "acme-org/payments", copilotAvailable: false, defaultBranch: "main")
-        )
-        let advances = AdvanceCounter()
+        let syncClient = StubGitHubSyncClient(capabilityHandler: { _, _ in
+            RepoCapability(repoFullName: "acme-org/payments", copilotAvailable: false, defaultBranch: "main")
+        })
+        let advances = CallCounter()
 
         let issue = makeIssue()
         try await cacheDB.applySourceSync(
@@ -317,10 +291,10 @@ struct ActionCoordinatorTests {
     func rejectedRequestSurfacesFailure() async throws {
         let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
         let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
-        let advances = AdvanceCounter()
+        let advances = CallCounter()
         let coordinator = ActionCoordinator(
             actionClient: StubActionClient(),
-            syncClient: StubCapabilitySyncClient(capability: RepoCapability(repoFullName: "acme-org/payments", copilotAvailable: true)),
+            syncClient: StubGitHubSyncClient(capabilityHandler: { _, _ in RepoCapability(repoFullName: "acme-org/payments", copilotAvailable: true) }),
             cacheStore: cacheDB,
             validatorStore: cacheDB,
             userStateStore: userDB,
@@ -352,10 +326,10 @@ struct ActionCoordinatorTests {
         let issue = makeIssue()
         let otherID = TaskCanonicalID("issue:acme-org/payments#900")
         let userState = PartiallyFailingUserStateStore(failingIDs: [issue.canonicalID])
-        let advances = AdvanceCounter()
+        let advances = CallCounter()
         let coordinator = ActionCoordinator(
             actionClient: StubActionClient(),
-            syncClient: StubCapabilitySyncClient(capability: RepoCapability(repoFullName: "acme-org/payments", copilotAvailable: true)),
+            syncClient: StubGitHubSyncClient(capabilityHandler: { _, _ in RepoCapability(repoFullName: "acme-org/payments", copilotAvailable: true) }),
             cacheStore: cacheDB,
             validatorStore: cacheDB,
             userStateStore: userState,

@@ -283,6 +283,7 @@ package struct FocusCardView: View {
         if reason.signalID.contains("ci_failing") { return "xmark.octagon.fill" }
         if reason.signalID.contains("changes_requested") { return "pencil.circle.fill" }
         if reason.signalID.contains("ready_to_merge") { return "checkmark.seal.fill" }
+        if reason.signalID == "pr.draft.ready_for_review" { return "checkmark.circle.fill" }
         if reason.signalID.contains("review_requested") { return "eye.fill" }
         if reason.signalID.contains("mention") { return "at" }
         if reason.signalID.contains("epic_sub_issue") { return "list.bullet.indent" }

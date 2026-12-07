@@ -262,6 +262,7 @@ score = primarySignalScore
 | `copilot.failed` | Copilot session `failed` or `timed_out` | **+68** | Copilot | `Copilot task failed` |
 | `mention.direct` | Direct `@mention` of user (human author, not self) | **+65** | Mention | `Direct mention` |
 | `pr.authored.ready_to_merge` | Authored PR `.approved`, `.clean`, checks `.passing`, non-draft | **+62** | PR Ship | `Ready to merge` |
+| `pr.draft.ready_for_review` | Open draft PR (authored/assigned, Copilot not in-progress, or owned repo) with checks `.passing` and no conflict, change request, or pending workflow approval | **+58** | PR Ship | `Draft CI passing` |
 | `issue.assigned` | Open issue assigned to user | **+50** | Assigned | `Assigned to you` |
 | `pr.review_requested.team` | Review requested only via a team membership | **+45** | Review | `Team review requested` |
 | `pr.assigned.open` | Open PR assigned to user (no active blockers) | **+42** | Assigned | `Assigned PR` |
@@ -283,7 +284,7 @@ Example: An authored PR with a merge conflict (`90`) + failing checks (`85 * 0.3
 | `mod.small_pr_quick_win` | Review requested & `(additions + deletions) <= 150` | **+8** | Fast unblocking wins keep team velocity high. |
 | `mod.epic_sub_issue` | Open issue in queue is a direct or nested sub-issue of an open epic (`label: "epic"` or `issueType: "epic"`, case-insensitive) assigned to the user in the active workspace | **+10** | Advances work under epics the user owns (still applies if the epic itself is snoozed/skipped; surfaces an `Epic sub-issue` reason badge). |
 | `mod.security_or_bounty` | A Projects (v2) Status column or label contains the whole word `security` or `bounty` (case-insensitive, split on non-alphanumerics, so `security`, `area: security`, `🔒 Security`, `bug-bounty`, and `Bounty` match while `insecurity` and `bountiful` don't). Applied once even if both appear. | **+25** | Security issues and bounty work carry elevated urgency and risk; surfaces a `Security`, `Bounty`, or `Security & bounty` reason badge. |
-| `mod.draft_pr` | `prHealth.isDraft == true` and not awaiting workflow approval | **-35** | Drafts rarely block teammates (skipped when CI workflows are stalled awaiting approval, e.g. Copilot draft PRs). |
+| `mod.draft_pr` | `prHealth.isDraft == true` and not awaiting workflow approval or passing CI ready for review | **-35** | Drafts rarely block teammates (skipped when CI workflows are stalled awaiting approval or CI is passing so the draft can be marked ready for review). |
 | `mod.bot_author` | `isAuthorBot == true` and not Copilot cloud agent or awaiting workflow approval | **-20** | Human teammates take precedence over automated dependency bumps, without penalizing bot PRs stalled on CI approval. |
 | `mod.self_last_actor` | `lastActivityByCurrentUser == true` and no failing CI/conflict/review | **-25** | Waiting on someone else's reply, not the user. |
 | `mod.review_ci_failing` | Review requested on someone else's PR whose CI is failing | **-15** | Avoid reviewing broken PRs before the author fixes CI (unless directly mentioned). |

@@ -788,4 +788,52 @@ struct RuleBasedPrioritizerTests {
         #expect(abs(byID[securityPR.canonicalID]!.finalScore - byID[regularPR.canonicalID]!.finalScore - 25) < 0.01)
         #expect(ranked.first?.id == securityPR.canonicalID)
     }
+
+    @Test(
+        "Draft PRs with passing CI are upranked so they can be marked ready for review, while pending/conflicting/in-progress Copilot drafts stay dampened"
+    )
+    func draftPRWithPassingCIIsUpranked() async {
+        let readyToMerge = makePR(number: 1, reviewDecision: .known(.approved))
+        let passingDraft = makePR(
+            number: 2,
+            lastActivityByCurrentUser: true,
+            isDraft: true,
+            checks: .known(.passing)
+        )
+        let assignedIssue = makeIssue(number: 3)
+        let pendingDraft = makePR(number: 4, isDraft: true, checks: .known(.pending))
+        let inProgressCopilotDraft = makePR(
+            number: 5,
+            author: "copilot-swe-agent[bot]",
+            isAuthorBot: true,
+            sources: [.ownedRepository],
+            isDraft: true,
+            checks: .known(.passing),
+            copilotState: .inProgress
+        )
+
+        let ranked = await Task.detached {
+            self.prioritizer.rank(
+                items: [pendingDraft, inProgressCopilotDraft, assignedIssue, passingDraft, readyToMerge],
+                context: self.context(),
+                policy: .balanced
+            )
+        }.value
+
+        let byID = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0) })
+        let idx = Dictionary(uniqueKeysWithValues: ranked.enumerated().map { ($0.element.id, $0.offset) })
+
+        // Passing authored draft gets pr.draft.ready_for_review (+58) without mod.draft_pr or mod.self_last_actor.
+        #expect(byID[passingDraft.canonicalID]?.reasons.first?.badgeText == "Draft CI passing")
+        #expect(byID[passingDraft.canonicalID]?.components.contains { $0.signalID == "mod.draft_pr" } == false)
+        #expect(byID[passingDraft.canonicalID]?.components.contains { $0.signalID == "mod.self_last_actor" } == false)
+
+        // Ordering: ready to merge (62) > draft CI passing (58) > assigned issue (50) > pending/in-progress drafts
+        #expect(idx[readyToMerge.canonicalID]! < idx[passingDraft.canonicalID]!)
+        #expect(idx[passingDraft.canonicalID]! < idx[assignedIssue.canonicalID]!)
+        #expect(idx[assignedIssue.canonicalID]! < idx[pendingDraft.canonicalID]!)
+        #expect(idx[assignedIssue.canonicalID]! < idx[inProgressCopilotDraft.canonicalID]!)
+        #expect(byID[pendingDraft.canonicalID]?.components.contains { $0.signalID == "mod.draft_pr" } == true)
+        #expect(byID[inProgressCopilotDraft.canonicalID]?.components.contains { $0.signalID == "mod.draft_pr" } == true)
+    }
 }

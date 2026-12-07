@@ -1,7 +1,7 @@
+import AI
+import Domain
 import Foundation
 import Testing
-import Domain
-import AI
 
 private struct DummyOutput: Decodable, Equatable, Sendable {
     let label: String

@@ -1,13 +1,15 @@
-import Foundation
 package import Domain
+import Foundation
 package import GitHubAPI
 
 /// Programmable `GitHubSyncProviding` for coordinator tests. Every fetch has a replaceable handler and a call count;
 /// defaults return empty, successful results.
 package actor StubGitHubSyncClient: GitHubSyncProviding {
     package typealias WorkHandler = @Sendable (WorkspaceScope, String) async throws -> WorkspaceWorkBatch
-    package typealias NotificationsHandler = @Sendable (HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
-    package typealias CopilotHandler = @Sendable (WorkspaceScope, HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
+    package typealias NotificationsHandler =
+        @Sendable (HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
+    package typealias CopilotHandler =
+        @Sendable (WorkspaceScope, HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
     package typealias FocusedDetailsHandler = @Sendable (String, String, Int) async throws -> FocusedPRDetails
     package typealias CapabilityHandler = @Sendable (String, String) async throws -> RepoCapability
 
@@ -24,7 +26,9 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
 
     package init(
         workHandler: @escaping WorkHandler = { _, _ in WorkspaceWorkBatch() },
-        notificationsHandler: @escaping NotificationsHandler = { _ in .modified(PaginatedItems(items: []), validator: nil) },
+        notificationsHandler: @escaping NotificationsHandler = { _ in
+            .modified(PaginatedItems(items: []), validator: nil)
+        },
         copilotHandler: @escaping CopilotHandler = { _, _ in .modified(PaginatedItems(items: []), validator: nil) },
         focusedDetailsHandler: @escaping FocusedDetailsHandler = { _, _, _ in FocusedPRDetails() },
         capabilityHandler: @escaping CapabilityHandler = { owner, repo in
@@ -47,22 +51,29 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
         workHandler = { _, _ in batch }
     }
 
-    package func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch {
+    package func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
+    {
         workCallCount += 1
         return try await workHandler(scope, currentUserLogin)
     }
 
-    package func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> {
+    package func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<
+        PaginatedItems<TaskItem>
+    > {
         notificationsCallCount += 1
         return try await notificationsHandler(validator)
     }
 
-    package func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> {
+    package func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws
+        -> ConditionalResponse<PaginatedItems<TaskItem>>
+    {
         copilotCallCount += 1
         return try await copilotHandler(scope, validator)
     }
 
-    package func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws -> FocusedPRDetails {
+    package func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws
+        -> FocusedPRDetails
+    {
         try await focusedDetailsHandler(owner, repo, number)
     }
 
@@ -82,7 +93,9 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
         .modified([], validator: nil)
     }
 
-    package func fetchRepoBranches(owner: String, repo: String, validator: HTTPValidator?) async throws -> ConditionalResponse<[String]> {
+    package func fetchRepoBranches(owner: String, repo: String, validator: HTTPValidator?) async throws
+        -> ConditionalResponse<[String]>
+    {
         .modified([], validator: nil)
     }
 }

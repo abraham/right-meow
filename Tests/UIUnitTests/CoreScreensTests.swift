@@ -1,6 +1,6 @@
+import Domain
 import Foundation
 import Testing
-import Domain
 import UI
 
 @Suite("Core Focus & Auth Screens (1–8) Tests")
@@ -58,7 +58,7 @@ struct CoreScreensTests {
                 RankingReason(badgeText: "2 checks failing", severity: .critical, signalID: "pr.authored.ci_failing"),
             ],
             contextBullets: [
-                ContextBulletSnapshot(id: "b1", symbolName: "arrow.triangle.branch", plainText: "fix/race → main"),
+                ContextBulletSnapshot(id: "b1", symbolName: "arrow.triangle.branch", plainText: "fix/race → main")
             ],
             sourceLabels: ["Authored PR", "Direct Mention"],
             hasUnreadNotification: true
@@ -73,7 +73,8 @@ struct CoreScreensTests {
             url: URL(string: "https://github.com/acme-org/api/pull/892")!,
             copilotState: .waitingForUser,
             reasons: [
-                RankingReason(badgeText: "Copilot waiting for you", severity: .critical, signalID: "copilot.waiting_for_user"),
+                RankingReason(
+                    badgeText: "Copilot waiting for you", severity: .critical, signalID: "copilot.waiting_for_user")
             ],
             sourceLabels: ["Copilot Session"],
             hasUnreadNotification: false

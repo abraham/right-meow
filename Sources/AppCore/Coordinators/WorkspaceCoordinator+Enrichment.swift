@@ -1,5 +1,5 @@
-import Foundation
 import Domain
+import Foundation
 import GitHubAPI
 
 // MARK: - Lazy focused-#1 enrichment
@@ -9,10 +9,10 @@ extension WorkspaceCoordinator {
         for loadState: AsyncState<FocusQueueState, WorkspaceErrorDisplay>
     ) -> FocusedTaskDetailCore? {
         guard case .success(let queue, _) = loadState,
-              let focused = queue.focusedTask,
-              let detailTaskID = focusedDetailTaskID,
-              detailTaskID == focused.item.canonicalID,
-              let details = focusedPRDetails
+            let focused = queue.focusedTask,
+            let detailTaskID = focusedDetailTaskID,
+            detailTaskID == focused.item.canonicalID,
+            let details = focusedPRDetails
         else {
             return nil
         }
@@ -36,9 +36,9 @@ extension WorkspaceCoordinator {
         enrichmentTask?.cancel()
         enrichmentTask = nil
         guard case .success(let queue, _) = loadState,
-              let focused = queue.focusedTask,
-              focused.item.kind == .pullRequest,
-              let number = focused.item.number
+            let focused = queue.focusedTask,
+            focused.item.kind == .pullRequest,
+            let number = focused.item.number
         else {
             focusedPRDetails = nil
             focusedDetailTaskID = nil
@@ -76,7 +76,7 @@ extension WorkspaceCoordinator {
     ) async {
         guard expectedEpoch == epoch else { return }
         guard case .success(let queue, _) = state.loadState,
-              queue.focusedTask?.item.canonicalID == taskID
+            queue.focusedTask?.item.canonicalID == taskID
         else { return }
         focusedPRDetails = details
         focusedDetailTaskID = taskID

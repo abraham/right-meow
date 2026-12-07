@@ -1,11 +1,12 @@
-import Foundation
-import Testing
+import AppCore
 import Domain
+import Foundation
 import GitHubAPI
 import Storage
-import AppCore
-import UI
 import TestSupport
+import Testing
+import UI
+
 @testable import AppComposition
 
 private actor FlakyStorage {

@@ -1,5 +1,5 @@
-package import SwiftUI
 import Domain
+package import SwiftUI
 
 package enum ActionButtonPhase: Equatable, Sendable {
     case idle

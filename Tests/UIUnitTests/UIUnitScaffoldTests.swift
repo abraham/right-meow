@@ -1,6 +1,6 @@
+import Domain
 import Foundation
 import Testing
-import Domain
 import UI
 
 @Suite("UI Unit Scaffold Tests")
@@ -23,7 +23,7 @@ struct UIUnitScaffoldTests {
             item: item,
             deterministicScore: 90,
             reasons: [
-                RankingReason(badgeText: "Merge conflict", severity: .critical, signalID: "pr.authored.merge_conflict"),
+                RankingReason(badgeText: "Merge conflict", severity: .critical, signalID: "pr.authored.merge_conflict")
             ]
         )
 

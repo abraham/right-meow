@@ -1,5 +1,5 @@
-package import SwiftUI
 import AppKit
+package import SwiftUI
 
 /// Why the app couldn't start, in plain language, plus the folder holding the data that failed to open.
 package struct StartupFailureDisplay: Equatable, Sendable {

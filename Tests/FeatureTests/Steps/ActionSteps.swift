@@ -1,7 +1,7 @@
-import Foundation
-import Domain
-import GitHubAPI
 import AppCore
+import Domain
+import Foundation
+import GitHubAPI
 
 enum ActionSteps {
     /// Feature specs name reviews and close reasons by their GitHub API values.
@@ -42,7 +42,7 @@ enum ActionSteps {
         registry.register(#"I mark the focused notification read"#) { world, _ in
             let snap = await world.container.snapshot()
             guard case .success(let queue, _) = snap.workspace.loadState,
-                  let focused = queue.focusedTask
+                let focused = queue.focusedTask
             else {
                 throw StepError.assertionFailed("No focused notification task to mark read")
             }
@@ -57,10 +57,12 @@ enum ActionSteps {
             let num = Int(match[0])!
             let minutes = Double(match[1])!
             let taskID = try await findTaskID(number: num, in: world)
-            await world.container.handle(.snoozeTask(taskID: taskID, until: world.clock.now().addingTimeInterval(minutes * 60)))
+            await world.container.handle(
+                .snoozeTask(taskID: taskID, until: world.clock.now().addingTimeInterval(minutes * 60)))
         }
 
-        registry.register(#"I assign issue #(\d+) to Copilot on branch "([^"]+)" with instructions "([^"]+)""#) { world, match in
+        registry.register(#"I assign issue #(\d+) to Copilot on branch "([^"]+)" with instructions "([^"]+)""#) {
+            world, match in
             let num = Int(match[0])!
             let branch = match[1]
             let instructions = match[2]
@@ -77,7 +79,9 @@ enum ActionSteps {
             )
         }
 
-        registry.register(#"I start a standalone Copilot task in "([^/]+)/([^"]+)" on branch "([^"]+)" with prompt "([^"]+)""#) { world, match in
+        registry.register(
+            #"I start a standalone Copilot task in "([^/]+)/([^"]+)" on branch "([^"]+)" with prompt "([^"]+)""#
+        ) { world, match in
             await world.container.handle(
                 .startStandaloneCopilotTask(
                     owner: match[0],
@@ -107,7 +111,8 @@ enum ActionSteps {
             let path = match[1]
             let calls = await world.transport.calls()
             guard calls.contains(where: { $0.method == method && $0.path.hasSuffix(path) }) else {
-                throw StepError.assertionFailed("Expected \(method) \(path), recorded: \(calls.map { "\($0.method) \($0.path)" })")
+                throw StepError.assertionFailed(
+                    "Expected \(method) \(path), recorded: \(calls.map { "\($0.method) \($0.path)" })")
             }
         }
 
@@ -116,7 +121,10 @@ enum ActionSteps {
             let path = match[1]
             let needle = match[2]
             let calls = await world.transport.calls()
-            guard calls.contains(where: { $0.method == method && $0.path.hasSuffix(path) && $0.bodyText.contains(needle) }) else {
+            guard
+                calls.contains(where: { $0.method == method && $0.path.hasSuffix(path) && $0.bodyText.contains(needle) }
+                )
+            else {
                 throw StepError.assertionFailed("Expected \(method) \(path) containing '\(needle)'")
             }
         }
@@ -125,7 +133,7 @@ enum ActionSteps {
     private static func findTaskID(number: Int, in world: TestWorld) async throws -> TaskCanonicalID {
         let snap = await world.container.snapshot()
         guard case .success(let queue, _) = snap.workspace.loadState,
-              let match = queue.rankedTasks.first(where: { $0.item.number == number })
+            let match = queue.rankedTasks.first(where: { $0.item.number == number })
         else {
             throw StepError.assertionFailed("Could not find task #\(number) in current queue")
         }

@@ -1,5 +1,5 @@
-package import Foundation
 package import Domain
+package import Foundation
 package import GitHubAPI
 package import Storage
 
@@ -134,7 +134,8 @@ package actor WorkspaceCoordinator {
         focusedDetailTaskID = nil
 
         _ = await preferencesStore.update { $0.lastWorkspaceScope = scope }
-        let resolvedWorkspaces = workspaces ?? (state.workspaces.isEmpty ? [WorkspaceSummary(scope: scope)] : state.workspaces)
+        let resolvedWorkspaces =
+            workspaces ?? (state.workspaces.isEmpty ? [WorkspaceSummary(scope: scope)] : state.workspaces)
 
         // 1. Immediate SWR read from local SQLite cache (< 10 ms).
         let cachedLoadState = await loadCachedStateForSWR(

@@ -1,5 +1,5 @@
-package import Foundation
 import AppKit
+package import Foundation
 
 /// Validates that external URLs strictly use `https://` before opening via NSWorkspace.
 package struct SystemURLOpener: URLOpening {

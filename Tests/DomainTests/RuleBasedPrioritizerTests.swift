@@ -1,6 +1,6 @@
+import Domain
 import Foundation
 import Testing
-import Domain
 
 @Suite("RuleBasedPrioritizer Golden Matrix Tests")
 struct RuleBasedPrioritizerTests {
@@ -102,7 +102,9 @@ struct RuleBasedPrioritizerTests {
         )
     }
 
-    @Test("Baseline priority hierarchy orders Copilot waiting > merge conflict > CI failing > changes requested > direct review > mention > ready to merge > assigned issue > team review > subscribed notification")
+    @Test(
+        "Baseline priority hierarchy orders Copilot waiting > merge conflict > CI failing > changes requested > direct review > mention > ready to merge > assigned issue > team review > subscribed notification"
+    )
     func fullPriorityOrderingHierarchy() async {
         let copilotWaiting = TaskItem(
             canonicalID: TaskCanonicalID("copilot:wait-1"),
@@ -148,25 +150,28 @@ struct RuleBasedPrioritizerTests {
             self.prioritizer.rank(items: items, context: self.context(), policy: .balanced)
         }.value
 
-        #expect(ranked.map(\.id.rawValue) == [
-            "copilot:wait-1",
-            "pr:abraham/right-meow#1",
-            "pr:abraham/right-meow#2",
-            "pr:abraham/right-meow#3",
-            "pr:abraham/right-meow#4",
-            "issue:abraham/right-meow#5",
-            "pr:abraham/right-meow#6",
-            "issue:abraham/right-meow#7",
-            "pr:abraham/right-meow#8",
-            "notif:sub-1",
-        ])
+        #expect(
+            ranked.map(\.id.rawValue) == [
+                "copilot:wait-1",
+                "pr:abraham/right-meow#1",
+                "pr:abraham/right-meow#2",
+                "pr:abraham/right-meow#3",
+                "pr:abraham/right-meow#4",
+                "issue:abraham/right-meow#5",
+                "pr:abraham/right-meow#6",
+                "issue:abraham/right-meow#7",
+                "pr:abraham/right-meow#8",
+                "notif:sub-1",
+            ])
         #expect(ranked[0].reasons.first?.badgeText == "Copilot waiting for you")
         #expect(ranked[1].reasons.first?.badgeText == "Merge conflict")
         #expect(ranked[2].reasons.first?.badgeText == "2 checks failing")
         #expect(ranked[6].reasons.first?.badgeText == "Ready to merge")
     }
 
-    @Test("Max-primary + bounded secondary cap prevents minor signal stacking from beating a critical blocker while multi-blocker beats single-blocker")
+    @Test(
+        "Max-primary + bounded secondary cap prevents minor signal stacking from beating a critical blocker while multi-blocker beats single-blocker"
+    )
     func boundedSecondaryAccumulation() async {
         let multiBlocker = makePR(
             number: 10,
@@ -183,39 +188,51 @@ struct RuleBasedPrioritizerTests {
         )
 
         let ranked = await Task.detached {
-            self.prioritizer.rank(items: [minorStack, singleConflict, multiBlocker], context: self.context(), policy: .balanced)
+            self.prioritizer.rank(
+                items: [minorStack, singleConflict, multiBlocker], context: self.context(), policy: .balanced)
         }.value
 
-        #expect(ranked.map(\.id.rawValue) == [
-            "pr:abraham/right-meow#10",
-            "pr:abraham/right-meow#11",
-            "issue:abraham/right-meow#12",
-        ])
+        #expect(
+            ranked.map(\.id.rawValue) == [
+                "pr:abraham/right-meow#10",
+                "pr:abraham/right-meow#11",
+                "issue:abraham/right-meow#12",
+            ])
         // Secondary sum on #10 (85*0.35 + 80*0.35 + 65*0.35 = 80.5) must be clamped to 35!
         // Total: 90 (primary) + 35 (cap) + 6 (multi-source) + 15 (freshness) = 146.
         #expect(abs(ranked[0].finalScore - 146.0) < 0.01)
     }
 
-    @Test("Modifiers apply draft dampener, bot dampener (excluding Copilot), self-last-actor dampener, review-failing-CI dampener, small-PR quick win, and snooze wake bump")
+    @Test(
+        "Modifiers apply draft dampener, bot dampener (excluding Copilot), self-last-actor dampener, review-failing-CI dampener, small-PR quick win, and snooze wake bump"
+    )
     func modifiersAndDampeners() async {
-        let smallCleanReview = makePR(number: 1, author: "sara", sources: [.reviewRequestedDirectly], additions: 40, deletions: 20)
-        let largeCleanReview = makePR(number: 2, author: "sara", sources: [.reviewRequestedDirectly], additions: 400, deletions: 100)
-        let brokenAuthorReview = makePR(number: 3, author: "sara", sources: [.reviewRequestedDirectly], checks: .known(.failing(count: 1)))
+        let smallCleanReview = makePR(
+            number: 1, author: "sara", sources: [.reviewRequestedDirectly], additions: 40, deletions: 20)
+        let largeCleanReview = makePR(
+            number: 2, author: "sara", sources: [.reviewRequestedDirectly], additions: 400, deletions: 100)
+        let brokenAuthorReview = makePR(
+            number: 3, author: "sara", sources: [.reviewRequestedDirectly], checks: .known(.failing(count: 1)))
         let draftPR = makePR(number: 4, isDraft: true, mergeable: .known(.conflicting))
-        let dependabotPR = makePR(number: 5, author: "dependabot[bot]", isAuthorBot: true, sources: [.reviewRequestedDirectly])
+        let dependabotPR = makePR(
+            number: 5, author: "dependabot[bot]", isAuthorBot: true, sources: [.reviewRequestedDirectly])
         let waitingOnReplyIssue = makeIssue(number: 6, lastActivityByCurrentUser: true)
         let wokenSnoozeIssue = makeIssue(number: 7, snoozeExpiredAt: now.addingTimeInterval(-300))
         let regularIssue = makeIssue(number: 8)
 
         let ranked = await Task.detached {
             self.prioritizer.rank(
-                items: [regularIssue, wokenSnoozeIssue, waitingOnReplyIssue, dependabotPR, draftPR, brokenAuthorReview, largeCleanReview, smallCleanReview],
+                items: [
+                    regularIssue, wokenSnoozeIssue, waitingOnReplyIssue, dependabotPR, draftPR, brokenAuthorReview,
+                    largeCleanReview, smallCleanReview,
+                ],
                 context: self.context(),
                 policy: .balanced
             )
         }.value
 
-        let rankIndex: [String: Int] = Dictionary(uniqueKeysWithValues: ranked.enumerated().map { ($0.element.id.rawValue, $0.offset) })
+        let rankIndex: [String: Int] = Dictionary(
+            uniqueKeysWithValues: ranked.enumerated().map { ($0.element.id.rawValue, $0.offset) })
         // Small PR (+8) beats large PR
         #expect(rankIndex["pr:abraham/right-meow#1"]! < rankIndex["pr:abraham/right-meow#2"]!)
         // Clean review beats review on author's failing CI (-15)
@@ -233,8 +250,10 @@ struct RuleBasedPrioritizerTests {
     @Test("Time dynamics boost overdue reviews, decay stale assigned issues and old subscribed notifications")
     func timeDynamicsAndAntiStarvation() async {
         // 5-day-old direct review request gets +9 anti-starvation boost vs 2-day-old direct review (+2 freshness)
-        let overdueReview = makePR(number: 1, author: "sara", sources: [.reviewRequestedDirectly], updatedOffset: -5 * 86_400)
-        let twoDayReview = makePR(number: 2, author: "sara", sources: [.reviewRequestedDirectly], updatedOffset: -2 * 86_400)
+        let overdueReview = makePR(
+            number: 1, author: "sara", sources: [.reviewRequestedDirectly], updatedOffset: -5 * 86_400)
+        let twoDayReview = makePR(
+            number: 2, author: "sara", sources: [.reviewRequestedDirectly], updatedOffset: -2 * 86_400)
 
         let staleIssue = makeIssue(number: 3, updatedOffset: -20 * 86_400)
         let recentIssue = makeIssue(number: 4, updatedOffset: -1800)
@@ -269,7 +288,9 @@ struct RuleBasedPrioritizerTests {
         #expect(abs(notifScore - 0.0) < 0.01)
     }
 
-    @Test("Partial unknown PR health never falsely triggers merge conflict or failing CI; non-actionable Copilot states and closed items without notifications are filtered")
+    @Test(
+        "Partial unknown PR health never falsely triggers merge conflict or failing CI; non-actionable Copilot states and closed items without notifications are filtered"
+    )
     func partialDataAndActionabilityGate() async {
         let unknownPR = makePR(
             number: 1,
@@ -334,7 +355,8 @@ struct RuleBasedPrioritizerTests {
         #expect(unblock.first?.id.rawValue == "pr:abraham/right-meow#1")
 
         // Determinism across 100 runs with tied items
-        let tieA = makePR(number: 20, author: "sara", sources: [.reviewRequestedDirectly], additions: 100, deletions: 100)
+        let tieA = makePR(
+            number: 20, author: "sara", sources: [.reviewRequestedDirectly], additions: 100, deletions: 100)
         let tieB = makePR(number: 21, author: "sara", sources: [.reviewRequestedDirectly], additions: 80, deletions: 80)
         let baselineOrder = await Task.detached {
             self.prioritizer.rank(items: [tieA, tieB], context: self.context(), policy: .balanced).map(\.id)
@@ -357,17 +379,20 @@ struct RuleBasedPrioritizerTests {
         let issue99 = makeIssue(number: 99, updatedOffset: -600)
 
         let forward = await Task.detached {
-            self.prioritizer.rank(items: [issue99, issue10, issue02], context: self.context(), policy: .balanced).map(\.id.rawValue)
+            self.prioritizer.rank(items: [issue99, issue10, issue02], context: self.context(), policy: .balanced).map(
+                \.id.rawValue)
         }.value
         let reversed = await Task.detached {
-            self.prioritizer.rank(items: [issue02, issue10, issue99], context: self.context(), policy: .balanced).map(\.id.rawValue)
+            self.prioritizer.rank(items: [issue02, issue10, issue99], context: self.context(), policy: .balanced).map(
+                \.id.rawValue)
         }.value
 
         #expect(forward == reversed)
-        #expect(forward == [
-            "issue:abraham/right-meow#10",
-            "issue:abraham/right-meow#2",
-            "issue:abraham/right-meow#99",
-        ])
+        #expect(
+            forward == [
+                "issue:abraham/right-meow#10",
+                "issue:abraham/right-meow#2",
+                "issue:abraham/right-meow#99",
+            ])
     }
 }

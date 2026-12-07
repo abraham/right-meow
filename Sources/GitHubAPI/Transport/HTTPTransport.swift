@@ -1,5 +1,5 @@
-package import Foundation
 import Domain
+package import Foundation
 
 package struct HTTPRequest: Equatable, Sendable {
     package let method: String

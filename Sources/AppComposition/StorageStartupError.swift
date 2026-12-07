@@ -43,20 +43,22 @@ extension StartupFailureDisplay {
             return
         }
 
-        let whatFailed = switch storageError.component {
-        case .storageLocation:
-            "Right Meow couldn't find or create its data folders in your Library."
-        case .userState:
-            "Right Meow couldn't open your saved snoozes and activity history."
-        case .githubCache:
-            "Right Meow couldn't open or rebuild its GitHub cache."
-        case .artifactBlobs:
-            "Right Meow couldn't open its cache of downloaded GitHub content."
-        }
+        let whatFailed =
+            switch storageError.component {
+            case .storageLocation:
+                "Right Meow couldn't find or create its data folders in your Library."
+            case .userState:
+                "Right Meow couldn't open your saved snoozes and activity history."
+            case .githubCache:
+                "Right Meow couldn't open or rebuild its GitHub cache."
+            case .artifactBlobs:
+                "Right Meow couldn't open its cache of downloaded GitHub content."
+            }
         let location = storageError.location.map { "\n\($0.path)" } ?? ""
         self.init(
             title: "Right Meow can't open its data",
-            message: "\(whatFailed) Nothing has been deleted. Check that your disk has free space and that you have access to the folder, then try again.",
+            message:
+                "\(whatFailed) Nothing has been deleted. Check that your disk has free space and that you have access to the folder, then try again.",
             technicalDetail: "\(storageError.reason)\(location)",
             dataFolderURL: storageError.location?.deletingLastPathComponent()
         )

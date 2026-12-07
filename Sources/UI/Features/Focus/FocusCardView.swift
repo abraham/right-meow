@@ -1,5 +1,5 @@
-package import SwiftUI
 package import Domain
+package import SwiftUI
 
 /// Screens 3a, 3b, 3c: Focus Task Card for PR blockers/reviews, Copilot cloud agent sessions, and Issues/mentions.
 package struct FocusCardView: View {

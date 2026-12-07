@@ -1,5 +1,5 @@
-import Foundation
 import Domain
+import Foundation
 
 enum WorkAliasKind {
     case authoredPR
@@ -49,12 +49,12 @@ enum SyncMappers {
         currentUserLogin: String
     ) -> TaskItem? {
         guard let repo = node.repository,
-              repo.isArchived != true,
-              let number = node.number,
-              let title = node.title,
-              let urlStr = node.url,
-              let url = URL(string: urlStr),
-              let updatedAt = parseISO8601(node.updatedAt)
+            repo.isArchived != true,
+            let number = node.number,
+            let title = node.title,
+            let urlStr = node.url,
+            let url = URL(string: urlStr),
+            let updatedAt = parseISO8601(node.updatedAt)
         else {
             return nil
         }
@@ -72,7 +72,8 @@ enum SyncMappers {
         let latestComment = node.comments?.nodes.compactMap { $0 }.last
         let latestCommentDate = parseISO8601(latestComment?.updatedAt)
         let latestCommentAuthor = latestComment?.author?.login
-        let latestCommentIsBot = (latestComment?.author?.typeName == "Bot")
+        let latestCommentIsBot =
+            (latestComment?.author?.typeName == "Bot")
             || (latestCommentAuthor?.hasSuffix("[bot]") ?? false)
 
         let lastHumanActivityAt: Date?
@@ -138,8 +139,9 @@ enum SyncMappers {
         for req in nodes {
             guard let reviewer = req.requestedReviewer else { continue }
             if reviewer.typeName == "User",
-               let login = reviewer.login,
-               login.caseInsensitiveCompare(currentUserLogin) == .orderedSame {
+                let login = reviewer.login,
+                login.caseInsensitiveCompare(currentUserLogin) == .orderedSame
+            {
                 foundDirect = true
             } else if reviewer.typeName == "Team", let slug = reviewer.slug, !slug.isEmpty {
                 teamSlugs.append(slug)
@@ -231,7 +233,8 @@ enum SyncMappers {
         var count = 0
         for node in nodes {
             if let conclusion = node.conclusion?.uppercased(),
-               ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"].contains(conclusion) {
+                ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"].contains(conclusion)
+            {
                 count += 1
             } else if let state = node.state?.uppercased(), ["FAILURE", "ERROR"].contains(state) {
                 count += 1
@@ -259,13 +262,15 @@ enum SyncMappers {
         if let parsed = parsedSubject {
             kind = parsed.kind
             number = parsed.number
-            canonicalID = TaskCanonicalID("\(parsed.kind == .pullRequest ? "pr" : "issue"):\(ownerLower)/\(repoLower)#\(parsed.number)")
+            canonicalID = TaskCanonicalID(
+                "\(parsed.kind == .pullRequest ? "pr" : "issue"):\(ownerLower)/\(repoLower)#\(parsed.number)")
             webURL = parsed.webURL
         } else {
             kind = .notificationOnly
             number = nil
             canonicalID = TaskCanonicalID("notif:\(dto.id)")
-            webURL = dto.repository.htmlURL.flatMap(URL.init(string:))
+            webURL =
+                dto.repository.htmlURL.flatMap(URL.init(string:))
                 ?? URL(string: "https://github.com/\(owner)/\(repo)")!
         }
 
@@ -339,13 +344,15 @@ enum SyncMappers {
             canonicalID = TaskCanonicalID("pr:\(ownerLower)/\(repoLower)#\(prNum)")
             kind = .pullRequest
             number = prNum
-            itemURL = dto.htmlURL.flatMap(URL.init(string:))
+            itemURL =
+                dto.htmlURL.flatMap(URL.init(string:))
                 ?? URL(string: "https://github.com/\(repoIdentity.owner)/\(repoIdentity.name)/pull/\(prNum)")!
         } else {
             canonicalID = TaskCanonicalID("copilot:\(dto.id)")
             kind = .copilotSession
             number = nil
-            itemURL = dto.htmlURL.flatMap(URL.init(string:))
+            itemURL =
+                dto.htmlURL.flatMap(URL.init(string:))
                 ?? URL(string: "https://github.com/\(repoIdentity.owner)/\(repoIdentity.name)/copilot/tasks/\(dto.id)")!
         }
 

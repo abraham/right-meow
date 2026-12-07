@@ -1,8 +1,8 @@
-import Foundation
-import Testing
 import Domain
+import Foundation
 import Storage
 import TestSupport
+import Testing
 
 @Suite("Storage Scaffold Tests")
 struct StorageScaffoldTests {
@@ -27,7 +27,7 @@ struct StorageScaffoldTests {
         await store.resetToDefaults()
 
         let updated = await store.update { prefs in
-            prefs.autoRefreshSeconds = 5 // should clamp to 30
+            prefs.autoRefreshSeconds = 5  // should clamp to 30
             prefs.sidebarVisible = true
             prefs.lastWorkspaceScope = .organization(login: "acme-org")
         }

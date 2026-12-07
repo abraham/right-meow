@@ -1,16 +1,17 @@
-import Foundation
 package import Domain
+import Foundation
 import GRDB
 
 extension GitHubCacheDatabase {
     package func validator(for cacheKey: String) async throws -> HTTPValidatorRecord? {
         assertNotMainThread()
         return try await writer.read { db in
-            guard let row = try Row.fetchOne(
-                db,
-                sql: "SELECT * FROM http_validators WHERE cache_key = ?",
-                arguments: [cacheKey]
-            ),
+            guard
+                let row = try Row.fetchOne(
+                    db,
+                    sql: "SELECT * FROM http_validators WHERE cache_key = ?",
+                    arguments: [cacheKey]
+                ),
                 let sourceKind = SourceKind(rawValue: row["source_kind"])
             else {
                 return nil
@@ -37,12 +38,12 @@ extension GitHubCacheDatabase {
         try await writer.write { db in
             try db.execute(
                 sql: """
-                    INSERT OR REPLACE INTO http_validators (
-                        cache_key, scope_key, source_kind, request_fingerprint, etag, last_modified,
-                        poll_interval_seconds, fetched_at, next_eligible_at, rate_limit_remaining, rate_limit_reset_at
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
+                        INSERT OR REPLACE INTO http_validators (
+                            cache_key, scope_key, source_kind, request_fingerprint, etag, last_modified,
+                            poll_interval_seconds, fetched_at, next_eligible_at, rate_limit_remaining, rate_limit_reset_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
                 arguments: [
                     validator.cacheKey,
                     validator.scopeKey,

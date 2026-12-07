@@ -1,10 +1,10 @@
-import Foundation
-import Testing
+import AppCore
 import Domain
+import Foundation
 import GitHubAPI
 import Storage
-import AppCore
 import TestSupport
+import Testing
 
 private actor StateRecorder {
     private(set) var states: [WorkspaceCoreState] = []
@@ -45,7 +45,8 @@ struct WorkspaceAndSchedulerTests {
     ) -> TaskItem {
         let isPR = prHealth != nil
         return TaskItem(
-            canonicalID: TaskCanonicalID("\(isPR ? "pr" : "issue"):\(owner.lowercased())/\(repo.lowercased())#\(number)"),
+            canonicalID: TaskCanonicalID(
+                "\(isPR ? "pr" : "issue"):\(owner.lowercased())/\(repo.lowercased())#\(number)"),
             repoOwner: owner,
             repoName: repo,
             kind: isPR ? .pullRequest : .issue,
@@ -60,7 +61,8 @@ struct WorkspaceAndSchedulerTests {
         )
     }
 
-    @Test("SWR immediately renders cached task with isRefreshing=true before live network completes, then prunes ghosts")
+    @Test(
+        "SWR immediately renders cached task with isRefreshing=true before live network completes, then prunes ghosts")
     func swrCachedRenderAndGhostCleanup() async throws {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let scope = WorkspaceScope.personal(ownerLogin: "abraham")
@@ -76,7 +78,8 @@ struct WorkspaceAndSchedulerTests {
             scope: scope,
             sourceKind: .assignedIssue,
             items: [cachedOld],
-            syncMeta: SourceSyncMetadata(attemptedAt: now.addingTimeInterval(-300), succeededAt: now.addingTimeInterval(-300))
+            syncMeta: SourceSyncMetadata(
+                attemptedAt: now.addingTimeInterval(-300), succeededAt: now.addingTimeInterval(-300))
         )
 
         let gate = Gate()
@@ -126,7 +129,9 @@ struct WorkspaceAndSchedulerTests {
         await prefs.resetToDefaults()
     }
 
-    @Test("Rate-limited notifications and 404 Copilot tasks surface visible partial warnings while healthy GraphQL work renders")
+    @Test(
+        "Rate-limited notifications and 404 Copilot tasks surface visible partial warnings while healthy GraphQL work renders"
+    )
     func partialWarningsDegradeGracefully() async throws {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let scope = WorkspaceScope.organization(login: "acme-org")
@@ -139,7 +144,8 @@ struct WorkspaceAndSchedulerTests {
         let syncClient = StubGitHubSyncClient(
             workHandler: { _, _ in WorkspaceWorkBatch(assignedIssues: [issue]) },
             notificationsHandler: { _ in
-                throw GitHubAPIError.rateLimited(resource: "core", resetAt: now.addingTimeInterval(600), isSecondary: false)
+                throw GitHubAPIError.rateLimited(
+                    resource: "core", resetAt: now.addingTimeInterval(600), isSecondary: false)
             },
             copilotHandler: { _, _ in
                 throw GitHubAPIError.notFound(path: "GET /agents/tasks")
@@ -161,7 +167,8 @@ struct WorkspaceAndSchedulerTests {
         if case .success(let queue, let meta) = finalState.loadState {
             #expect(queue.focusedTask?.item.number == 700)
             #expect(meta.partialWarnings.count == 2)
-            #expect(meta.partialWarnings.contains { $0.source == "notifications" && $0.message.contains("rate-limited") })
+            #expect(
+                meta.partialWarnings.contains { $0.source == "notifications" && $0.message.contains("rate-limited") })
             #expect(meta.partialWarnings.contains { $0.source == "copilot_tasks" })
         } else {
             Issue.record("Expected degraded .success with partial warnings, got \(finalState.loadState)")
@@ -170,7 +177,9 @@ struct WorkspaceAndSchedulerTests {
         await prefs.resetToDefaults()
     }
 
-    @Test("304 Not Modified advances each conditional source's next poll by its own interval, so background refreshes skip both")
+    @Test(
+        "304 Not Modified advances each conditional source's next poll by its own interval, so background refreshes skip both"
+    )
     func notModifiedAdvancesNextPollPerSource() async throws {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let scope = WorkspaceScope.organization(login: "acme-org")
@@ -229,7 +238,7 @@ struct WorkspaceAndSchedulerTests {
 
         let notifications = try #require(try await cacheDB.validator(for: notificationsKey))
         #expect(notifications.fetchedAt == now)
-        #expect(notifications.nextEligibleAt == now.addingTimeInterval(60)) // X-Poll-Interval floor of 60s
+        #expect(notifications.nextEligibleAt == now.addingTimeInterval(60))  // X-Poll-Interval floor of 60s
         #expect(notifications.lastModified == "Tue, 14 Nov 2023 22:00:00 GMT")
 
         let copilot = try #require(try await cacheDB.validator(for: copilotKey))
@@ -251,7 +260,8 @@ struct WorkspaceAndSchedulerTests {
         let scope = WorkspaceScope.personal(ownerLogin: "abraham")
         let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
         let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
-        let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.copilot-decode.\(UUID().uuidString)")
+        let prefs = UserDefaultsPreferencesStore(
+            suiteName: "com.abraham.right-meow.copilot-decode.\(UUID().uuidString)")
         await prefs.resetToDefaults()
 
         actor ActivityCollector {
@@ -311,7 +321,9 @@ struct WorkspaceAndSchedulerTests {
 
         let syncClient = StubGitHubSyncClient(
             workHandler: { _, _ in throw GitHubAPIError.ssoRequired(organization: "corp", authorizationURL: ssoURL) },
-            notificationsHandler: { _ in throw GitHubAPIError.ssoRequired(organization: "corp", authorizationURL: ssoURL) },
+            notificationsHandler: { _ in
+                throw GitHubAPIError.ssoRequired(organization: "corp", authorizationURL: ssoURL)
+            },
             copilotHandler: { _, _ in throw GitHubAPIError.ssoRequired(organization: "corp", authorizationURL: ssoURL) }
         )
 
@@ -390,7 +402,7 @@ struct WorkspaceAndSchedulerTests {
 
         let refreshCounter = CallCounter()
         let snoozeCounter = CallCounter()
-        let copilotFlag = CallCounter() // 0 = false, >0 = true
+        let copilotFlag = CallCounter()  // 0 = false, >0 = true
 
         let scheduler = SyncScheduler(
             preferencesStore: prefs,
@@ -591,7 +603,8 @@ struct WorkspaceAndSchedulerTests {
                     baseRefName: "main",
                     failingChecks: [CheckRunDetail(name: "swift-test", status: "completed", conclusion: "failure")],
                     recentComments: [
-                        TaskCommentSummary(id: 1, authorLogin: "octocat", isAuthorBot: false, body: "Looks good", updatedAt: now),
+                        TaskCommentSummary(
+                            id: 1, authorLogin: "octocat", isAuthorBot: false, body: "Looks good", updatedAt: now)
                     ],
                     body: "PR body markdown"
                 )
@@ -640,4 +653,3 @@ struct WorkspaceAndSchedulerTests {
         await prefs.resetToDefaults()
     }
 }
-

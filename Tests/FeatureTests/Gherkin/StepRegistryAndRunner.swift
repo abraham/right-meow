@@ -150,7 +150,8 @@ package struct CucumberRunner: Sendable {
                                 keyword: "\(step.keyword) ",
                                 name: step.text,
                                 line: step.line,
-                                result: CucumberFeatureReport.StepResultReport(status: "skipped", duration: 0, errorMessage: nil)
+                                result: CucumberFeatureReport.StepResultReport(
+                                    status: "skipped", duration: 0, errorMessage: nil)
                             )
                         )
                         continue
@@ -166,7 +167,8 @@ package struct CucumberRunner: Sendable {
                                 keyword: "\(step.keyword) ",
                                 name: step.text,
                                 line: step.line,
-                                result: CucumberFeatureReport.StepResultReport(status: "undefined", duration: 0, errorMessage: message)
+                                result: CucumberFeatureReport.StepResultReport(
+                                    status: "undefined", duration: 0, errorMessage: message)
                             )
                         )
                         continue
@@ -180,7 +182,8 @@ package struct CucumberRunner: Sendable {
                                 keyword: "\(step.keyword) ",
                                 name: step.text,
                                 line: step.line,
-                                result: CucumberFeatureReport.StepResultReport(status: "passed", duration: nanos, errorMessage: nil)
+                                result: CucumberFeatureReport.StepResultReport(
+                                    status: "passed", duration: nanos, errorMessage: nil)
                             )
                         )
                     } catch {
@@ -193,7 +196,8 @@ package struct CucumberRunner: Sendable {
                                 keyword: "\(step.keyword) ",
                                 name: step.text,
                                 line: step.line,
-                                result: CucumberFeatureReport.StepResultReport(status: "failed", duration: nanos, errorMessage: "\(error)")
+                                result: CucumberFeatureReport.StepResultReport(
+                                    status: "failed", duration: nanos, errorMessage: "\(error)")
                             )
                         )
                     }

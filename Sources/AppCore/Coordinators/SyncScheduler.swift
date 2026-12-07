@@ -1,5 +1,5 @@
-package import Foundation
 import Domain
+package import Foundation
 package import Storage
 
 /// Clock-driven background sync scheduler honoring macOS foreground/wake debounce,
@@ -146,7 +146,8 @@ package actor SyncScheduler {
         guard canPoll else { return }
         let current = now()
         if let last = lastRefreshTriggeredAt,
-           current.timeIntervalSince(last) < Self.foregroundDebounceSeconds {
+            current.timeIntervalSince(last) < Self.foregroundDebounceSeconds
+        {
             return
         }
         lastRefreshTriggeredAt = current

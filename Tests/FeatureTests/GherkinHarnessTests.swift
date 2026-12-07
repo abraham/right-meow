@@ -1,49 +1,51 @@
-import Foundation
-import Testing
+import AppCore
 import Domain
+import Foundation
 import GitHubAPI
 import Storage
-import AppCore
+import Testing
 
 @Suite("Cucumber Feature Runner & Harness Tests")
 struct GherkinHarnessTests {
-    @Test("GherkinParser parses Feature, Background, tags, Scenario, Scenario Outline Examples, data tables, and doc strings")
+    @Test(
+        "GherkinParser parses Feature, Background, tags, Scenario, Scenario Outline Examples, data tables, and doc strings"
+    )
     func parserParsesFullGherkinSyntax() throws {
         let gherkin = """
-        @smoke @prioritization
-        Feature: Sample feature
-          As a developer
-          I want deterministic parsing
+            @smoke @prioritization
+            Feature: Sample feature
+              As a developer
+              I want deterministic parsing
 
-          Background:
-            Given I am signed in as "abraham"
+              Background:
+                Given I am signed in as "abraham"
 
-          @fast
-          Scenario: Basic scenario with doc string and table
-            Given a payload:
-              \"\"\"
-              hello world
-              \"\"\"
-            When I inspect rows:
-              | key | value |
-              | a   | 1     |
-            Then it succeeds
+              @fast
+              Scenario: Basic scenario with doc string and table
+                Given a payload:
+                  \"\"\"
+                  hello world
+                  \"\"\"
+                When I inspect rows:
+                  | key | value |
+                  | a   | 1     |
+                Then it succeeds
 
-          Scenario Outline: Expanded examples
-            Given workspace "<scope>"
-            Then count is <count>
+              Scenario Outline: Expanded examples
+                Given workspace "<scope>"
+                Then count is <count>
 
-            Examples:
-              | scope    | count |
-              | Personal | 3     |
-              | acme-org | 5     |
-        """
+                Examples:
+                  | scope    | count |
+                  | Personal | 3     |
+                  | acme-org | 5     |
+            """
 
         let feature = try GherkinParser.parse(contents: gherkin, uri: "Features/sample.feature")
         #expect(feature.name == "Sample feature")
         #expect(feature.tags == ["@smoke", "@prioritization"])
         #expect(feature.backgroundSteps.count == 1)
-        #expect(feature.scenarios.count == 3) // 1 Scenario + 2 expanded Outline examples
+        #expect(feature.scenarios.count == 3)  // 1 Scenario + 2 expanded Outline examples
 
         #expect(feature.scenarios[0].tags == ["@smoke", "@prioritization", "@fast"])
         #expect(feature.scenarios[0].steps[0].docString == "hello world")
@@ -55,20 +57,22 @@ struct GherkinHarnessTests {
         #expect(feature.scenarios[2].steps[1].text == "count is 5")
     }
 
-    @Test("CucumberRunner executes a full-stack vertical scenario through TestWorld and exports valid Cucumber JSON report")
+    @Test(
+        "CucumberRunner executes a full-stack vertical scenario through TestWorld and exports valid Cucumber JSON report"
+    )
     func runnerExecutesFullStackScenarioAndWritesReport() async throws {
         let gherkin = """
-        @smoke @harness
-        Feature: Full-stack TestWorld smoke
-          Background:
-            Given I am signed in as "abraham"
+            @smoke @harness
+            Feature: Full-stack TestWorld smoke
+              Background:
+                Given I am signed in as "abraham"
 
-          Scenario: Copilot waiting session beats PR merge conflict in Personal workspace
-            Given "Personal" has an authored PR #418 with a merge conflict
-            And "Personal" has a Copilot session "task-1" waiting for user on PR #420
-            When I load the "Personal" workspace
-            Then the focused task should be PR #420
-        """
+              Scenario: Copilot waiting session beats PR merge conflict in Personal workspace
+                Given "Personal" has an authored PR #418 with a merge conflict
+                And "Personal" has a Copilot session "task-1" waiting for user on PR #420
+                When I load the "Personal" workspace
+                Then the focused task should be PR #420
+            """
 
         let registry = StepRegistry()
         registry.register(#"I am signed in as "([^"]+)""#) { world, match in
@@ -99,7 +103,8 @@ struct GherkinHarnessTests {
             )
         }
 
-        registry.register(#""Personal" has a Copilot session "([^"]+)" waiting for user on PR #(\d+)"#) { world, match in
+        registry.register(#""Personal" has a Copilot session "([^"]+)" waiting for user on PR #(\d+)"#) {
+            world, match in
             let id = match[0]
             let prNum = Int(match[1])!
             let json = FixtureBuilder.copilotTasksEnvelopeJSON(tasks: [
@@ -110,7 +115,7 @@ struct GherkinHarnessTests {
                     name: "Copilot task",
                     state: "waiting_for_user",
                     linkedPRNumber: prNum
-                ),
+                )
             ])
             await world.transport.setCopilotTasksResponse(HTTPResponse(statusCode: 200, body: Data(json.utf8)))
         }
@@ -127,7 +132,8 @@ struct GherkinHarnessTests {
                 throw StepError.assertionFailed("Expected .success loadState, got \(snap.workspace.loadState)")
             }
             guard queue.focusedTask?.item.number == expected else {
-                throw StepError.assertionFailed("Expected PR #\(expected), got \(String(describing: queue.focusedTask?.item.number))")
+                throw StepError.assertionFailed(
+                    "Expected PR #\(expected), got \(String(describing: queue.focusedTask?.item.number))")
             }
         }
 

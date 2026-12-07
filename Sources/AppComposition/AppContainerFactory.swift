@@ -1,5 +1,5 @@
-package import GitHubAPI
 package import AppCore
+package import GitHubAPI
 
 /// Single place that builds the GitHub clients and `AppContainer` from `AppDependencies`,
 /// so production and `--uitesting` launches share identical wiring.

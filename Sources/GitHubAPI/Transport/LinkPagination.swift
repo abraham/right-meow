@@ -8,8 +8,8 @@ package enum LinkPagination {
         for part in parts {
             let segments = part.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
             guard let urlSegment = segments.first,
-                  urlSegment.hasPrefix("<"),
-                  urlSegment.hasSuffix(">")
+                urlSegment.hasPrefix("<"),
+                urlSegment.hasSuffix(">")
             else {
                 continue
             }

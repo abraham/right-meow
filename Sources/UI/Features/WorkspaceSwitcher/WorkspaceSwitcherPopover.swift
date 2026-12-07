@@ -1,5 +1,5 @@
-package import SwiftUI
 package import Domain
+package import SwiftUI
 
 /// Screen 8: Header Bar Workspace Switcher Popover (`⌘K`, `docs/design.md`).
 package struct WorkspaceSwitcherPopover: View {

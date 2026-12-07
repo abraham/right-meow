@@ -1,5 +1,5 @@
-import Foundation
 package import Domain
+import Foundation
 
 /// Actor-isolated, suite-scoped UserDefaults preferences store (off-main).
 package actor UserDefaultsPreferencesStore: PreferencesStore {
@@ -20,7 +20,7 @@ package actor UserDefaultsPreferencesStore: PreferencesStore {
     package func load() async -> AppPreferences {
         assertNotMainThread()
         guard let data = makeDefaults().data(forKey: storageKey),
-              let decoded = try? JSONDecoder().decode(AppPreferences.self, from: data)
+            let decoded = try? JSONDecoder().decode(AppPreferences.self, from: data)
         else {
             return .default
         }

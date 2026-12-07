@@ -1,8 +1,8 @@
-package import Foundation
 package import AppCore
-package import UI
 import Domain
+package import Foundation
 import Storage
+package import UI
 
 /// Pure translation from AppCore's state into the pre-formatted snapshot the UI renders.
 /// Runs off the main actor so `AppUIStore.commit(_:)` only has to assign values.
@@ -15,20 +15,21 @@ package struct DisplaySnapshotMapper: Sendable {
 
     package func displaySnapshot(from core: AppCoreSnapshot, now: Date) -> AppDisplaySnapshot {
         let detailInput = Self.focusedDetailInput(from: core.workspace.focusedDetail)
-        let workspaceState: AsyncState<FocusQueueSnapshot, UIErrorDisplay> = switch core.workspace.loadState {
-        case .initial:
-            .initial
-        case .loading(let message):
-            .loading(statusMessage: message)
-        case .success(let queue, let metadata):
-            .success(focusQueue(from: queue, detail: detailInput, now: now), metadata: metadata)
-        case .failure(let error, let previous, let retry):
-            .failure(
-                UIErrorDisplay(title: error.title, message: error.message),
-                previous: previous.map { focusQueue(from: $0, detail: detailInput, now: now) },
-                retry: retry
-            )
-        }
+        let workspaceState: AsyncState<FocusQueueSnapshot, UIErrorDisplay> =
+            switch core.workspace.loadState {
+            case .initial:
+                .initial
+            case .loading(let message):
+                .loading(statusMessage: message)
+            case .success(let queue, let metadata):
+                .success(focusQueue(from: queue, detail: detailInput, now: now), metadata: metadata)
+            case .failure(let error, let previous, let retry):
+                .failure(
+                    UIErrorDisplay(title: error.title, message: error.message),
+                    previous: previous.map { focusQueue(from: $0, detail: detailInput, now: now) },
+                    retry: retry
+                )
+            }
 
         let activityLog = builder.buildActivityLog(
             isVisible: core.activity.isVisible,
@@ -60,7 +61,9 @@ package struct DisplaySnapshotMapper: Sendable {
         )
     }
 
-    private func focusQueue(from queue: FocusQueueState, detail: FocusedTaskDetailInput?, now: Date) -> FocusQueueSnapshot {
+    private func focusQueue(from queue: FocusQueueState, detail: FocusedTaskDetailInput?, now: Date)
+        -> FocusQueueSnapshot
+    {
         builder.buildFocusQueue(
             scope: queue.scope,
             rankedTasks: queue.rankedTasks,

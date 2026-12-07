@@ -1,11 +1,11 @@
-import Foundation
-import Testing
+import AI
+import AppCore
 import Domain
+import Foundation
 import GitHubAPI
 import Storage
 import TestSupport
-import AI
-import AppCore
+import Testing
 
 @Suite("AppCore Scaffold Tests")
 struct AppCoreScaffoldTests {

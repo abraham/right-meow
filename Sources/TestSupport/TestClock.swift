@@ -5,7 +5,7 @@ package final class TestClock: @unchecked Sendable {
     private let lock = NSLock()
     private var current: Date
 
-    package init(_ initial: Date = Date(timeIntervalSince1970: 1_796_558_400)) { // 2026-12-06T12:00:00Z
+    package init(_ initial: Date = Date(timeIntervalSince1970: 1_796_558_400)) {  // 2026-12-06T12:00:00Z
         self.current = initial
     }
 

@@ -1,6 +1,6 @@
+package import Domain
 package import Foundation
 package import Observation
-package import Domain
 
 package enum UIIntent: Equatable, Sendable {
     case retryStartup
@@ -217,7 +217,8 @@ package final class AppUIStore {
     }
 
     package func openInlineComposer(for card: FocusCardSnapshot, mode: InlineComposerMode) {
-        let header = card.kind == .pullRequest
+        let header =
+            card.kind == .pullRequest
             ? "PR REVIEW · \(card.kindLabel)"
             : "COMMENT · \(card.kindLabel)"
         let resolvedMode: InlineComposerMode = card.kind == .pullRequest ? mode : .commentOnly
@@ -291,7 +292,8 @@ package final class AppUIStore {
             issueNumber: issueNumber,
             mode: mode,
             targetRepository: defaultRepo,
-            availableRepositories: availableRepositories.isEmpty ? [defaultRepo].filter { !$0.isEmpty } : availableRepositories,
+            availableRepositories: availableRepositories.isEmpty
+                ? [defaultRepo].filter { !$0.isEmpty } : availableRepositories,
             baseBranch: availableBranches.first ?? "main",
             availableBranches: availableBranches,
             availableCustomAgents: availableCustomAgents,
@@ -320,7 +322,9 @@ package final class AppUIStore {
         current.customAgent = ""
         current.availableCustomAgents = []
         current.isConfirmed = false
-        if !trimmed.isEmpty && !current.availableRepositories.contains(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+        if !trimmed.isEmpty
+            && !current.availableRepositories.contains(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame })
+        {
             current.availableRepositories.append(trimmed)
         }
         current.availability = trimmed.isEmpty ? .available : .checking
@@ -385,7 +389,8 @@ package final class AppUIStore {
             current.availableBranches = mergedBranches
             current.availableCustomAgents = capability.customAgents
         } else {
-            let settingsURL = URL(string: "https://github.com/\(capability.repoFullName)/settings/copilot/coding_agent")
+            let settingsURL =
+                URL(string: "https://github.com/\(capability.repoFullName)/settings/copilot/coding_agent")
                 ?? URL(string: "https://github.com/\(capability.repoFullName)/settings")!
             current.availability = .unavailable(repoFullName: capability.repoFullName, settingsURL: settingsURL)
         }
@@ -464,7 +469,8 @@ package final class AppUIStore {
             activeActionOverlay = .copilotDelegation
         case .markNotificationRead:
             activeActionOverlay = .cardInlineAction
-        case .snoozeFocusedTask, .unsnoozeTask, .unsnoozeAll, .signOut, .clearLocalCache, .clearActivityLog, .openExternalURL:
+        case .snoozeFocusedTask, .unsnoozeTask, .unsnoozeAll, .signOut, .clearLocalCache, .clearActivityLog,
+            .openExternalURL:
             activeActionOverlay = nil
         case .resetActionState:
             activeActionOverlay = nil

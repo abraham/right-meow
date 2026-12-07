@@ -38,7 +38,7 @@ All action dependencies across both workflows are locked together in `.github/wo
   pull_request / merge_group / push(main)
         │
         ├──► lint (ubuntu-latest)                 [actions.lock, actionlint, fixture secret scan, Gherkin check]
-        ├──► swift-lint (macos-26)                [swift-format / SwiftLint]
+        ├──► swift-lint (macos-26)                [swift-format lint --strict (.swift-format)]
         ├──► unit-and-feature-tests (macos-26)    [Swift Testing suites + Cucumber Features/*.feature]
         └──► build-and-ui-smoke (macos-26)        [Build RightMeow.app + XCUITest --uitesting smoke]
                     │
@@ -158,6 +158,7 @@ jobs:
   1. Merge `ci.yml` to `main` so the `ci-required` check registers.
   2. Configure the `main` branch ruleset to require **only** `ci-required` (source: GitHub Actions).
 - **Local workflow checks:** Run `actionlint`, `zizmor` (if installed), and `gh actions-lock --verify` before pushing workflow changes.
+- **Swift formatting:** `swift-lint` runs `./scripts/swift-lint.sh`, which calls the toolchain's bundled `swift format lint --strict` on `Sources`, `Tests`, and `Package.swift` using the repo's `.swift-format` (4-space indent, 120 columns). It runs on `macos-26` so CI uses the same swift-format as local Xcode builds. Fix violations locally with `make format` (`./scripts/swift-lint.sh --fix`).
 
 ---
 

@@ -1,5 +1,5 @@
-package import SwiftUI
 package import Domain
+package import SwiftUI
 
 /// Screen 9: Inline Comment & PR Review Composer (`docs/design.md`), preserving draft text across `.failed`.
 package struct InlineComposerView: View {
@@ -97,15 +97,15 @@ package struct InlineComposerView: View {
                     set: { newText in onDraftChange(newText) }
                 )
             )
-                .font(.body)
-                .frame(minHeight: 88, maxHeight: 160)
-                .padding(8)
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(Theme.hairline, lineWidth: 1)
-                )
-                .accessibilityIdentifier(UIAccessibilityID.inlineComposerEditor)
+            .font(.body)
+            .frame(minHeight: 88, maxHeight: 160)
+            .padding(8)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(Theme.hairline, lineWidth: 1)
+            )
+            .accessibilityIdentifier(UIAccessibilityID.inlineComposerEditor)
 
             HStack {
                 Text("⌘↩ to submit")

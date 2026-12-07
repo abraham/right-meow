@@ -1,9 +1,9 @@
-package import Foundation
-package import Domain
-package import GitHubAPI
-package import Storage
 import AI
 package import AppCore
+package import Domain
+package import Foundation
+package import GitHubAPI
+package import Storage
 
 /// Everything that differs between a production launch and a `--uitesting` launch.
 /// `AppContainerFactory` turns this into a fully wired `AppContainer`.
@@ -78,7 +78,8 @@ extension AppDependencies {
     package static func production(
         paths: StoragePaths? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        bundleClientID: String? = Bundle.main.object(forInfoDictionaryKey: AppDependencies.clientIDInfoPlistKey) as? String
+        bundleClientID: String? = Bundle.main.object(forInfoDictionaryKey: AppDependencies.clientIDInfoPlistKey)
+            as? String
     ) throws(StorageStartupError) -> AppDependencies {
         let clientID = resolveOAuthClientID(
             environmentValue: environment[clientIDEnvironmentKey],
@@ -101,7 +102,8 @@ extension AppDependencies {
         do {
             userDB = try UserStateDatabase(databaseURL: storagePaths.userStateDatabaseURL)
         } catch {
-            throw StorageStartupError(component: .userState, location: storagePaths.userStateDatabaseURL, underlying: error)
+            throw StorageStartupError(
+                component: .userState, location: storagePaths.userStateDatabaseURL, underlying: error)
         }
 
         let cacheDB: GitHubCacheDatabase
@@ -111,7 +113,8 @@ extension AppDependencies {
                 blobsDirectoryURL: storagePaths.artifactBlobsDirectoryURL
             )
         } catch {
-            throw StorageStartupError(component: .githubCache, location: storagePaths.githubCacheDatabaseURL, underlying: error)
+            throw StorageStartupError(
+                component: .githubCache, location: storagePaths.githubCacheDatabaseURL, underlying: error)
         }
 
         let blobStore: DiskArtifactBlobStore
@@ -121,7 +124,8 @@ extension AppDependencies {
                 cacheDatabase: cacheDB
             )
         } catch {
-            throw StorageStartupError(component: .artifactBlobs, location: storagePaths.artifactBlobsDirectoryURL, underlying: error)
+            throw StorageStartupError(
+                component: .artifactBlobs, location: storagePaths.artifactBlobsDirectoryURL, underlying: error)
         }
 
         return AppDependencies(

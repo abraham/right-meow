@@ -1,5 +1,5 @@
-package import Foundation
 package import Domain
+package import Foundation
 
 package struct UIErrorDisplay: Equatable, Sendable {
     package let title: String
@@ -326,7 +326,8 @@ package struct DisplaySnapshotBuilder: Sendable {
         now: Date = Date()
     ) -> [SnoozedItemDisplay] {
         assertNotMainThread()
-        return inputs
+        return
+            inputs
             .sorted { $0.snoozedUntil < $1.snoozedUntil }
             .map { input in
                 SnoozedItemDisplay(
@@ -400,7 +401,8 @@ package struct DisplaySnapshotBuilder: Sendable {
 
     package func parseMarkdownSnippet(_ raw: String, maxLength: Int = 500) -> AttributedString {
         assertNotMainThread()
-        let normalized = raw
+        let normalized =
+            raw
             .replacingOccurrences(of: "\r\n", with: "\n")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let clipped: String
@@ -432,68 +434,78 @@ package struct DisplaySnapshotBuilder: Sendable {
         var bullets: [ContextBulletSnapshot] = []
         if let head = detail?.headRefName, let base = detail?.baseRefName {
             let suffix = diff.map { "  (\($0))" } ?? ""
-            bullets.append(ContextBulletSnapshot(
-                id: "branch",
-                symbolName: "arrow.triangle.branch",
-                plainText: "Branch: \(head) → \(base)\(suffix)",
-                tone: .info
-            ))
+            bullets.append(
+                ContextBulletSnapshot(
+                    id: "branch",
+                    symbolName: "arrow.triangle.branch",
+                    plainText: "Branch: \(head) → \(base)\(suffix)",
+                    tone: .info
+                ))
         } else if let diff {
-            bullets.append(ContextBulletSnapshot(
-                id: "diff",
-                symbolName: "plusminus",
-                plainText: "Changes: \(diff)",
-                tone: .info
-            ))
+            bullets.append(
+                ContextBulletSnapshot(
+                    id: "diff",
+                    symbolName: "plusminus",
+                    plainText: "Changes: \(diff)",
+                    tone: .info
+                ))
         }
 
         if let failingChecks {
-            bullets.append(ContextBulletSnapshot(
-                id: "failing-checks",
-                symbolName: "xmark.octagon.fill",
-                plainText: "Failing: \(failingChecks)",
-                tone: .critical
-            ))
+            bullets.append(
+                ContextBulletSnapshot(
+                    id: "failing-checks",
+                    symbolName: "xmark.octagon.fill",
+                    plainText: "Failing: \(failingChecks)",
+                    tone: .critical
+                ))
         }
 
         if let copilotState = item.copilotState {
-            bullets.append(ContextBulletSnapshot(
-                id: "copilot-state",
-                symbolName: "sparkles",
-                plainText: "Copilot state: \(copilotState.rawValue) (updated \(relativeTime))",
-                tone: copilotState == .waitingForUser ? .critical : .high
-            ))
+            bullets.append(
+                ContextBulletSnapshot(
+                    id: "copilot-state",
+                    symbolName: "sparkles",
+                    plainText: "Copilot state: \(copilotState.rawValue) (updated \(relativeTime))",
+                    tone: copilotState == .waitingForUser ? .critical : .high
+                ))
         }
 
         if let commentAuthor = detail?.latestCommentAuthor,
-           let commentBody = detail?.latestCommentBody,
-           !commentBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let commentAge = detail?.latestCommentUpdatedAt.map { " (\(formatRelativeTime($0, relativeTo: now)))" } ?? ""
+            let commentBody = detail?.latestCommentBody,
+            !commentBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
+            let commentAge =
+                detail?.latestCommentUpdatedAt.map { " (\(formatRelativeTime($0, relativeTo: now)))" } ?? ""
             let prefix = "@\(commentAuthor)\(commentAge): "
             let parsedComment = parseMarkdownSnippet(prefix + commentBody, maxLength: 220)
-            bullets.append(ContextBulletSnapshot(
-                id: "latest-comment",
-                symbolName: "text.bubble",
-                plainText: prefix + commentBody,
-                markdownText: parsedComment,
-                tone: .normal
-            ))
+            bullets.append(
+                ContextBulletSnapshot(
+                    id: "latest-comment",
+                    symbolName: "text.bubble",
+                    plainText: prefix + commentBody,
+                    markdownText: parsedComment,
+                    tone: .normal
+                ))
         }
 
         if !sourceLabels.isEmpty {
-            bullets.append(ContextBulletSnapshot(
-                id: "sources",
-                symbolName: "tray.full",
-                plainText: "Sources: \(sourceLabels.joined(separator: " · "))",
-                tone: .info
-            ))
+            bullets.append(
+                ContextBulletSnapshot(
+                    id: "sources",
+                    symbolName: "tray.full",
+                    plainText: "Sources: \(sourceLabels.joined(separator: " · "))",
+                    tone: .info
+                ))
         }
 
         let markdownSnippet = detail?.bodyMarkdown
             .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
             .map { parseMarkdownSnippet($0, maxLength: 420) }
 
-        let decodedAvatar = detail?.authorAvatarData.flatMap { AvatarImageDecoder.decodeDownsampled(from: $0, maxPixelSize: 64) }
+        let decodedAvatar = detail?.authorAvatarData.flatMap {
+            AvatarImageDecoder.decodeDownsampled(from: $0, maxPixelSize: 64)
+        }
 
         return FocusCardSnapshot(
             id: item.canonicalID,

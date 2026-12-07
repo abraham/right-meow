@@ -233,6 +233,8 @@ Keep `XCUITest` intentionally small (5–9 high-signal scenarios) so it validate
 | `make features` | All Cucumber `Features/*.feature` specs + `build/cucumber-report.json` | `< 5 s` |
 | `make ui-smoke` | Build `RightMeow.app` + run `XCUITest` smoke suite (`--uitesting`) | `< 45 s` |
 | `make check-fixtures` | Verify zero tokens/secrets in fixtures and valid Gherkin syntax | `< 2 s` |
+| `make format-check` | `swift format lint --strict` against `.swift-format` (same check as CI `swift-lint`) | `< 5 s` |
+| `make format` | Rewrite Swift sources in place with `swift format` | `< 5 s` |
 
 ---
 

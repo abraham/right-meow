@@ -1,8 +1,8 @@
-import Foundation
 package import AppCore
-package import UI
 import Domain
+import Foundation
 import GitHubAPI
+package import UI
 
 /// Actor bridging off-main AppCore snapshots through `DisplaySnapshotMapper` into the `@MainActor` `AppUIStore`,
 /// and routing UI intents back into AppCore.

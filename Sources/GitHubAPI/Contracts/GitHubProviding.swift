@@ -1,5 +1,5 @@
-package import Foundation
 package import Domain
+package import Foundation
 
 package struct HTTPValidator: Equatable, Sendable {
     package let cacheKey: String
@@ -214,19 +214,27 @@ package struct FocusedPRDetails: Equatable, Sendable {
 package protocol GitHubSyncProviding: Sendable {
     func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
     func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
-    func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
-    func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws -> FocusedPRDetails
+    func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<
+        PaginatedItems<TaskItem>
+    >
+    func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws
+        -> FocusedPRDetails
     func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary]
     func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability
-    func fetchWorkspaceRepositories(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<[RepositorySummary]>
-    func fetchRepoBranches(owner: String, repo: String, validator: HTTPValidator?) async throws -> ConditionalResponse<[String]>
+    func fetchWorkspaceRepositories(scope: WorkspaceScope, validator: HTTPValidator?) async throws
+        -> ConditionalResponse<[RepositorySummary]>
+    func fetchRepoBranches(owner: String, repo: String, validator: HTTPValidator?) async throws -> ConditionalResponse<
+        [String]
+    >
 }
 
 package protocol GitHubActionProviding: Sendable {
     func postComment(owner: String, repo: String, number: Int, body: String) async throws
-    func updateIssueState(owner: String, repo: String, number: Int, state: IssueState, reason: IssueStateReason?) async throws
+    func updateIssueState(owner: String, repo: String, number: Int, state: IssueState, reason: IssueStateReason?)
+        async throws
     func updatePullRequestState(owner: String, repo: String, number: Int, state: PRState) async throws
-    func submitPullRequestReview(owner: String, repo: String, number: Int, event: ReviewEvent, body: String?) async throws
+    func submitPullRequestReview(owner: String, repo: String, number: Int, event: ReviewEvent, body: String?)
+        async throws
     func markNotificationRead(threadID: String) async throws
     func assignIssueToCopilot(owner: String, repo: String, number: Int, assignment: CopilotIssueAssignment) async throws
     func startCopilotTask(owner: String, repo: String, request: StartCopilotTaskRequest) async throws -> TaskItem

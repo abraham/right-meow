@@ -1,13 +1,13 @@
-import Foundation
 import AppKit
-import SwiftUI
-import Observation
 import CoreGraphics
-import ImageIO
-import UniformTypeIdentifiers
-import Testing
 import Domain
+import Foundation
+import ImageIO
+import Observation
+import SwiftUI
+import Testing
 import UI
+import UniformTypeIdentifiers
 
 @Suite("UI Foundation & Off-Main Snapshot Pipeline Tests")
 struct UIFoundationTests {
@@ -43,7 +43,9 @@ struct UIFoundationTests {
         #expect(String(results.9.characters).count <= 21)
     }
 
-    @Test("DisplaySnapshotBuilder builds rich FocusCardSnapshot with context bullets, Markdown, and decoded avatar off-main")
+    @Test(
+        "DisplaySnapshotBuilder builds rich FocusCardSnapshot with context bullets, Markdown, and decoded avatar off-main"
+    )
     func richFocusCardSnapshotBuilding() async throws {
         let pngData = try makeSolidPNG(width: 128, height: 128)
         let item = TaskItem(
@@ -72,7 +74,7 @@ struct UIFoundationTests {
             item: item,
             deterministicScore: 125,
             reasons: [
-                RankingReason(badgeText: "Merge conflict", severity: .critical, signalID: "pr.authored.merge_conflict"),
+                RankingReason(badgeText: "Merge conflict", severity: .critical, signalID: "pr.authored.merge_conflict")
             ]
         )
         let detail = FocusedTaskDetailInput(
@@ -101,7 +103,8 @@ struct UIFoundationTests {
         #expect(card.diffSummary == "+142 / -38")
         #expect(card.failingChecksSummary == "swift-test (macOS 26), lint-check")
         #expect(card.markdownSnippet != nil)
-        #expect(card.contextBullets.contains { $0.id == "branch" && $0.plainText.contains("fix/org-switch-race → main") })
+        #expect(
+            card.contextBullets.contains { $0.id == "branch" && $0.plainText.contains("fix/org-switch-race → main") })
         #expect(card.contextBullets.contains { $0.id == "failing-checks" && $0.tone == .critical })
         #expect(card.contextBullets.contains { $0.id == "latest-comment" && $0.markdownText != nil })
         #expect(card.authorAvatar?.pixelWidth == 64)
@@ -136,13 +139,16 @@ struct UIFoundationTests {
             onRetry: {},
             onOpenActivityLog: {}
         )
-        _ = ActionStateButton("Approve", systemImage: "checkmark", phase: .submitting("Approving..."), isProminent: true, action: {})
+        _ = ActionStateButton(
+            "Approve", systemImage: "checkmark", phase: .submitting("Approving..."), isProminent: true, action: {})
         _ = CatMascotView(mood: .happy)
         _ = CompletionBurstView(triggerID: 1)
         #expect(true)
     }
 
-    @Test("DisplaySnapshotBuilder builds ActivityLogSnapshot off-main with formatted status, duration, and filter metadata")
+    @Test(
+        "DisplaySnapshotBuilder builds ActivityLogSnapshot off-main with formatted status, duration, and filter metadata"
+    )
     func activityLogSnapshotFormattingOffMain() async {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let entries = [
@@ -273,7 +279,9 @@ struct UIFoundationTests {
         #expect(flags.sidebarVisibilityNotified == false)
 
         // Verify deterministic fixture IDs and zero-padded 24-hour activity timestamp formatting.
-        #expect(SnapshotFixtures.sampleActivityLog.entries.first?.id == UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
+        #expect(
+            SnapshotFixtures.sampleActivityLog.entries.first?.id
+                == UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
     }
 
     @Test("DisplaySnapshotBuilder.formatActivityTimestamp formats zero-padded 24-hour HH:mm:ss off-main")
@@ -300,7 +308,7 @@ struct UIFoundationTests {
         let darkAppearance = try #require(NSAppearance(named: .darkAqua))
 
         let whiteLuminance = relativeLuminance(r: 1.0, g: 1.0, b: 1.0)
-        let darkSurfaceLuminance = relativeLuminance(r: 0.11, g: 0.11, b: 0.12) // #1C1C1E
+        let darkSurfaceLuminance = relativeLuminance(r: 0.11, g: 0.11, b: 0.12)  // #1C1C1E
 
         for color in [Theme.blocker, Theme.copilot, Theme.success, Theme.warning] {
             let lightRGB = try resolveSRGB(color, appearance: lightAppearance)
@@ -350,15 +358,17 @@ struct UIFoundationTests {
 
     private func makeSolidPNG(width: Int, height: Int) throws -> Data {
         let colorSpace = CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(
-            data: nil,
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: width * 4,
-            space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ), let cgImage = ctx.makeImage() else {
+        guard
+            let ctx = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: width * 4,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ), let cgImage = ctx.makeImage()
+        else {
             throw NSError(domain: "TestPNG", code: 1)
         }
         let mutableData = NSMutableData()

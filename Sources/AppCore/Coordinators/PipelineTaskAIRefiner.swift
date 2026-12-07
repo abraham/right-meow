@@ -1,5 +1,5 @@
-import Foundation
 package import Domain
+import Foundation
 
 /// Concrete `TaskAIRefining` adapter that packages top-K ranked candidates into an
 /// `AIInferenceRequest<[AIRefinement]>` with closed-world ID allowlist & delta clamping
@@ -28,7 +28,8 @@ package struct PipelineTaskAIRefiner: TaskAIRefining {
         var payload: [String: String] = [:]
         for (index, candidate) in bounded.enumerated() {
             let reasonSummary = candidate.reasons.map(\.badgeText).joined(separator: ", ")
-            payload["task_\(index)"] = "\(candidate.id.rawValue)|score=\(Int(candidate.deterministicScore))|title=\(candidate.item.title)|reasons=\(reasonSummary)"
+            payload["task_\(index)"] =
+                "\(candidate.id.rawValue)|score=\(Int(candidate.deterministicScore))|title=\(candidate.item.title)|reasons=\(reasonSummary)"
         }
 
         let timeout: Duration = (tier == .onDeviceSimple) ? .milliseconds(400) : .seconds(4)

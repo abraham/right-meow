@@ -1,5 +1,5 @@
-package import SwiftUI
 package import Domain
+package import SwiftUI
 
 /// Screen 11: Delegate to Copilot Cloud Agent Sheet (`docs/design.md`).
 package struct CopilotDelegationSheet: View {

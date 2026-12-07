@@ -7,6 +7,6 @@ package func assertNotMainThread(
     line: UInt = #line
 ) {
     #if DEBUG
-    dispatchPrecondition(condition: .notOnQueue(.main))
+        dispatchPrecondition(condition: .notOnQueue(.main))
     #endif
 }

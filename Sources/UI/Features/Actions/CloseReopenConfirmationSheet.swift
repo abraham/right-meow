@@ -1,5 +1,5 @@
-package import SwiftUI
 package import Domain
+package import SwiftUI
 
 /// Screen 10: Consequential Action Confirmation Sheet for Close / Reopen (`docs/design.md`).
 package struct CloseReopenConfirmationSheet: View {

@@ -1,18 +1,18 @@
+import AppComposition
+import AppCore
 import AppKit
 import SwiftUI
-import AppCore
 import UI
-import AppComposition
 
 @main
 enum RightMeowMain {
     @MainActor
     static func main() {
         #if UITesting
-        let options = UITestingLaunchOptions.parse(arguments: CommandLine.arguments)
-        if options.isUITesting && options.smokeVerify {
-            UITestingSmokeDriver.runAndExit(options: options)
-        }
+            let options = UITestingLaunchOptions.parse(arguments: CommandLine.arguments)
+            if options.isUITesting && options.smokeVerify {
+                UITestingSmokeDriver.runAndExit(options: options)
+            }
         #endif
         RightMeowApp.main()
     }
@@ -27,17 +27,20 @@ final class AppLifecycleMonitor {
     init(onLifecycle: @escaping @Sendable (AppLifecycleEvent) -> Void) {
         let defaultCenter = NotificationCenter.default
         appObservers.append(
-            defaultCenter.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            defaultCenter.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) {
+                _ in
                 onLifecycle(.didBecomeActive)
             }
         )
         appObservers.append(
-            defaultCenter.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
+            defaultCenter.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) {
+                _ in
                 onLifecycle(.didResignActive)
             }
         )
         appObservers.append(
-            defaultCenter.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+            defaultCenter.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) {
+                _ in
                 onLifecycle(.willTerminate)
             }
         )
@@ -80,11 +83,11 @@ struct RightMeowApp: App {
         }
 
         #if UITesting
-        let options = UITestingLaunchOptions.parse(arguments: CommandLine.arguments)
-        let makeDependencies: AppCoreBridge.DependencyFactory = { try await AppDependencies.forLaunch(options) }
+            let options = UITestingLaunchOptions.parse(arguments: CommandLine.arguments)
+            let makeDependencies: AppCoreBridge.DependencyFactory = { try await AppDependencies.forLaunch(options) }
         #else
-        // Release builds contain no `--uitesting` fixtures and always use real storage and GitHub.
-        let makeDependencies: AppCoreBridge.DependencyFactory = { try AppDependencies.production() }
+            // Release builds contain no `--uitesting` fixtures and always use real storage and GitHub.
+            let makeDependencies: AppCoreBridge.DependencyFactory = { try AppDependencies.production() }
         #endif
         Task.detached(priority: .userInitiated) {
             await bridge.start(attaching: uiStore, makeDependencies: makeDependencies)

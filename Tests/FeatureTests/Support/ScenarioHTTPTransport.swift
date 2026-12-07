@@ -1,5 +1,5 @@
-import Foundation
 import Domain
+import Foundation
 package import GitHubAPI
 
 /// Programmable, strictly offline `HTTPTransport` for Cucumber vertical-slice scenarios.
@@ -74,17 +74,20 @@ package actor ScenarioHTTPTransport: HTTPTransport {
 
     package func send(_ request: HTTPRequest) async throws -> HTTPResponse {
         let bodyText = String(decoding: request.body ?? Data(), as: UTF8.self)
-        recordedCalls.append(RecordedCall(method: request.method.uppercased(), path: request.url.path, bodyText: bodyText))
+        recordedCalls.append(
+            RecordedCall(method: request.method.uppercased(), path: request.url.path, bodyText: bodyText))
 
         // 0. Check queued sequential route responses first (e.g. Device Flow polling).
         if let idx = queuedRoutes.firstIndex(where: {
-            $0.method == request.method.uppercased() && request.url.path.hasSuffix($0.pathSuffix) && !$0.responses.isEmpty
+            $0.method == request.method.uppercased() && request.url.path.hasSuffix($0.pathSuffix)
+                && !$0.responses.isEmpty
         }) {
             return queuedRoutes[idx].responses.removeFirst()
         }
 
         // 1. Check explicit scenario route overrides.
-        for override in customRouteOverrides where override.method == request.method.uppercased() && request.url.path.hasSuffix(override.pathSuffix) {
+        for override in customRouteOverrides
+        where override.method == request.method.uppercased() && request.url.path.hasSuffix(override.pathSuffix) {
             return override.response
         }
 
@@ -139,7 +142,9 @@ package actor ScenarioHTTPTransport: HTTPTransport {
         if request.method.uppercased() == "GET", request.url.path.contains("/pulls/") {
             return HTTPResponse(
                 statusCode: 200,
-                body: Data(#"{"body":"","mergeable":true,"mergeable_state":"clean","head":{"ref":"feature","sha":"abc123"},"base":{"ref":"main","sha":"def456"}}"#.utf8)
+                body: Data(
+                    #"{"body":"","mergeable":true,"mergeable_state":"clean","head":{"ref":"feature","sha":"abc123"},"base":{"ref":"main","sha":"def456"}}"#
+                        .utf8)
             )
         }
 

@@ -1,5 +1,5 @@
-package import Foundation
 package import Domain
+package import Foundation
 package import GitHubAPI
 package import Storage
 
@@ -98,7 +98,8 @@ package actor AuthCoordinator {
         do {
             if let session = try await tokenStore.loadSession() {
                 let cached = (try? await cacheStore.loadWorkspaces()) ?? []
-                let personal = WorkspaceSummary(scope: .personal(ownerLogin: session.user.login), displayName: session.user.displayName)
+                let personal = WorkspaceSummary(
+                    scope: .personal(ownerLogin: session.user.login), displayName: session.user.displayName)
                 let workspaces = cached.isEmpty ? [personal] : cached
                 state = .signedIn(session.user)
                 currentWorkspaces = workspaces
@@ -244,14 +245,15 @@ package actor AuthCoordinator {
         pollingTask?.cancel()
         pollingTask = nil
 
-        let previousUser: AuthenticatedUser? = switch state {
-        case .signedIn(let user):
-            user
-        case .reauthenticationRequired(let user, _):
-            user
-        default:
-            (try? await tokenStore.loadSession())?.user
-        }
+        let previousUser: AuthenticatedUser? =
+            switch state {
+            case .signedIn(let user):
+                user
+            case .reauthenticationRequired(let user, _):
+                user
+            default:
+                (try? await tokenStore.loadSession())?.user
+            }
 
         await activityLogStore.append(
             ActivityEntry(
@@ -325,7 +327,7 @@ package actor AuthCoordinator {
             do {
                 try await sleep(interval)
             } catch {
-                return // Cancelled
+                return  // Cancelled
             }
 
             if Task.isCancelled { return }
@@ -368,7 +370,8 @@ package actor AuthCoordinator {
         let previousLogin = await previousAccountLogin()
         let didSwitchAccount: Bool
         if let previousLogin,
-           previousLogin.caseInsensitiveCompare(userResult.user.login) != .orderedSame {
+            previousLogin.caseInsensitiveCompare(userResult.user.login) != .orderedSame
+        {
             do {
                 try await purgeAllGitHubCaches()
             } catch {
@@ -377,7 +380,8 @@ package actor AuthCoordinator {
                     ActivityEntry(
                         timestamp: now(),
                         category: .auth,
-                        summary: "Couldn't purge @\(previousLogin)'s cache; sign-in as @\(userResult.user.login) stopped",
+                        summary:
+                            "Couldn't purge @\(previousLogin)'s cache; sign-in as @\(userResult.user.login) stopped",
                         endpointOrAction: "AuthCoordinator.accountSwitch",
                         outcome: .error,
                         redactedDetails: error.localizedDescription
@@ -453,7 +457,9 @@ package actor AuthCoordinator {
         }
     }
 
-    private static func buildWorkspaces(user: AuthenticatedUser, organizations: [WorkspaceSummary]) -> [WorkspaceSummary] {
+    private static func buildWorkspaces(user: AuthenticatedUser, organizations: [WorkspaceSummary])
+        -> [WorkspaceSummary]
+    {
         let personal = WorkspaceSummary(
             scope: .personal(ownerLogin: user.login),
             displayName: user.displayName

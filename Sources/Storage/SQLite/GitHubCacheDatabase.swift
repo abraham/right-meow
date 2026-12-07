@@ -1,5 +1,5 @@
-package import Foundation
 import Domain
+package import Foundation
 import GRDB
 
 /// Rebuildable SQLite WAL cache (`github-cache.sqlite`) with self-healing corruption recovery.

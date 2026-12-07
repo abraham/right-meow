@@ -1,5 +1,5 @@
-package import SwiftUI
 package import Domain
+package import SwiftUI
 
 /// Bottom-of-window error capsule for failed actions that no sheet or composer is showing.
 package struct ActionFailureBanner: View {

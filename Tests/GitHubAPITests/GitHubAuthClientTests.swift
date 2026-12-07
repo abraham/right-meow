@@ -1,8 +1,8 @@
-import Foundation
-import Testing
 import Domain
+import Foundation
 import GitHubAPI
 import TestSupport
+import Testing
 
 private actor TraceRecorder {
     private(set) var events: [APITraceEvent] = []
@@ -16,18 +16,20 @@ struct GitHubAuthClientTests {
     @Test("Device flow requests code and handles pending -> slow_down -> authorized")
     func deviceFlowTransitions() async throws {
         let codeJSON = """
-        {
-          "device_code": "dev_secret_code_999",
-          "user_code": "WDJB-MJHT",
-          "verification_uri": "https://github.com/login/device",
-          "expires_in": 900,
-          "interval": 5
-        }
-        """
+            {
+              "device_code": "dev_secret_code_999",
+              "user_code": "WDJB-MJHT",
+              "verification_uri": "https://github.com/login/device",
+              "expires_in": 900,
+              "interval": 5
+            }
+            """
         let pendingJSON = #"{"error": "authorization_pending"}"#
         let slowDownJSON = #"{"error": "slow_down"}"#
         let syntheticToken = "gho" + "_testtoken1234567890"
-        let tokenJSON = #"{"access_token": ""# + syntheticToken + #"", "token_type": "bearer", "scope": "repo,notifications,read:org"}"#
+        let tokenJSON =
+            #"{"access_token": ""# + syntheticToken
+            + #"", "token_type": "bearer", "scope": "repo,notifications,read:org"}"#
 
         let transport = FakeHTTPTransport(responses: [
             HTTPResponse(statusCode: 200, body: Data(codeJSON.utf8)),
@@ -47,7 +49,8 @@ struct GitHubAuthClientTests {
         #expect(challenge.pollIntervalSeconds == 5)
 
         #expect(try await client.pollDeviceTokenOnce(deviceCode: challenge.deviceCode) == .authorizationPending)
-        #expect(try await client.pollDeviceTokenOnce(deviceCode: challenge.deviceCode) == .slowDown(additionalSeconds: 5))
+        #expect(
+            try await client.pollDeviceTokenOnce(deviceCode: challenge.deviceCode) == .slowDown(additionalSeconds: 5))
         #expect(
             try await client.pollDeviceTokenOnce(deviceCode: challenge.deviceCode)
                 == .authorized(accessToken: syntheticToken, scopes: ["repo", "notifications", "read:org"])
@@ -64,7 +67,8 @@ struct GitHubAuthClientTests {
 
     @Test("fetchAuthenticatedUser decodes user + X-OAuth-Scopes and maps 401/SSO errors")
     func userAndErrorMapping() async throws {
-        let userJSON = #"{"login": "abraham", "name": "Abraham Williams", "avatar_url": "https://avatars.githubusercontent.com/u/1"}"#
+        let userJSON =
+            #"{"login": "abraham", "name": "Abraham Williams", "avatar_url": "https://avatars.githubusercontent.com/u/1"}"#
         let transport = FakeHTTPTransport(responses: [
             HTTPResponse(
                 statusCode: 200,
@@ -145,7 +149,9 @@ struct GitHubAuthClientTests {
         let transport = FakeHTTPTransport(responses: [
             HTTPResponse(
                 statusCode: 200,
-                body: Data(#"{"error":"device_flow_disabled","error_description":"Device flow is not enabled for this OAuth application."}"#.utf8)
+                body: Data(
+                    #"{"error":"device_flow_disabled","error_description":"Device flow is not enabled for this OAuth application."}"#
+                        .utf8)
             ),
             HTTPResponse(statusCode: 404, body: Data(#"{"error":"Not Found"}"#.utf8)),
         ])

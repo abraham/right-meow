@@ -1,5 +1,5 @@
-package import SwiftUI
 import Domain
+package import SwiftUI
 
 package struct RootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -96,10 +96,11 @@ package struct RootView: View {
             }
             .onChange(of: focusedCardIDForAnnouncement) { _, newID in
                 guard newID != nil,
-                      case .success(let queue, _) = store.workspaceState,
-                      let card = queue.focusedCard
+                    case .success(let queue, _) = store.workspaceState,
+                    let card = queue.focusedCard
                 else { return }
-                AccessibilityAnnouncer.announce("Next task: \(card.kindLabel) in \(card.repositoryFullName), \(card.title)")
+                AccessibilityAnnouncer.announce(
+                    "Next task: \(card.kindLabel) in \(card.repositoryFullName), \(card.title)")
             }
             .onChange(of: store.actionState) { _, newState in
                 if case .failed(let error, _) = newState {

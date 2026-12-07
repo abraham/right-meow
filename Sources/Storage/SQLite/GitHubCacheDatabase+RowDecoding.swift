@@ -1,19 +1,19 @@
-import Foundation
 import Domain
+import Foundation
 import GRDB
 
 extension GitHubCacheDatabase {
     static func decodeEntity(_ row: Row, sources: Set<TaskSource>) -> TaskItem? {
         guard let canonicalID: String = row["canonical_id"],
-              let repoOwner: String = row["repo_owner"],
-              let repoName: String = row["repo_name"],
-              let kindRaw: String = row["kind"],
-              let kind = TaskKind(rawValue: kindRaw),
-              let title: String = row["title"],
-              let urlString: String = row["url"],
-              let url = URL(string: urlString),
-              let authorLogin: String = row["author_login"],
-              let updatedAt: Double = row["updated_at"]
+            let repoOwner: String = row["repo_owner"],
+            let repoName: String = row["repo_name"],
+            let kindRaw: String = row["kind"],
+            let kind = TaskKind(rawValue: kindRaw),
+            let title: String = row["title"],
+            let urlString: String = row["url"],
+            let url = URL(string: urlString),
+            let authorLogin: String = row["author_login"],
+            let updatedAt: Double = row["updated_at"]
         else {
             return nil
         }
@@ -108,12 +108,13 @@ struct CodablePRHealth: Codable {
         let mergeableState: SignalAvailability<MergeableState> =
             mergeable.flatMap(MergeableState.init(rawValue:)).map { .known($0) }
             ?? .unknown(reason: mergeableUnknown ?? "unknown")
-        let checksState: SignalAvailability<ChecksRollup> = switch checks {
-        case .passing: .known(.passing)
-        case .failing(let c): .known(.failing(count: c))
-        case .pending: .known(.pending)
-        case .unknown(let r): .unknown(reason: r)
-        }
+        let checksState: SignalAvailability<ChecksRollup> =
+            switch checks {
+            case .passing: .known(.passing)
+            case .failing(let c): .known(.failing(count: c))
+            case .pending: .known(.pending)
+            case .unknown(let r): .unknown(reason: r)
+            }
         let reviewState: SignalAvailability<ReviewDecision> =
             reviewDecision.flatMap(ReviewDecision.init(rawValue:)).map { .known($0) }
             ?? .unknown(reason: reviewUnknown ?? "unknown")

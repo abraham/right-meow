@@ -1,6 +1,6 @@
-import SwiftUI
 import AppKit
 import Domain
+import SwiftUI
 
 extension KeyboardShortcutRouter {
     /// Resolves a SwiftUI key press against the store's current state and performs the resulting triage command.
@@ -18,7 +18,8 @@ extension KeyboardShortcutRouter {
         }
 
         let isEditingText = (NSApp?.keyWindow?.firstResponder is NSTextView)
-        let hasOverlay = store.inlineComposer != nil
+        let hasOverlay =
+            store.inlineComposer != nil
             || store.closeReopenConfirmation != nil
             || store.copilotDelegation != nil
             || store.isWorkspaceSwitcherPresented
@@ -38,11 +39,13 @@ extension KeyboardShortcutRouter {
             focusedCard: focusedCard
         )
         let hasModifier = press.modifiers.contains(.command) || press.modifiers.contains(.control)
-        guard let command = resolve(
-            key: mappedKey,
-            hasCommandOrControl: hasModifier,
-            context: context
-        ) else {
+        guard
+            let command = resolve(
+                key: mappedKey,
+                hasCommandOrControl: hasModifier,
+                context: context
+            )
+        else {
             return .ignored
         }
 

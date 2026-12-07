@@ -1,5 +1,5 @@
-import SwiftUI
 import Domain
+import SwiftUI
 
 /// Main focus area: loading skeleton, partial-warning banner, focused card or Inbox Zero, queue footer, and fatal recovery.
 struct FocusStageView: View {
@@ -25,7 +25,9 @@ struct FocusStageView: View {
                         metadata: LoadMetadata(
                             isRefreshing: false,
                             partialWarnings: [
-                                PartialWarning(id: "fatal-fallback:\(error.title)", source: "sync", message: "\(error.title): \(error.message)"),
+                                PartialWarning(
+                                    id: "fatal-fallback:\(error.title)", source: "sync",
+                                    message: "\(error.title): \(error.message)")
                             ],
                             isFromCache: true
                         ),
@@ -93,7 +95,10 @@ struct FocusStageView: View {
                                 onSubmitComposer: {
                                     guard let composer = store.inlineComposer else { return }
                                     if composer.isPR && composer.mode != .commentOnly {
-                                        store.send(.submitPRReview(taskID: composer.taskID, event: composer.mode.reviewEvent, body: composer.draftText))
+                                        store.send(
+                                            .submitPRReview(
+                                                taskID: composer.taskID, event: composer.mode.reviewEvent,
+                                                body: composer.draftText))
                                     } else {
                                         store.send(.submitComment(taskID: composer.taskID, body: composer.draftText))
                                     }
@@ -111,7 +116,8 @@ struct FocusStageView: View {
                                     store.openCopilotDelegation(for: card)
                                 },
                                 onSnoozePreset: { preset in
-                                    store.send(.snoozeFocusedTask(taskID: card.id, until: preset.targetDate(from: Date())))
+                                    store.send(
+                                        .snoozeFocusedTask(taskID: card.id, until: preset.targetDate(from: Date())))
                                 },
                                 onManageSnoozed: {
                                     store.isManageSnoozedPresented = true
@@ -136,7 +142,8 @@ struct FocusStageView: View {
                     }
                     .padding(28)
                     .frame(maxWidth: .infinity, minHeight: proxy.size.height)
-                    .animation(Motion.resolve(Motion.cardSwap, reduceMotion: reduceMotion), value: queue.focusedCard?.id)
+                    .animation(
+                        Motion.resolve(Motion.cardSwap, reduceMotion: reduceMotion), value: queue.focusedCard?.id)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

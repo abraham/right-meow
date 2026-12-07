@@ -1,5 +1,5 @@
-import Foundation
 import Domain
+import Foundation
 import GitHubAPI
 import Storage
 
@@ -12,7 +12,8 @@ extension WorkspaceCoordinator {
         switch error {
         case .decoding, .graphQLErrors, .notImplemented:
             return true
-        case .unauthorized, .ssoRequired, .rateLimited, .forbidden, .notFound, .validationFailed, .serverError, .network:
+        case .unauthorized, .ssoRequired, .rateLimited, .forbidden, .notFound, .validationFailed, .serverError,
+            .network:
             return false
         }
     }
@@ -25,12 +26,13 @@ extension WorkspaceCoordinator {
         error: any Error,
         at timestamp: Date
     ) async {
-        let outcome: ActivityOutcome = switch status {
-        case .rateLimited, .ssoRequired, .permissionDenied:
-            .warning
-        case .error, .ok:
-            .error
-        }
+        let outcome: ActivityOutcome =
+            switch status {
+            case .rateLimited, .ssoRequired, .permissionDenied:
+                .warning
+            case .error, .ok:
+                .error
+            }
         let rawDetails = (error as? any LocalizedError)?.errorDescription ?? error.localizedDescription
         await onActivityEntry(
             ActivityEntry(
@@ -88,7 +90,8 @@ extension WorkspaceCoordinator {
                 RetryDescriptor(label: "Re-authenticate", kind: .reauthenticate)
             )
         case .ssoRequired(let org, let url):
-            let retry: RetryDescriptor = url.map { RetryDescriptor(label: "Authorize SSO", kind: .openSSO($0)) }
+            let retry: RetryDescriptor =
+                url.map { RetryDescriptor(label: "Authorize SSO", kind: .openSSO($0)) }
                 ?? RetryDescriptor(label: "Try Again", kind: .refresh)
             return (
                 WorkspaceErrorDisplay(
@@ -98,7 +101,8 @@ extension WorkspaceCoordinator {
                 retry
             )
         case .rateLimited(_, let resetAt, _):
-            let note = resetAt.map { "Rate limit resets at \($0.formatted(date: .omitted, time: .shortened))." }
+            let note =
+                resetAt.map { "Rate limit resets at \($0.formatted(date: .omitted, time: .shortened))." }
                 ?? "GitHub API rate limit exceeded."
             return (
                 WorkspaceErrorDisplay(title: "GitHub API rate-limited", message: note),

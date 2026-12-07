@@ -1,5 +1,5 @@
-package import SwiftUI
 package import Domain
+package import SwiftUI
 
 /// Dismissible amber banner surfacing partial API failures, rate limits, SAML SSO notices, or stale-cache retry actions without blocking focus.
 package struct PartialWarningBanner: View {

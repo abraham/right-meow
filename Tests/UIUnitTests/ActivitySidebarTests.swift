@@ -1,6 +1,6 @@
+import Domain
 import Foundation
 import Testing
-import Domain
 import UI
 
 @Suite("ActivitySidebarView Tests")
@@ -31,7 +31,8 @@ struct ActivitySidebarTests {
 
         // Empty state
         _ = ActivitySidebarView(
-            snapshot: ActivityLogSnapshot(isVisible: true, filter: .all, entries: [], totalEntryCount: 0, maxEntries: 500),
+            snapshot: ActivityLogSnapshot(
+                isVisible: true, filter: .all, entries: [], totalEntryCount: 0, maxEntries: 500),
             onSelectFilter: { _ in },
             onToggleExpand: { _ in },
             onCopyLog: {},
@@ -41,7 +42,9 @@ struct ActivitySidebarTests {
 
         // Populated + expanded detail state
         _ = ActivitySidebarView(
-            snapshot: ActivityLogSnapshot(isVisible: true, filter: .errors, entries: [entry], totalEntryCount: 42, warningOrErrorCount: 1, maxEntries: 500),
+            snapshot: ActivityLogSnapshot(
+                isVisible: true, filter: .errors, entries: [entry], totalEntryCount: 42, warningOrErrorCount: 1,
+                maxEntries: 500),
             expandedEntryIDs: [entryID],
             didCopyLog: true,
             onSelectFilter: { _ in },

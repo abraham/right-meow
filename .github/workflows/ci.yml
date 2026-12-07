@@ -31,6 +31,18 @@ jobs:
       - name: Verify fixtures are redacted & Gherkin syntax is valid
         run: ./scripts/check-fixtures-redacted.sh
 
+  swift-lint:
+    # Uses the macOS toolchain's swift-format so CI formats exactly like local Xcode builds.
+    runs-on: macos-26
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check Swift formatting & lint rules (.swift-format)
+        run: ./scripts/swift-lint.sh
+
   build-and-test:
     runs-on: macos-26
     permissions:
@@ -67,7 +79,7 @@ jobs:
 
   ci-required:
     if: ${{ !cancelled() }}
-    needs: [lint, build-and-test]
+    needs: [lint, swift-lint, build-and-test]
     runs-on: ubuntu-latest
     permissions: {}
     steps:

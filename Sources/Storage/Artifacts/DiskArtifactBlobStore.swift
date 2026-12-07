@@ -1,6 +1,6 @@
-package import Foundation
 import CryptoKit
 import Domain
+package import Foundation
 import GRDB
 
 /// Content-addressed SHA-256 disk blob store indexed in `github-cache.sqlite` with LRU eviction.
@@ -27,11 +27,13 @@ package actor DiskArtifactBlobStore: ArtifactBlobStore {
         }
 
         let isValid: Bool = try await cacheDatabase.writer.read { db in
-            guard let expiresAt: Double = try Double.fetchOne(
-                db,
-                sql: "SELECT expires_at FROM artifact_index WHERE blob_key = ?",
-                arguments: [key]
-            ) else {
+            guard
+                let expiresAt: Double = try Double.fetchOne(
+                    db,
+                    sql: "SELECT expires_at FROM artifact_index WHERE blob_key = ?",
+                    arguments: [key]
+                )
+            else {
                 return false
             }
             return expiresAt > now.timeIntervalSince1970
@@ -75,11 +77,11 @@ package actor DiskArtifactBlobStore: ArtifactBlobStore {
         try await cacheDatabase.writer.write { db in
             try db.execute(
                 sql: """
-                    INSERT OR REPLACE INTO artifact_index (
-                        blob_key, artifact_kind, content_type, byte_size, created_at, last_accessed_at, expires_at
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
+                        INSERT OR REPLACE INTO artifact_index (
+                            blob_key, artifact_kind, content_type, byte_size, created_at, last_accessed_at, expires_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
                 arguments: [key, kind.rawValue, contentType, data.count, nowEpoch, nowEpoch, expiresEpoch]
             )
         }

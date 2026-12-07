@@ -1,5 +1,5 @@
-package import SwiftUI
 import Domain
+package import SwiftUI
 
 /// Screen 14: Standard macOS tabbed Settings window (`⌘,`, `docs/design.md`).
 package struct SettingsView: View {
@@ -84,9 +84,11 @@ package struct SettingsView: View {
                     }
                     .buttonStyle(.bordered)
                 }
-                Text("Clearing cache removes cached GitHub API data and artifacts while keeping your snoozes and preferences.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text(
+                    "Clearing cache removes cached GitHub API data and artifacts while keeping your snoozes and preferences."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
                 failureNotice
             }
         }

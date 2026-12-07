@@ -1,8 +1,8 @@
-import Foundation
-import Testing
 import Domain
+import Foundation
 import GitHubAPI
 import TestSupport
+import Testing
 
 @Suite("GitHubActionClient Tests")
 struct GitHubActionClientTests {
@@ -15,32 +15,35 @@ struct GitHubActionClientTests {
         return GitHubActionClient(executor: executor)
     }
 
-    @Test("All v1 REST write actions serialize exact paths, methods, and JSON payloads (omitting empty optional fields)")
+    @Test(
+        "All v1 REST write actions serialize exact paths, methods, and JSON payloads (omitting empty optional fields)")
     func allWriteActionPayloads() async throws {
         let taskCreatedJSON = """
-        {
-          "id": "task-900",
-          "name": "Fix empty webhook payload",
-          "state": "queued",
-          "html_url": "https://github.com/acme-org/payments/copilot/tasks/task-900",
-          "updated_at": "2026-12-06T15:00:00Z"
-        }
-        """
+            {
+              "id": "task-900",
+              "name": "Fix empty webhook payload",
+              "state": "queued",
+              "html_url": "https://github.com/acme-org/payments/copilot/tasks/task-900",
+              "updated_at": "2026-12-06T15:00:00Z"
+            }
+            """
         let transport = FakeHTTPTransport(responses: [
-            HTTPResponse(statusCode: 201), // postComment
-            HTTPResponse(statusCode: 200), // updateIssueState (close)
-            HTTPResponse(statusCode: 200), // updatePullRequestState (reopen)
-            HTTPResponse(statusCode: 200), // submitPullRequestReview
-            HTTPResponse(statusCode: 205), // markNotificationRead
-            HTTPResponse(statusCode: 201), // assignIssueToCopilot
-            HTTPResponse(statusCode: 201, body: Data(taskCreatedJSON.utf8)), // startCopilotTask
+            HTTPResponse(statusCode: 201),  // postComment
+            HTTPResponse(statusCode: 200),  // updateIssueState (close)
+            HTTPResponse(statusCode: 200),  // updatePullRequestState (reopen)
+            HTTPResponse(statusCode: 200),  // submitPullRequestReview
+            HTTPResponse(statusCode: 205),  // markNotificationRead
+            HTTPResponse(statusCode: 201),  // assignIssueToCopilot
+            HTTPResponse(statusCode: 201, body: Data(taskCreatedJSON.utf8)),  // startCopilotTask
         ])
         let client = makeClient(transport: transport)
 
         try await client.postComment(owner: "acme-org", repo: "payments", number: 884, body: "LGTM!")
-        try await client.updateIssueState(owner: "acme-org", repo: "payments", number: 884, state: .closed, reason: .notPlanned)
+        try await client.updateIssueState(
+            owner: "acme-org", repo: "payments", number: 884, state: .closed, reason: .notPlanned)
         try await client.updatePullRequestState(owner: "acme-org", repo: "payments", number: 418, state: .open)
-        try await client.submitPullRequestReview(owner: "acme-org", repo: "payments", number: 418, event: .requestChanges, body: "Cancel prior Task")
+        try await client.submitPullRequestReview(
+            owner: "acme-org", repo: "payments", number: 418, event: .requestChanges, body: "Cancel prior Task")
         try await client.markNotificationRead(threadID: "thread_99")
         try await client.assignIssueToCopilot(
             owner: "acme-org",
@@ -57,7 +60,8 @@ struct GitHubActionClientTests {
         let created = try await client.startCopilotTask(
             owner: "acme-org",
             repo: "payments",
-            request: StartCopilotTaskRequest(prompt: "Fix empty webhook payload", baseRef: "main", model: nil, customAgent: "security-reviewer")
+            request: StartCopilotTaskRequest(
+                prompt: "Fix empty webhook payload", baseRef: "main", model: nil, customAgent: "security-reviewer")
         )
 
         let reqs = await transport.requests

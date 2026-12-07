@@ -1,5 +1,5 @@
-package import Foundation
 package import Domain
+package import Foundation
 
 /// Implements GitHub OAuth Device Flow (`github.com`) and user/org discovery (`api.github.com`).
 package actor GitHubAuthClient: GitHubAuthProviding {
@@ -31,12 +31,15 @@ package actor GitHubAuthClient: GitHubAuthProviding {
         self.traceHandler = traceHandler
     }
 
-    package func requestDeviceCode(scopes: [String] = GitHubAuthClient.defaultRequestedScopes) async throws -> DeviceCodeChallenge {
+    package func requestDeviceCode(scopes: [String] = GitHubAuthClient.defaultRequestedScopes) async throws
+        -> DeviceCodeChallenge
+    {
         assertNotMainThread()
         let trimmedClientID = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedClientID.isEmpty else {
             throw GitHubAPIError.validationFailed(
-                message: "GitHub OAuth Client ID is not configured. Set RIGHT_MEOW_GITHUB_CLIENT_ID (or RightMeowGitHubClientID in Info.plist) to a GitHub App or OAuth App Client ID with Device Flow enabled.",
+                message:
+                    "GitHub OAuth Client ID is not configured. Set RIGHT_MEOW_GITHUB_CLIENT_ID (or RightMeowGitHubClientID in Info.plist) to a GitHub App or OAuth App Client ID with Device Flow enabled.",
                 details: []
             )
         }
@@ -60,14 +63,16 @@ package actor GitHubAuthClient: GitHubAuthProviding {
         let response = try await executeWithTrace(request, operation: "POST /login/device/code")
         if response.statusCode == 404 {
             throw GitHubAPIError.validationFailed(
-                message: "GitHub rejected the OAuth Client ID (HTTP 404). Verify RIGHT_MEOW_GITHUB_CLIENT_ID and ensure Device Flow is enabled on your GitHub OAuth App or GitHub App.",
+                message:
+                    "GitHub rejected the OAuth Client ID (HTTP 404). Verify RIGHT_MEOW_GITHUB_CLIENT_ID and ensure Device Flow is enabled on your GitHub OAuth App or GitHub App.",
                 details: []
             )
         }
         try Self.throwIfHTTPFailure(response, path: "/login/device/code")
 
         if let oauthError = try? JSONDecoder().decode(OAuthErrorBodyDTO.self, from: response.body),
-           let code = oauthError.error, !code.isEmpty {
+            let code = oauthError.error, !code.isEmpty
+        {
             let detail = oauthError.errorDescription ?? code
             throw GitHubAPIError.validationFailed(
                 message: "GitHub Device Flow error (\(code)): \(detail)",
@@ -142,7 +147,8 @@ package actor GitHubAuthClient: GitHubAuthProviding {
         case let other?:
             throw GitHubAPIError.forbidden(message: dto.errorDescription ?? other, missingScope: nil)
         case nil:
-            throw GitHubAPIError.decoding(endpoint: "/login/oauth/access_token", message: "Missing access_token and error")
+            throw GitHubAPIError.decoding(
+                endpoint: "/login/oauth/access_token", message: "Missing access_token and error")
         }
     }
 
@@ -165,7 +171,8 @@ package actor GitHubAuthClient: GitHubAuthProviding {
         }
 
         let scopeHeader = Self.headerValue("X-OAuth-Scopes", in: response.headers) ?? ""
-        let scopes = scopeHeader
+        let scopes =
+            scopeHeader
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
@@ -182,7 +189,8 @@ package actor GitHubAuthClient: GitHubAuthProviding {
 
     package func fetchOrganizations(token: String) async throws -> [WorkspaceSummary] {
         assertNotMainThread()
-        var components = URLComponents(url: apiBaseURL.appendingPathComponent("user/orgs"), resolvingAgainstBaseURL: false)!
+        var components = URLComponents(
+            url: apiBaseURL.appendingPathComponent("user/orgs"), resolvingAgainstBaseURL: false)!
         components.queryItems = [URLQueryItem(name: "per_page", value: "100")]
         var nextURL = components.url
 
@@ -200,19 +208,22 @@ package actor GitHubAuthClient: GitHubAuthProviding {
             } catch {
                 throw GitHubAPIError.decoding(endpoint: "/user/orgs", message: error.localizedDescription)
             }
-            summaries.append(contentsOf: dtos.map { org in
-                WorkspaceSummary(
-                    scope: .organization(login: org.login),
-                    displayName: org.login,
-                    queuedCount: 0,
-                    ssoStatus: .ok
-                )
-            })
+            summaries.append(
+                contentsOf: dtos.map { org in
+                    WorkspaceSummary(
+                        scope: .organization(login: org.login),
+                        displayName: org.login,
+                        queuedCount: 0,
+                        ssoStatus: .ok
+                    )
+                })
             pagesFetched += 1
             nextURL = LinkPagination.nextURL(from: Self.headerValue("Link", in: response.headers))
         }
 
-        return summaries.sorted { $0.scope.ownerLogin.localizedCaseInsensitiveCompare($1.scope.ownerLogin) == .orderedAscending }
+        return summaries.sorted {
+            $0.scope.ownerLogin.localizedCaseInsensitiveCompare($1.scope.ownerLogin) == .orderedAscending
+        }
     }
 
     // MARK: - Helpers
@@ -230,7 +241,8 @@ package actor GitHubAuthClient: GitHubAuthProviding {
         let start = ContinuousClock.now
         do {
             let response = try await transport.send(request)
-            let elapsedMs = Int(start.duration(to: .now).components.seconds * 1000)
+            let elapsedMs =
+                Int(start.duration(to: .now).components.seconds * 1000)
                 + Int(start.duration(to: .now).components.attoseconds / 1_000_000_000_000_000)
             let errorSummary = response.statusCode >= 400 ? "HTTP \(response.statusCode)" : nil
             await traceHandler(
@@ -265,18 +277,21 @@ package actor GitHubAuthClient: GitHubAuthProviding {
     private static func throwIfHTTPFailure(_ response: HTTPResponse, path: String) throws {
         guard response.statusCode >= 400 else { return }
         let errorDTO = try? JSONDecoder().decode(ErrorBodyDTO.self, from: response.body)
-        let message = errorDTO?.message ?? errorDTO?.errorDescription ?? errorDTO?.error ?? "HTTP \(response.statusCode)"
+        let message =
+            errorDTO?.message ?? errorDTO?.errorDescription ?? errorDTO?.error ?? "HTTP \(response.statusCode)"
 
         switch response.statusCode {
         case 401:
             throw GitHubAPIError.unauthorized(message: message)
         case 403:
             if let ssoHeader = headerValue("X-GitHub-SSO", in: response.headers),
-               ssoHeader.lowercased().contains("required") {
+                ssoHeader.lowercased().contains("required")
+            {
                 throw GitHubAPIError.ssoRequired(organization: nil, authorizationURL: parseSSOURL(from: ssoHeader))
             }
             if headerValue("X-RateLimit-Remaining", in: response.headers) == "0"
-                || headerValue("Retry-After", in: response.headers) != nil {
+                || headerValue("Retry-After", in: response.headers) != nil
+            {
                 throw GitHubAPIError.rateLimited(
                     resource: headerValue("X-RateLimit-Resource", in: response.headers) ?? "core",
                     resetAt: parseRateLimitReset(headers: response.headers),

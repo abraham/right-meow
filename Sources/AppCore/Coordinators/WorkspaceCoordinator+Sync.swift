@@ -1,5 +1,5 @@
-import Foundation
 import Domain
+import Foundation
 import GitHubAPI
 import Storage
 
@@ -187,7 +187,9 @@ extension WorkspaceCoordinator {
         )
     }
 
-    private static func copilotTasksSource(_ client: any GitHubSyncProviding, scope: WorkspaceScope) -> ConditionalSource {
+    private static func copilotTasksSource(_ client: any GitHubSyncProviding, scope: WorkspaceScope)
+        -> ConditionalSource
+    {
         ConditionalSource(
             kind: .copilotTasks,
             displayName: "Copilot tasks",
@@ -219,14 +221,16 @@ extension WorkspaceCoordinator {
             case .notModified:
                 try? await cacheStore.recordSourceNotModified(scope: scope, sourceKind: source.kind, at: timestamp)
                 if let storedRecord {
-                    let storedInterval = storedRecord.pollIntervalSeconds.map(TimeInterval.init) ?? source.defaultPollInterval
+                    let storedInterval =
+                        storedRecord.pollIntervalSeconds.map(TimeInterval.init) ?? source.defaultPollInterval
                     let pollInterval = max(storedInterval, source.minimumPollInterval)
                     try? await validatorStore.upsert(storedRecord.refreshed(at: timestamp, pollInterval: pollInterval))
                 }
                 return .notModified
 
             case .modified(let page, let newValidator):
-                let items = source.filtersToScope
+                let items =
+                    source.filtersToScope
                     ? page.items.filter { scope.matches(repoOwner: $0.repoOwner) }
                     : page.items
                 try await cacheStore.applySourceSync(

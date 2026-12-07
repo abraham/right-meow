@@ -20,8 +20,12 @@ package enum FixtureBuilder {
         updatedAt: String = "2026-12-06T11:50:00Z"
     ) -> String {
         let reviewerNodes: [String] = [
-            directReviewer.map { user in #"{ "requestedReviewer": { "__typename": "User", "login": ""# + user + #"" } }"# },
-            teamReviewerSlug.map { slug in #"{ "requestedReviewer": { "__typename": "Team", "slug": ""# + slug + #"" } }"# },
+            directReviewer.map { user in
+                #"{ "requestedReviewer": { "__typename": "User", "login": ""# + user + #"" } }"#
+            },
+            teamReviewerSlug.map { slug in
+                #"{ "requestedReviewer": { "__typename": "Team", "slug": ""# + slug + #"" } }"#
+            },
         ].compactMap { $0 }
 
         let checkContextNodes: [String] = (0..<failingCheckCount).map { _ in
@@ -31,38 +35,38 @@ package enum FixtureBuilder {
         let authorType = isBot ? "Bot" : "User"
 
         return """
-        {
-          "__typename": "PullRequest",
-          "number": \(number),
-          "title": "\(escape(title))",
-          "url": "https://github.com/\(owner)/\(repo)/pull/\(number)",
-          "state": "OPEN",
-          "isDraft": \(isDraft ? "true" : "false"),
-          "updatedAt": "\(updatedAt)",
-          "additions": 200,
-          "deletions": 50,
-          "repository": { "name": "\(repo)", "owner": { "login": "\(owner)" } },
-          "author": { "login": "\(author)", "__typename": "\(authorType)" },
-          "mergeable": "\(mergeable)",
-          "mergeStateStatus": "\(mergeStateStatus)",
-          "reviewDecision": \(reviewDecisionJSON),
-          "reviewRequests": { "nodes": [\(reviewerNodes.joined(separator: ","))] },
-          "commits": {
-            "nodes": [
-              {
-                "commit": {
-                  "statusCheckRollup": {
-                    "state": "\(checksState)",
-                    "contexts": { "nodes": [\(checkContextNodes.joined(separator: ","))] }
+            {
+              "__typename": "PullRequest",
+              "number": \(number),
+              "title": "\(escape(title))",
+              "url": "https://github.com/\(owner)/\(repo)/pull/\(number)",
+              "state": "OPEN",
+              "isDraft": \(isDraft ? "true" : "false"),
+              "updatedAt": "\(updatedAt)",
+              "additions": 200,
+              "deletions": 50,
+              "repository": { "name": "\(repo)", "owner": { "login": "\(owner)" } },
+              "author": { "login": "\(author)", "__typename": "\(authorType)" },
+              "mergeable": "\(mergeable)",
+              "mergeStateStatus": "\(mergeStateStatus)",
+              "reviewDecision": \(reviewDecisionJSON),
+              "reviewRequests": { "nodes": [\(reviewerNodes.joined(separator: ","))] },
+              "commits": {
+                "nodes": [
+                  {
+                    "commit": {
+                      "statusCheckRollup": {
+                        "state": "\(checksState)",
+                        "contexts": { "nodes": [\(checkContextNodes.joined(separator: ","))] }
+                      }
+                    }
                   }
-                }
-              }
-            ]
-          },
-          "reviewThreads": { "nodes": [] },
-          "comments": { "nodes": [] }
-        }
-        """
+                ]
+              },
+              "reviewThreads": { "nodes": [] },
+              "comments": { "nodes": [] }
+            }
+            """
     }
 
     package static func graphQLIssueNode(
@@ -98,17 +102,17 @@ package enum FixtureBuilder {
     ) -> String {
         let errorsFragment = errors.isEmpty ? "" : ", \"errors\": [\(errors.joined(separator: ","))]"
         return """
-        {
-          "data": {
-            "rateLimit": { "cost": 2, "remaining": 4998, "resetAt": "2026-12-06T13:00:00Z" },
-            "authoredPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(authoredPRs.joined(separator: ","))] },
-            "assignedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(assignedPRs.joined(separator: ","))] },
-            "reviewRequestedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(reviewRequestedPRs.joined(separator: ","))] },
-            "assignedIssues": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(assignedIssues.joined(separator: ","))] },
-            "mentionedItems": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(mentionedItems.joined(separator: ","))] }
-          }\(errorsFragment)
-        }
-        """
+            {
+              "data": {
+                "rateLimit": { "cost": 2, "remaining": 4998, "resetAt": "2026-12-06T13:00:00Z" },
+                "authoredPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(authoredPRs.joined(separator: ","))] },
+                "assignedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(assignedPRs.joined(separator: ","))] },
+                "reviewRequestedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(reviewRequestedPRs.joined(separator: ","))] },
+                "assignedIssues": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(assignedIssues.joined(separator: ","))] },
+                "mentionedItems": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(mentionedItems.joined(separator: ","))] }
+              }\(errorsFragment)
+            }
+            """
     }
 
     package static func copilotTasksEnvelopeJSON(tasks: [String]) -> String {
@@ -124,19 +128,20 @@ package enum FixtureBuilder {
         linkedPRNumber: Int? = nil,
         updatedAt: String = "2026-12-06T11:55:00Z"
     ) -> String {
-        let artifact = linkedPRNumber.map { num in
-            "{\"provider\":\"github\",\"type\":\"pull\",\"data\":{\"id\":\(num)}}"
-        } ?? ""
+        let artifact =
+            linkedPRNumber.map { num in
+                "{\"provider\":\"github\",\"type\":\"pull\",\"data\":{\"id\":\(num)}}"
+            } ?? ""
         return """
-        {
-          "id": "\(id)",
-          "name": "\(escape(name))",
-          "state": "\(state)",
-          "html_url": "https://github.com/\(owner)/\(repo)/copilot/tasks/\(id)",
-          "artifacts": [\(artifact)],
-          "updated_at": "\(updatedAt)"
-        }
-        """
+            {
+              "id": "\(id)",
+              "name": "\(escape(name))",
+              "state": "\(state)",
+              "html_url": "https://github.com/\(owner)/\(repo)/copilot/tasks/\(id)",
+              "artifacts": [\(artifact)],
+              "updated_at": "\(updatedAt)"
+            }
+            """
     }
 
     package static func repoCopilotCapabilityJSON(
@@ -144,22 +149,23 @@ package enum FixtureBuilder {
         defaultBranch: String = "main",
         customAgents: [String] = []
     ) -> String {
-        let actors = copilotAvailable
+        let actors =
+            copilotAvailable
             ? #"{"login":"copilot-swe-agent","__typename":"Bot","id":"BOT_COPILOT"}"#
             : #"{"login":"abraham","__typename":"User"}"#
         let entries = customAgents.map { slug in "{\"name\":\"\(slug).agent.md\"}" }.joined(separator: ",")
         return """
-        {
-          "data": {
-            "repository": {
-              "id": "R_1",
-              "defaultBranchRef": { "name": "\(defaultBranch)" },
-              "suggestedActors": { "nodes": [\(actors)] },
-              "customAgentsTree": { "entries": [\(entries)] }
+            {
+              "data": {
+                "repository": {
+                  "id": "R_1",
+                  "defaultBranchRef": { "name": "\(defaultBranch)" },
+                  "suggestedActors": { "nodes": [\(actors)] },
+                  "customAgentsTree": { "entries": [\(entries)] }
+                }
+              }
             }
-          }
-        }
-        """
+            """
     }
 
     private static func escape(_ s: String) -> String {

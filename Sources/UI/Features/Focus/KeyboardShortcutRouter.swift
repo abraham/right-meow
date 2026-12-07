@@ -1,5 +1,5 @@
-package import Foundation
 package import Domain
+package import Foundation
 
 package enum TriageShortcutKey: Equatable, Hashable, Sendable {
     case character(String)

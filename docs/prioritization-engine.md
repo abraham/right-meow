@@ -286,6 +286,7 @@ Example: An authored PR with a merge conflict (`90`) + failing checks (`85 * 0.3
 | `mod.self_last_actor` | `lastActivityByCurrentUser == true` and no failing CI/conflict/review | **-25** | Waiting on someone else's reply, not the user. |
 | `mod.review_ci_failing` | Review requested on someone else's PR whose CI is failing | **-15** | Avoid reviewing broken PRs before the author fixes CI (unless directly mentioned). |
 | `mod.parked` | A Projects (v2) Status column or label marks the issue/PR as parked: `backlog`, `icebox`, `someday`, `later`, `on hold`. Values are split on `:` and `/`; a segment matches when its letters and digits equal a term (so `status: Backlog`, `🧊 Icebox`, and `On-Hold` match, `backlog-cleanup` doesn't). | **-30** | Kanban "not now" columns signal the team has deliberately deferred the work; urgent signals (Copilot waiting, blockers, review requests) still outrank it. |
+| `mod.blocked` | The issue has open "blocked by" issues (`issueDependenciesSummary.blockedBy > 0`; closed blockers don't count), or a label or Projects (v2) Status column matches `blocked` using the same segment rules as `mod.parked` (`status: Blocked` and `⛔ Blocked` match, `unblocked` doesn't). Stacks with `mod.parked`. | **-30** | The user can't make progress until something else lands, so the queue surfaces actionable work first. |
 
 ### 6.3 Time Dynamics (Recency + Anti-Starvation)
 

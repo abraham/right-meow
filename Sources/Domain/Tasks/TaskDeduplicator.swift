@@ -370,8 +370,8 @@ package struct TaskDeduplicator: Sendable {
             if lRichness != rRichness {
                 return lRichness > rRichness ? l : r
             }
-            let lKey = (l.issueType ?? "") + "|" + l.labels.joined(separator: ",")
-            let rKey = (r.issueType ?? "") + "|" + r.labels.joined(separator: ",")
+            let lKey = "\(l.openBlockerCount)|" + (l.issueType ?? "") + "|" + l.labels.joined(separator: ",")
+            let rKey = "\(r.openBlockerCount)|" + (r.issueType ?? "") + "|" + r.labels.joined(separator: ",")
             return lKey <= rKey ? l : r
         }
     }

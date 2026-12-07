@@ -134,6 +134,7 @@ struct GitHubSyncClientTests {
                       "updatedAt": "2026-12-06T12:00:00Z",
                       "repository": { "name": "right-meow", "owner": { "login": "abraham" } },
                       "author": { "login": "abraham", "__typename": "User" },
+                      "issueDependenciesSummary": { "blockedBy": 2 },
                       "comments": { "nodes": [] }
                     }
                   ]
@@ -185,6 +186,7 @@ struct GitHubSyncClientTests {
         let issue101 = try #require(batch.assignedIssues.first)
         #expect(issue101.canonicalID == TaskCanonicalID("issue:abraham/right-meow#101"))
         #expect(issue101.lastActivityByCurrentUser == true)
+        #expect(issue101.issueMetadata?.openBlockerCount == 2)
     }
 
     @Test(

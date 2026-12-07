@@ -87,6 +87,7 @@ enum GitHubGraphQLQueries {
             repository { name isArchived owner { login } }
             author { login __typename }
             issueType { name }
+            issueDependenciesSummary { blockedBy }
             labels(first: 20) {
               nodes { name }
             }\(projectStatusSelection(includeProjectStatus))

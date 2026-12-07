@@ -152,6 +152,11 @@ struct ProjectItemConnectionDTO: Decodable {
     let nodes: [ItemDTO?]
 }
 
+struct IssueDependenciesSummaryDTO: Decodable {
+    /// Count of open issues blocking this one.
+    let blockedBy: Int?
+}
+
 struct IssueTypeDTO: Decodable {
     let name: String
 }
@@ -184,6 +189,7 @@ struct WorkNodeDTO: Decodable {
     let labels: LabelConnectionDTO?
     let projectItems: ProjectItemConnectionDTO?
     let issueType: IssueTypeDTO?
+    let issueDependenciesSummary: IssueDependenciesSummaryDTO?
     let parent: ParentIssueDTO?
 
     enum CodingKeys: String, CodingKey {
@@ -191,7 +197,7 @@ struct WorkNodeDTO: Decodable {
         case number, title, url, state, isDraft, updatedAt, additions, deletions
         case repository, author, mergeable, mergeStateStatus, reviewDecision
         case reviewRequests, commits, reviewThreads, comments
-        case labels, projectItems, issueType, parent
+        case labels, projectItems, issueType, issueDependenciesSummary, parent
     }
 }
 

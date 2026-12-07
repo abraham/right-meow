@@ -7,8 +7,10 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
     private static let secondaryCap: Double = 35.0
     private static let epicSubIssueBoost: Double = 10.0
     private static let parkedPenalty: Double = -30.0
+    private static let blockedPenalty: Double = -30.0
     /// Kanban labels and project columns that mean "not now", in `normalizedWorkflowTerm` form.
     private static let parkedTerms: Set<String> = ["backlog", "icebox", "someday", "later", "onhold"]
+    private static let blockedTerms: Set<String> = ["blocked"]
     private static let minTimeAdjustment: Double = -15.0
     private static let maxTimeAdjustment: Double = 18.0
 
@@ -462,12 +464,24 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
     }
 
     /// First project status or label marking the task as parked, e.g. `Backlog`, `status: on-hold`, `🧊 Icebox`.
-    /// Values are split on `:` and `/`, and a segment matches when its letters and digits equal a parked term.
     static func parkedMarker(in workflow: WorkflowMetadata?) -> String? {
+        workflowMarker(in: workflow, matching: parkedTerms)
+    }
+
+    /// Why the task is blocked: open "blocked by" issues first, then a `blocked` label or project column.
+    static func blockedMarker(for item: TaskItem) -> String? {
+        if let count = item.issueMetadata?.openBlockerCount, count > 0 {
+            return count == 1 ? "Blocked by 1 open issue" : "Blocked by \(count) open issues"
+        }
+        return workflowMarker(in: item.workflow, matching: blockedTerms).map { "Blocked: \($0)" }
+    }
+
+    /// Values are split on `:` and `/`, and a segment matches when its letters and digits equal one of `terms`.
+    private static func workflowMarker(in workflow: WorkflowMetadata?, matching terms: Set<String>) -> String? {
         guard let workflow else { return nil }
         return (workflow.projectStatuses + workflow.labels).first { value in
             value.split(whereSeparator: { $0 == ":" || $0 == "/" }).contains { segment in
-                parkedTerms.contains(normalizedWorkflowTerm(segment))
+                terms.contains(normalizedWorkflowTerm(segment))
             }
         }
     }
@@ -559,6 +573,17 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
                     signalID: "mod.parked",
                     delta: Self.parkedPenalty,
                     explanation: "Parked: \(marker)",
+                    category: .modifier
+                ))
+        }
+
+        // Blocked-work dampener (-30): open "blocked by" issues, or a `blocked` label or project column
+        if let marker = Self.blockedMarker(for: item) {
+            result.append(
+                ScoreComponent(
+                    signalID: "mod.blocked",
+                    delta: Self.blockedPenalty,
+                    explanation: marker,
                     category: .modifier
                 ))
         }

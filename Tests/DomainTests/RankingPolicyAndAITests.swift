@@ -1,6 +1,6 @@
+import Domain
 import Foundation
 import Testing
-import Domain
 
 @Suite("RankingPolicy & AI Refinement Guardrail Tests")
 struct RankingPolicyAndAITests {
@@ -32,13 +32,14 @@ struct RankingPolicyAndAITests {
             sources: sources,
             updatedAt: now.addingTimeInterval(-600),
             lastHumanActivityAt: now.addingTimeInterval(-600),
-            prHealth: kind == .pullRequest ? PRHealth(
-                isDraft: isDraft,
-                mergeableState: mergeable,
-                checksState: checks,
-                reviewDecision: reviewDecision,
-                hasUnresolvedReviewThreads: .known(false)
-            ) : nil,
+            prHealth: kind == .pullRequest
+                ? PRHealth(
+                    isDraft: isDraft,
+                    mergeableState: mergeable,
+                    checksState: checks,
+                    reviewDecision: reviewDecision,
+                    hasUnresolvedReviewThreads: .known(false)
+                ) : nil,
             copilotState: copilotState,
             notificationThreadID: notificationThreadID
         )
@@ -49,7 +50,8 @@ struct RankingPolicyAndAITests {
         let personalItem = makeTask(owner: "abraham", number: 1, sources: [.assignedIssue])
         let orgItem = makeTask(owner: "acme-org", number: 2, sources: [.directMention, .assignedIssue])
 
-        let personalContext = RankingContext(currentUserLogin: "abraham", scope: .personal(ownerLogin: "abraham"), now: now)
+        let personalContext = RankingContext(
+            currentUserLogin: "abraham", scope: .personal(ownerLogin: "abraham"), now: now)
         let orgContext = RankingContext(currentUserLogin: "abraham", scope: .organization(login: "acme-org"), now: now)
 
         let personalRanked = await Task.detached {
@@ -85,7 +87,8 @@ struct RankingPolicyAndAITests {
 
         // 2. inboxTriage boosts assigned issue (+10) & unread notifications (+15)
         let assigned = makeTask(owner: "abraham", number: 3, sources: [.assignedIssue])
-        let teamReview = makeTask(owner: "abraham", number: 4, kind: .pullRequest, sources: [.reviewRequestedViaTeam(teamSlug: "core")])
+        let teamReview = makeTask(
+            owner: "abraham", number: 4, kind: .pullRequest, sources: [.reviewRequestedViaTeam(teamSlug: "core")])
         var triagePolicy = RankingPolicy.balanced
         triagePolicy.preset = .inboxTriage
         let triageRanked = await Task.detached {
@@ -95,9 +98,13 @@ struct RankingPolicyAndAITests {
         #expect((triageRanked[0].finalScore - triageRanked[1].finalScore) >= 15)
 
         // 3. Disabling prioritizePRBlockers & prioritizeCopilotSessions demotes them below direct review
-        let conflictPR = makeTask(owner: "abraham", number: 5, kind: .pullRequest, sources: [.authoredPR], mergeable: .known(.conflicting))
-        let copilotWait = makeTask(owner: "abraham", number: 6, kind: .copilotSession, sources: [.copilotAgentTask(taskID: "t6")], copilotState: .waitingForUser)
-        let directReview = makeTask(owner: "abraham", number: 7, kind: .pullRequest, sources: [.reviewRequestedDirectly])
+        let conflictPR = makeTask(
+            owner: "abraham", number: 5, kind: .pullRequest, sources: [.authoredPR], mergeable: .known(.conflicting))
+        let copilotWait = makeTask(
+            owner: "abraham", number: 6, kind: .copilotSession, sources: [.copilotAgentTask(taskID: "t6")],
+            copilotState: .waitingForUser)
+        let directReview = makeTask(
+            owner: "abraham", number: 7, kind: .pullRequest, sources: [.reviewRequestedDirectly])
         let demotedPolicy = RankingPolicy(
             preset: .balanced,
             prioritizePRBlockers: false,
@@ -105,15 +112,19 @@ struct RankingPolicyAndAITests {
             boostMentionsAndReviews: true,
             includeDraftPRs: false
         )
-        let quietDraft = makeTask(owner: "abraham", number: 8, kind: .pullRequest, sources: [.authoredPR], isDraft: true)
+        let quietDraft = makeTask(
+            owner: "abraham", number: 8, kind: .pullRequest, sources: [.authoredPR], isDraft: true)
         let toggledRanked = await Task.detached {
-            self.prioritizer.rank(items: [conflictPR, copilotWait, directReview, quietDraft], context: ctx, policy: demotedPolicy)
+            self.prioritizer.rank(
+                items: [conflictPR, copilotWait, directReview, quietDraft], context: ctx, policy: demotedPolicy)
         }.value
         #expect(toggledRanked.first?.id.rawValue == "pr:abraham/repo#7")
         #expect(!toggledRanked.contains { $0.id.rawValue == "pr:abraham/repo#8" })
     }
 
-    @Test("TaskAIRefinementGuardrails rejects unknown/non-finite IDs, clamps deltas by tier, and applies annotations cleanly")
+    @Test(
+        "TaskAIRefinementGuardrails rejects unknown/non-finite IDs, clamps deltas by tier, and applies annotations cleanly"
+    )
     func aiGuardrailsValidationAndApplication() async {
         let taskA = RankedTask(
             item: makeTask(owner: "abraham", number: 1, sources: [.assignedIssue]),
@@ -127,7 +138,9 @@ struct RankingPolicyAndAITests {
 
         // Reject unknown/snoozed ID
         let badID = TaskAIRefinementGuardrails.validate(
-            refinements: [AIRefinement(canonicalID: "issue:abraham/repo#999", scoreDelta: 10, rationale: "Hallucinated")],
+            refinements: [
+                AIRefinement(canonicalID: "issue:abraham/repo#999", scoreDelta: 10, rationale: "Hallucinated")
+            ],
             allowedIDs: allowed,
             tier: .onDeviceSimple
         )
@@ -166,6 +179,8 @@ struct RankingPolicyAndAITests {
         }.value
         #expect(applied.first?.id == taskB.id)
         #expect(applied.first?.finalScore == 60.0)
-        #expect(applied.first?.aiAnnotation == AIAnnotation(rationale: "Blocking release", tier: .onDeviceSimple, scoreDelta: 15.0))
+        #expect(
+            applied.first?.aiAnnotation
+                == AIAnnotation(rationale: "Blocking release", tier: .onDeviceSimple, scoreDelta: 15.0))
     }
 }

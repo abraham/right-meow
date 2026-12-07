@@ -1,5 +1,5 @@
-import SwiftUI
 import Domain
+import SwiftUI
 
 /// Main-window toolbar: workspace switcher, sync status, sync-warning count, refresh, Settings, and Activity Log toggle.
 struct WorkspaceToolbar: ToolbarContent {

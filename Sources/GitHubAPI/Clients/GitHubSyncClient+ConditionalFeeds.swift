@@ -1,5 +1,5 @@
-import Foundation
 package import Domain
+import Foundation
 
 // MARK: - Conditional REST feeds: GET /notifications and GET /agents/tasks
 
@@ -49,7 +49,8 @@ extension GitHubSyncClient {
             if pagesFetched == 0 {
                 let etag = GitHubRequestExecutor.headerValue("ETag", in: response.headers)
                 let lastModified = GitHubRequestExecutor.headerValue("Last-Modified", in: response.headers)
-                let rawPoll = GitHubRequestExecutor.headerValue("X-Poll-Interval", in: response.headers).flatMap(Int.init)
+                let rawPoll = GitHubRequestExecutor.headerValue("X-Poll-Interval", in: response.headers).flatMap(
+                    Int.init)
                 let pollSeconds = max(rawPoll ?? 60, 60)
                 updatedValidator = HTTPValidator(
                     cacheKey: validator?.cacheKey ?? "global|notifications",

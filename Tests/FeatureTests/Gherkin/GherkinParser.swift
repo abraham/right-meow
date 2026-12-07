@@ -61,7 +61,9 @@ package enum GherkinParser {
     private static let stepPrefixes = ["Given ", "When ", "Then ", "And ", "But "]
 
     package static func parse(contents: String, uri: String) throws -> GherkinFeature {
-        let rawLines = contents.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let rawLines = contents.replacingOccurrences(of: "\r\n", with: "\n").split(
+            separator: "\n", omittingEmptySubsequences: false
+        ).map(String.init)
 
         var featureName: String?
         var featureLine = 1
@@ -76,7 +78,8 @@ package enum GherkinParser {
             case featureHeader
             case background
             case scenario(name: String, tags: [String], line: Int, isOutline: Bool, steps: [GherkinStep])
-            case examples(name: String, tags: [String], line: Int, steps: [GherkinStep], rows: [[String]], examplesLine: Int)
+            case examples(
+                name: String, tags: [String], line: Int, steps: [GherkinStep], rows: [[String]], examplesLine: Int)
         }
 
         var section: Section = .none
@@ -159,7 +162,8 @@ package enum GherkinParser {
                 try flushSection()
                 let prefix = trimmed.hasPrefix("Scenario Outline:") ? "Scenario Outline:" : "Scenario Template:"
                 let name = String(trimmed.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
-                section = .scenario(name: name, tags: featureTags + pendingTags, line: lineNum, isOutline: true, steps: [])
+                section = .scenario(
+                    name: name, tags: featureTags + pendingTags, line: lineNum, isOutline: true, steps: [])
                 pendingTags = []
                 continue
             }
@@ -168,7 +172,8 @@ package enum GherkinParser {
             if trimmed.hasPrefix("Scenario:") {
                 try flushSection()
                 let name = String(trimmed.dropFirst("Scenario:".count)).trimmingCharacters(in: .whitespaces)
-                section = .scenario(name: name, tags: featureTags + pendingTags, line: lineNum, isOutline: false, steps: [])
+                section = .scenario(
+                    name: name, tags: featureTags + pendingTags, line: lineNum, isOutline: false, steps: [])
                 pendingTags = []
                 continue
             }
@@ -176,7 +181,8 @@ package enum GherkinParser {
             // Examples
             if trimmed.hasPrefix("Examples:") {
                 if case .scenario(let name, let tags, let line, _, let steps) = section {
-                    section = .examples(name: name, tags: tags, line: line, steps: steps, rows: [], examplesLine: lineNum)
+                    section = .examples(
+                        name: name, tags: tags, line: line, steps: steps, rows: [], examplesLine: lineNum)
                     continue
                 }
                 throw GherkinParseError.unexpectedLine(file: uri, line: lineNum, content: trimmed)
@@ -188,14 +194,21 @@ package enum GherkinParser {
                 switch section {
                 case .examples(let name, let tags, let line, let steps, var rows, let exLine):
                     rows.append(cells)
-                    section = .examples(name: name, tags: tags, line: line, steps: steps, rows: rows, examplesLine: exLine)
+                    section = .examples(
+                        name: name, tags: tags, line: line, steps: steps, rows: rows, examplesLine: exLine)
                 case .background:
                     if let last = backgroundSteps.popLast() {
-                        backgroundSteps.append(GherkinStep(keyword: last.keyword, text: last.text, line: last.line, docString: last.docString, dataTable: last.dataTable + [cells]))
+                        backgroundSteps.append(
+                            GherkinStep(
+                                keyword: last.keyword, text: last.text, line: last.line, docString: last.docString,
+                                dataTable: last.dataTable + [cells]))
                     }
                 case .scenario(let name, let tags, let line, let isOutline, var steps):
                     if let last = steps.popLast() {
-                        steps.append(GherkinStep(keyword: last.keyword, text: last.text, line: last.line, docString: last.docString, dataTable: last.dataTable + [cells]))
+                        steps.append(
+                            GherkinStep(
+                                keyword: last.keyword, text: last.text, line: last.line, docString: last.docString,
+                                dataTable: last.dataTable + [cells]))
                     }
                     section = .scenario(name: name, tags: tags, line: line, isOutline: isOutline, steps: steps)
                 default:
@@ -215,7 +228,8 @@ package enum GherkinParser {
                         index += 1
                         break
                     }
-                    let stripped = rawLine.count >= indentCount
+                    let stripped =
+                        rawLine.count >= indentCount
                         ? String(rawLine.dropFirst(indentCount))
                         : rawLine.trimmingCharacters(in: .whitespaces)
                     buffer.append(stripped)
@@ -225,11 +239,17 @@ package enum GherkinParser {
                 switch section {
                 case .background:
                     if let last = backgroundSteps.popLast() {
-                        backgroundSteps.append(GherkinStep(keyword: last.keyword, text: last.text, line: last.line, docString: doc, dataTable: last.dataTable))
+                        backgroundSteps.append(
+                            GherkinStep(
+                                keyword: last.keyword, text: last.text, line: last.line, docString: doc,
+                                dataTable: last.dataTable))
                     }
                 case .scenario(let name, let tags, let line, let isOutline, var steps):
                     if let last = steps.popLast() {
-                        steps.append(GherkinStep(keyword: last.keyword, text: last.text, line: last.line, docString: doc, dataTable: last.dataTable))
+                        steps.append(
+                            GherkinStep(
+                                keyword: last.keyword, text: last.text, line: last.line, docString: doc,
+                                dataTable: last.dataTable))
                     }
                     section = .scenario(name: name, tags: tags, line: line, isOutline: isOutline, steps: steps)
                 default:

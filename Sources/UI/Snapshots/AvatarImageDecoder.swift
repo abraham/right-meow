@@ -1,7 +1,7 @@
-package import Foundation
 package import CoreGraphics
-import ImageIO
 import Domain
+package import Foundation
+import ImageIO
 
 /// Immutable, `Sendable` decoded avatar ready for zero-decode `@MainActor` rendering.
 package struct DecodedAvatar: Equatable, @unchecked Sendable {

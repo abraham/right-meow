@@ -1,5 +1,5 @@
-package import Foundation
 package import Domain
+package import Foundation
 
 package enum InlineComposerMode: String, CaseIterable, Equatable, Sendable {
     case commentOnly = "Comment Only"
@@ -145,7 +145,7 @@ package struct CopilotDelegationSubmission: Equatable, Sendable {
 
 package struct CopilotDelegationSheetState: Equatable, Sendable {
     package static let curatedModels: [String] = [
-        "", // Auto (default)
+        "",  // Auto (default)
         "claude-sonnet-4.6",
         "claude-opus-4.6",
         "gpt-5.4",
@@ -187,7 +187,8 @@ package struct CopilotDelegationSheetState: Equatable, Sendable {
         self.issueNumber = issueNumber
         self.mode = mode
         self.targetRepository = targetRepository
-        self.availableRepositories = availableRepositories.isEmpty ? [targetRepository].filter { !$0.isEmpty } : availableRepositories
+        self.availableRepositories =
+            availableRepositories.isEmpty ? [targetRepository].filter { !$0.isEmpty } : availableRepositories
         self.baseBranch = baseBranch
         self.availableBranches = availableBranches.isEmpty ? [baseBranch] : availableBranches
         self.selectedModel = selectedModel
@@ -200,7 +201,8 @@ package struct CopilotDelegationSheetState: Equatable, Sendable {
     }
 
     package var hasValidRepositoryFormat: Bool {
-        let parts = targetRepository
+        let parts =
+            targetRepository
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .split(separator: "/", maxSplits: 1)
         return parts.count == 2 && !parts[0].isEmpty && !parts[1].isEmpty

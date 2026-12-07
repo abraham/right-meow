@@ -1,10 +1,11 @@
-import Foundation
-import Testing
+import AppCore
 import Domain
+import Foundation
 import GitHubAPI
 import Storage
-import AppCore
+import Testing
 import UI
+
 @testable import AppComposition
 
 @Suite("IntentTranslator")
@@ -62,18 +63,19 @@ struct IntentTranslatorTests {
             for: .submitCopilotDelegation(submission(taskID: taskID, mode: .assignIssue(issueNumber: 884)))
         )
         #expect(
-            route == .core(
-                .assignIssueToCopilot(
-                    taskID: taskID,
-                    assignment: CopilotIssueAssignment(
-                        targetRepo: "acme-org/payments",
-                        baseBranch: "main",
-                        customInstructions: "Fix the webhook",
-                        customAgent: "triage",
-                        model: "gpt-5.4"
+            route
+                == .core(
+                    .assignIssueToCopilot(
+                        taskID: taskID,
+                        assignment: CopilotIssueAssignment(
+                            targetRepo: "acme-org/payments",
+                            baseBranch: "main",
+                            customInstructions: "Fix the webhook",
+                            customAgent: "triage",
+                            model: "gpt-5.4"
+                        )
                     )
                 )
-            )
         )
     }
 
@@ -96,19 +98,20 @@ struct IntentTranslatorTests {
             for: .submitCopilotDelegation(submission(taskID: nil, mode: .standaloneTask))
         )
         #expect(
-            route == .core(
-                .startStandaloneCopilotTask(
-                    owner: "acme-org",
-                    repo: "payments",
-                    request: StartCopilotTaskRequest(
-                        prompt: "Fix the webhook",
-                        baseRef: "main",
-                        model: "gpt-5.4",
-                        customAgent: "triage",
-                        createPullRequest: true
+            route
+                == .core(
+                    .startStandaloneCopilotTask(
+                        owner: "acme-org",
+                        repo: "payments",
+                        request: StartCopilotTaskRequest(
+                            prompt: "Fix the webhook",
+                            baseRef: "main",
+                            model: "gpt-5.4",
+                            customAgent: "triage",
+                            createPullRequest: true
+                        )
                     )
                 )
-            )
         )
     }
 
@@ -161,7 +164,8 @@ struct DisplaySnapshotMapperTests {
         let core = AppCoreSnapshot(
             workspace: WorkspaceCoreState(
                 activeScope: scope,
-                loadState: .success(FocusQueueState(scope: scope, rankedTasks: [ranked], snoozedCount: 2), metadata: metadata),
+                loadState: .success(
+                    FocusQueueState(scope: scope, rankedTasks: [ranked], snoozedCount: 2), metadata: metadata),
                 focusedDetail: FocusedTaskDetailCore(
                     taskID: ranked.id,
                     headRefName: "fix-race",
@@ -214,11 +218,12 @@ struct DisplaySnapshotMapperTests {
         let display = mapper.displaySnapshot(from: core, now: now)
         let expectedPrevious = builder.buildFocusQueue(scope: scope, rankedTasks: [ranked], snoozedCount: 0, now: now)
         #expect(
-            display.workspaceState == .failure(
-                UIErrorDisplay(title: "Offline", message: "Check your connection"),
-                previous: expectedPrevious,
-                retry: retry
-            )
+            display.workspaceState
+                == .failure(
+                    UIErrorDisplay(title: "Offline", message: "Check your connection"),
+                    previous: expectedPrevious,
+                    retry: retry
+                )
         )
     }
 
@@ -232,7 +237,7 @@ struct DisplaySnapshotMapperTests {
                     title: "Tidy zshrc",
                     snoozedAt: now,
                     snoozedUntil: now.addingTimeInterval(3_600)
-                ),
+                )
             ]
         )
 

@@ -10,20 +10,21 @@ let strictConcurrencySettings: [SwiftSetting] = [
 let package = Package(
     name: "RightMeow",
     platforms: [
-        .macOS(.v26),
+        .macOS(.v26)
     ],
     products: [
         // Only the app is a product. Library targets use `package` access and are not importable outside this package.
-        .executable(name: "RightMeow", targets: ["RightMeowApp"]),
+        .executable(name: "RightMeow", targets: ["RightMeowApp"])
     ],
     traits: [
         .trait(
             name: "UITesting",
-            description: "Compiles the --uitesting fixtures and smoke driver into RightMeow. Used only by scripts/run-ui-smoke.sh; never enabled for release builds."
-        ),
+            description:
+                "Compiles the --uitesting fixtures and smoke driver into RightMeow. Used only by scripts/run-ui-smoke.sh; never enabled for release builds."
+        )
     ],
     dependencies: [
-        .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.12.1"),
+        .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.12.1")
     ],
     targets: [
         .target(

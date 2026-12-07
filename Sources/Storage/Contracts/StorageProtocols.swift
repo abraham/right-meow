@@ -1,5 +1,5 @@
-package import Foundation
 package import Domain
+package import Foundation
 
 package struct SnoozedTask: Identifiable, Equatable, Sendable {
     package var id: TaskCanonicalID { canonicalID }

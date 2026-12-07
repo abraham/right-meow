@@ -1,5 +1,5 @@
-package import Foundation
 package import Domain
+package import Foundation
 package import GitHubAPI
 package import Storage
 
@@ -70,7 +70,8 @@ package actor ActionCoordinator {
 
     // MARK: - GitHub Write Actions
 
-    package func postComment(task: TaskItem, scope: WorkspaceScope, body: String, primarySignalID: String? = nil) async {
+    package func postComment(task: TaskItem, scope: WorkspaceScope, body: String, primarySignalID: String? = nil) async
+    {
         assertNotMainThread()
         guard !isSubmitting, let number = task.number else { return }
         isSubmitting = true
@@ -81,7 +82,8 @@ package actor ActionCoordinator {
         do {
             try await actionClient.postComment(owner: task.repoOwner, repo: task.repoName, number: number, body: body)
             let timestamp = now()
-            try? await cacheStore.applyOptimisticPatch(.recordCommented(canonicalID: task.canonicalID, updatedAt: timestamp))
+            try? await cacheStore.applyOptimisticPatch(
+                .recordCommented(canonicalID: task.canonicalID, updatedAt: timestamp))
             await recordActionSuccess(
                 summary: "Commented on #\(number)",
                 endpoint: "POST /repos/\(task.repoOwner)/\(task.repoName)/issues/\(number)/comments",
@@ -124,11 +126,12 @@ package actor ActionCoordinator {
                 body: body
             )
             let timestamp = now()
-            let (decision, reviewLabel): (ReviewDecision, String) = switch event {
-            case .approve: (.approved, "approving")
-            case .requestChanges: (.changesRequested, "change-request")
-            case .comment: (.reviewRequired, "comment")
-            }
+            let (decision, reviewLabel): (ReviewDecision, String) =
+                switch event {
+                case .approve: (.approved, "approving")
+                case .requestChanges: (.changesRequested, "change-request")
+                case .comment: (.reviewRequired, "comment")
+                }
             try? await cacheStore.applyOptimisticPatch(
                 .markReviewed(canonicalID: task.canonicalID, scope: scope, decision: decision, updatedAt: timestamp)
             )
@@ -168,7 +171,8 @@ package actor ActionCoordinator {
         await emit(.submitting(label: "\(verb) #\(number)..."))
         let start = ContinuousClock.now
         let isPR = task.kind == .pullRequest
-        let endpoint = isPR
+        let endpoint =
+            isPR
             ? "PATCH /repos/\(task.repoOwner)/\(task.repoName)/pulls/\(number)"
             : "PATCH /repos/\(task.repoOwner)/\(task.repoName)/issues/\(number)"
 
@@ -232,7 +236,8 @@ package actor ActionCoordinator {
         let endpoint = "PATCH /notifications/threads/\(threadID)"
         do {
             try await actionClient.markNotificationRead(threadID: threadID)
-            try? await cacheStore.applyOptimisticPatch(.markNotificationRead(canonicalID: task.canonicalID, scope: scope))
+            try? await cacheStore.applyOptimisticPatch(
+                .markNotificationRead(canonicalID: task.canonicalID, scope: scope))
             try? await validatorStore.invalidate(scope: scope, sourceKind: .notifications)
             await recordActionSuccess(
                 summary: "Marked notification read (\(task.canonicalID.rawValue))",
@@ -243,7 +248,8 @@ package actor ActionCoordinator {
             await emit(.succeeded(SuccessFeedback(message: "Marked read")))
             await onPostActionAdvance()
         } catch {
-            await handleMutationFailure(error, summary: "Mark read failed", endpoint: endpoint, start: start, preservedDraft: nil)
+            await handleMutationFailure(
+                error, summary: "Mark read failed", endpoint: endpoint, start: start, preservedDraft: nil)
         }
     }
 
@@ -258,8 +264,10 @@ package actor ActionCoordinator {
         if fetched.copilotAvailable && fetched.branches.isEmpty {
             let branchCacheKey = "\(fullName)|branches"
             let branchValidator = (try? await validatorStore.validator(for: branchCacheKey)).map(HTTPValidator.init)
-            if let branchResponse = try? await syncClient.fetchRepoBranches(owner: owner, repo: repo, validator: branchValidator),
-               case .modified(let branches, let newValidator) = branchResponse {
+            if let branchResponse = try? await syncClient.fetchRepoBranches(
+                owner: owner, repo: repo, validator: branchValidator),
+                case .modified(let branches, let newValidator) = branchResponse
+            {
                 if !branches.isEmpty {
                     try? await cacheStore.saveRepoBranches(
                         repoFullName: fetched.repoFullName,
@@ -310,7 +318,8 @@ package actor ActionCoordinator {
         if shouldFetch {
             let apiValidator = storedValidator.map(HTTPValidator.init)
             if let response = try? await syncClient.fetchWorkspaceRepositories(scope: scope, validator: apiValidator),
-               case .modified(let repos, let newValidator) = response {
+                case .modified(let repos, let newValidator) = response
+            {
                 try? await cacheStore.replaceWorkspaceRepositories(scope: scope, repos: repos, fetchedAt: current)
                 names = repos.map(\.fullName)
                 if let newValidator {
@@ -419,7 +428,7 @@ package actor ActionCoordinator {
                     succeededAt: timestamp,
                     httpStatus: 201,
                     pagesFetched: 1,
-                    isTruncated: true // Don't prune existing cached tasks from a single create response.
+                    isTruncated: true  // Don't prune existing cached tasks from a single create response.
                 )
             )
             try? await validatorStore.invalidate(scope: scope, sourceKind: .copilotTasks)
@@ -533,7 +542,8 @@ package actor ActionCoordinator {
         if let firstError {
             await reportLocalFailure(
                 summary: "Waking snoozed tasks failed",
-                message: "Couldn't wake \(failedCount) of \(snoozed.count) snoozed tasks: \(firstError.localizedDescription)",
+                message:
+                    "Couldn't wake \(failedCount) of \(snoozed.count) snoozed tasks: \(firstError.localizedDescription)",
                 action: "Local.unsnoozeAll"
             )
         }
@@ -574,7 +584,8 @@ package actor ActionCoordinator {
             )
         )
         guard !isSubmitting else { return }
-        await emit(.failed(ActionErrorDisplay(message: message, isRetryable: isRetryable), preservedDraft: preservedDraft))
+        await emit(
+            .failed(ActionErrorDisplay(message: message, isRetryable: isRetryable), preservedDraft: preservedDraft))
     }
 
     // MARK: - Helpers

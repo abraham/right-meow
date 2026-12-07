@@ -1,5 +1,5 @@
-package import Foundation
 package import Domain
+package import Foundation
 
 /// Implements all v1 GitHub in-app write actions with strictly 0 automatic retries (`isIdempotentRead: false`).
 package actor GitHubActionClient: GitHubActionProviding {
@@ -164,7 +164,8 @@ package actor GitHubActionClient: GitHubActionProviding {
 
         let state = created.state.flatMap(CopilotSessionState.init(rawValue:)) ?? .queued
         let timestamp = SyncMappers.parseISO8601(created.updatedAt) ?? now()
-        let itemURL = created.htmlURL.flatMap(URL.init(string:))
+        let itemURL =
+            created.htmlURL.flatMap(URL.init(string:))
             ?? URL(string: "https://github.com/\(owner)/\(repo)/copilot/tasks/\(created.id)")!
 
         return TaskItem(

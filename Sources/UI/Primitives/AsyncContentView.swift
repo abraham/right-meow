@@ -1,5 +1,5 @@
-package import SwiftUI
 package import Domain
+package import SwiftUI
 
 package struct AsyncContentView<
     Value: Equatable & Sendable,

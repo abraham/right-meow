@@ -1,5 +1,5 @@
-package import SwiftUI
 package import Domain
+package import SwiftUI
 
 /// Calm fatal-error recovery card shown when `AsyncState.failure` has no cached fallback snapshot.
 package struct ErrorRecoveryView: View {

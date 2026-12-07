@@ -1,8 +1,8 @@
-import Foundation
-import Testing
 import Domain
+import Foundation
 import GitHubAPI
 import TestSupport
+import Testing
 
 @Suite("GitHubAPI Scaffold Tests")
 struct GitHubAPIScaffoldTests {

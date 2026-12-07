@@ -1,6 +1,6 @@
+import Domain
 import Foundation
 import Testing
-import Domain
 
 @Suite("Domain Scaffold Tests")
 struct DomainScaffoldTests {

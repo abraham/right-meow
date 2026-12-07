@@ -1,5 +1,5 @@
-package import SwiftUI
 package import Domain
+package import SwiftUI
 
 /// Screen 13: Toggleable right-hand Activity Log Sidebar (`⌘L`, `docs/design.md`).
 package struct ActivitySidebarView: View {
@@ -104,9 +104,12 @@ package struct ActivitySidebarView: View {
                     .font(.title2)
                     .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
-                Text(snapshot.filter == .all ? "No activity recorded yet." : "No \(filterTitle(snapshot.filter).lowercased()) entries.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                Text(
+                    snapshot.filter == .all
+                        ? "No activity recorded yet." : "No \(filterTitle(snapshot.filter).lowercased()) entries."
+                )
+                .font(.callout)
+                .foregroundStyle(.secondary)
                 Spacer()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

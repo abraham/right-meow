@@ -30,7 +30,7 @@ package actor RateLimitTracker {
 
     package func recordRESTHeaders(_ headers: [String: String], now: Date = Date()) {
         guard let remainingStr = Self.header("X-RateLimit-Remaining", in: headers),
-              let remaining = Int(remainingStr)
+            let remaining = Int(remainingStr)
         else {
             return
         }

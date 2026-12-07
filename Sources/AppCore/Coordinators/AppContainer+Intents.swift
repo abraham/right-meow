@@ -1,5 +1,5 @@
-import Foundation
 import Domain
+import Foundation
 import GitHubAPI
 import Storage
 
@@ -157,8 +157,8 @@ extension AppContainer {
 
         case .undoCloseReopen(let taskID):
             guard let scope = currentState.workspace.activeScope,
-                  let target = lastClosedTask,
-                  target.canonicalID == taskID
+                let target = lastClosedTask,
+                target.canonicalID == taskID
             else { return }
             await actionCoordinator.closeOrReopen(
                 task: target,

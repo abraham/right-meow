@@ -1,13 +1,15 @@
+import Domain
 import Foundation
 import Testing
-import Domain
 
 @Suite("TaskDeduplicator Tests")
 struct TaskDeduplicatorTests {
     private let deduplicator = TaskDeduplicator()
     private let baseTime = Date(timeIntervalSince1970: 1_700_000_000)
 
-    @Test("Merges PR across Authored PR, Issue-typed Notification, Direct Mention, and Linked Copilot Session regardless of input order")
+    @Test(
+        "Merges PR across Authored PR, Issue-typed Notification, Direct Mention, and Linked Copilot Session regardless of input order"
+    )
     func fourSourceMergeIsCommutative() async {
         let prItem = TaskItem(
             canonicalID: TaskCanonicalID("pr:abraham/right-meow#418"),
@@ -109,12 +111,13 @@ struct TaskDeduplicatorTests {
         #expect(unified.linkedPRNumber == 418)
         #expect(unified.updatedAt == baseTime.addingTimeInterval(200))
         #expect(unified.prHealth?.mergeableState == .known(.conflicting))
-        #expect(unified.sources == [
-            .authoredPR,
-            .unreadNotification(reason: .mention),
-            .directMention,
-            .copilotAgentTask(taskID: "task-418"),
-        ])
+        #expect(
+            unified.sources == [
+                .authoredPR,
+                .unreadNotification(reason: .mention),
+                .directMention,
+                .copilotAgentTask(taskID: "task-418"),
+            ])
 
         // Commutativity check across reversed order
         #expect(reversed[0].canonicalID == unified.canonicalID)

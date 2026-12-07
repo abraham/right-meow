@@ -1,8 +1,8 @@
-import Foundation
+import AI
 package import Domain
+import Foundation
 package import GitHubAPI
 package import Storage
-import AI
 
 /// Background actor coordinating Auth, Workspace, Action, SyncScheduler, and Activity subsystems.
 package actor AppContainer: AppCoreDriving {
@@ -229,24 +229,24 @@ package actor AppContainer: AppCoreDriving {
         case .toggleSidebar, .selectActivityFilter, .copyActivityLog, .clearActivityLog:
             await handleActivityIntent(intent)
         case .selectWorkspace,
-             .refreshWorkspace,
-             .skipFocusedTask,
-             .updateRankingPolicy,
-             .updatePreferences,
-             .clearLocalCache:
+            .refreshWorkspace,
+            .skipFocusedTask,
+            .updateRankingPolicy,
+            .updatePreferences,
+            .clearLocalCache:
             await handleWorkspaceIntent(intent)
         case .submitComment,
-             .submitPRReview,
-             .closeOrReopenTask,
-             .undoCloseReopen,
-             .markNotificationRead,
-             .assignIssueToCopilot,
-             .startStandaloneCopilotTask,
-             .snoozeTask,
-             .unsnoozeTask,
-             .unsnoozeAll,
-             .resetActionState,
-             .rejectInvalidRequest:
+            .submitPRReview,
+            .closeOrReopenTask,
+            .undoCloseReopen,
+            .markNotificationRead,
+            .assignIssueToCopilot,
+            .startStandaloneCopilotTask,
+            .snoozeTask,
+            .unsnoozeTask,
+            .unsnoozeAll,
+            .resetActionState,
+            .rejectInvalidRequest:
             await handleTaskActionIntent(intent)
         case .openExternalURL, .copyText:
             await handleSystemIntent(intent)

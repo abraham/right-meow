@@ -1,5 +1,5 @@
-package import SwiftUI
 package import Domain
+package import SwiftUI
 
 /// Screen 12a: Snooze / Skip Popover (`S`, `docs/design.md`).
 package struct SnoozePopoverView: View {

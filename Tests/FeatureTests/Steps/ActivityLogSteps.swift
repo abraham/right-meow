@@ -1,13 +1,14 @@
-import Foundation
-import Domain
-import GitHubAPI
 import AppCore
+import Domain
+import Foundation
+import GitHubAPI
 
 enum ActivityLogSteps {
     private static let syntheticSecret = "gho" + "_cucumbersecret1234567890"
 
     static func register(into registry: StepRegistry) {
-        registry.register(#"I record a traced API call "([^"]+)" with status (\d+)(?: error "([^"]+)")?"#) { world, match in
+        registry.register(#"I record a traced API call "([^"]+)" with status (\d+)(?: error "([^"]+)")?"#) {
+            world, match in
             let op = match[0]
             let status = Int(match[1])!
             let err = match[2].isEmpty ? nil : match[2]
@@ -62,14 +63,17 @@ enum ActivityLogSteps {
             let minCount = Int(match[0])!
             let activity = await world.container.snapshot().activity
             guard activity.isVisible, activity.entries.count >= minCount else {
-                throw StepError.assertionFailed("Expected visible Activity Log with >= \(minCount) entries, got visible=\(activity.isVisible), count=\(activity.entries.count)")
+                throw StepError.assertionFailed(
+                    "Expected visible Activity Log with >= \(minCount) entries, got visible=\(activity.isVisible), count=\(activity.entries.count)"
+                )
             }
         }
 
         registry.register(#"all visible Activity Log entries should be warnings or errors"#) { world, _ in
             let entries = await world.container.snapshot().activity.entries
             guard !entries.isEmpty, entries.allSatisfy({ $0.outcome == .warning || $0.outcome == .error }) else {
-                throw StepError.assertionFailed("Expected non-empty warning/error entries, got \(entries.map(\.outcome))")
+                throw StepError.assertionFailed(
+                    "Expected non-empty warning/error entries, got \(entries.map(\.outcome))")
             }
         }
 
@@ -84,7 +88,8 @@ enum ActivityLogSteps {
             let expected = Int(match[0])!
             let activity = await world.container.snapshot().activity
             guard activity.entries.count == expected && activity.totalEntryCount == expected else {
-                throw StepError.assertionFailed("Expected \(expected) entries, got \(activity.entries.count) (total=\(activity.totalEntryCount))")
+                throw StepError.assertionFailed(
+                    "Expected \(expected) entries, got \(activity.entries.count) (total=\(activity.totalEntryCount))")
             }
         }
     }

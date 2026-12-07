@@ -1,8 +1,8 @@
-import Foundation
-import Testing
 import Domain
+import Foundation
 import GitHubAPI
 import TestSupport
+import Testing
 
 @Suite("GitHub Lazy Enrichment & Delegation Picker Tests")
 struct GitHubEnrichmentTests {
@@ -19,43 +19,45 @@ struct GitHubEnrichmentTests {
         return GitHubSyncClient(executor: executor, now: { now })
     }
 
-    @Test("fetchFocusedPRDetails resolves headSHA via PR endpoint, filters failing check-runs, and decodes comments with bot flags")
+    @Test(
+        "fetchFocusedPRDetails resolves headSHA via PR endpoint, filters failing check-runs, and decodes comments with bot flags"
+    )
     func focusedPRDetailsWithoutHeadSHA() async throws {
         let prJSON = """
-        {
-          "body": "Fixes pagination race.",
-          "mergeable": false,
-          "mergeable_state": "dirty",
-          "head": { "ref": "fix/org-switch-race", "sha": "abc123def456" },
-          "base": { "ref": "main", "sha": "999888777" }
-        }
-        """
+            {
+              "body": "Fixes pagination race.",
+              "mergeable": false,
+              "mergeable_state": "dirty",
+              "head": { "ref": "fix/org-switch-race", "sha": "abc123def456" },
+              "base": { "ref": "main", "sha": "999888777" }
+            }
+            """
         let checksJSON = """
-        {
-          "check_runs": [
-            { "name": "swift-test (macOS 26)", "status": "completed", "conclusion": "failure", "html_url": "https://github.com/abraham/right-meow/runs/1" },
-            { "name": "lint-check", "status": "completed", "conclusion": "timed_out", "details_url": "https://github.com/abraham/right-meow/runs/2" },
-            { "name": "build-archive", "status": "completed", "conclusion": "success" }
-          ]
-        }
-        """
+            {
+              "check_runs": [
+                { "name": "swift-test (macOS 26)", "status": "completed", "conclusion": "failure", "html_url": "https://github.com/abraham/right-meow/runs/1" },
+                { "name": "lint-check", "status": "completed", "conclusion": "timed_out", "details_url": "https://github.com/abraham/right-meow/runs/2" },
+                { "name": "build-archive", "status": "completed", "conclusion": "success" }
+              ]
+            }
+            """
         let commentsJSON = """
-        [
-          {
-            "id": 10,
-            "user": { "login": "octocat", "type": "User" },
-            "body": "Cancel the prior Task before swap.",
-            "updated_at": "2026-12-06T14:05:00Z",
-            "html_url": "https://github.com/abraham/right-meow/pull/418#issuecomment-10"
-          },
-          {
-            "id": 11,
-            "user": { "login": "codecov[bot]", "type": "Bot" },
-            "body": "Coverage report",
-            "updated_at": "2026-12-06T14:00:00Z"
-          }
-        ]
-        """
+            [
+              {
+                "id": 10,
+                "user": { "login": "octocat", "type": "User" },
+                "body": "Cancel the prior Task before swap.",
+                "updated_at": "2026-12-06T14:05:00Z",
+                "html_url": "https://github.com/abraham/right-meow/pull/418#issuecomment-10"
+              },
+              {
+                "id": 11,
+                "user": { "login": "codecov[bot]", "type": "Bot" },
+                "body": "Coverage report",
+                "updated_at": "2026-12-06T14:00:00Z"
+              }
+            ]
+            """
 
         let transport = FakeHTTPTransport { request in
             let path = request.url.path
@@ -118,41 +120,41 @@ struct GitHubEnrichmentTests {
     @Test("fetchRepoCopilotCapability detects copilot-swe-agent and parses .github/agents custom agent slugs")
     func repoCopilotCapabilityAndCustomAgents() async throws {
         let enabledJSON = """
-        {
-          "data": {
-            "repository": {
-              "id": "R_123",
-              "defaultBranchRef": { "name": "main" },
-              "suggestedActors": {
-                "nodes": [
-                  { "login": "copilot-swe-agent", "__typename": "Bot", "id": "BOT_COPILOT_42" },
-                  { "login": "abraham", "__typename": "User" }
-                ]
-              },
-              "customAgentsTree": {
-                "entries": [
-                  { "name": "performance-optimizer.agent.md" },
-                  { "name": "security-reviewer.md" },
-                  { "name": "README.txt" },
-                  { "name": ".DS_Store" }
-                ]
+            {
+              "data": {
+                "repository": {
+                  "id": "R_123",
+                  "defaultBranchRef": { "name": "main" },
+                  "suggestedActors": {
+                    "nodes": [
+                      { "login": "copilot-swe-agent", "__typename": "Bot", "id": "BOT_COPILOT_42" },
+                      { "login": "abraham", "__typename": "User" }
+                    ]
+                  },
+                  "customAgentsTree": {
+                    "entries": [
+                      { "name": "performance-optimizer.agent.md" },
+                      { "name": "security-reviewer.md" },
+                      { "name": "README.txt" },
+                      { "name": ".DS_Store" }
+                    ]
+                  }
+                }
               }
             }
-          }
-        }
-        """
+            """
         let disabledJSON = """
-        {
-          "data": {
-            "repository": {
-              "id": "R_456",
-              "defaultBranchRef": { "name": "develop" },
-              "suggestedActors": { "nodes": [{ "login": "abraham", "__typename": "User" }] },
-              "customAgentsTree": null
+            {
+              "data": {
+                "repository": {
+                  "id": "R_456",
+                  "defaultBranchRef": { "name": "develop" },
+                  "suggestedActors": { "nodes": [{ "login": "abraham", "__typename": "User" }] },
+                  "customAgentsTree": null
+                }
+              }
             }
-          }
-        }
-        """
+            """
 
         let transport = FakeHTTPTransport { request in
             let bodyText = String(decoding: request.body ?? Data(), as: UTF8.self)
@@ -181,16 +183,16 @@ struct GitHubEnrichmentTests {
     func workspaceRepositoriesConditional() async throws {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let reposJSON = """
-        [
-          {
-            "name": "right-meow",
-            "owner": { "login": "abraham" },
-            "default_branch": "main",
-            "private": false,
-            "pushed_at": "2026-12-06T14:00:00Z"
-          }
-        ]
-        """
+            [
+              {
+                "name": "right-meow",
+                "owner": { "login": "abraham" },
+                "default_branch": "main",
+                "private": false,
+                "pushed_at": "2026-12-06T14:00:00Z"
+              }
+            ]
+            """
 
         let transport = FakeHTTPTransport { request in
             if request.headers["If-None-Match"] == "\"repos-v1\"" {
@@ -200,7 +202,8 @@ struct GitHubEnrichmentTests {
         }
         let client = makeClient(transport: transport, now: now)
 
-        let personalRes = try await client.fetchWorkspaceRepositories(scope: .personal(ownerLogin: "abraham"), validator: nil)
+        let personalRes = try await client.fetchWorkspaceRepositories(
+            scope: .personal(ownerLogin: "abraham"), validator: nil)
         guard case .modified(let repos, let validator) = personalRes else {
             Issue.record("Expected .modified")
             return
@@ -211,7 +214,8 @@ struct GitHubEnrichmentTests {
         #expect(await transport.requests[0].url.absoluteString.contains("/user/repos"))
         #expect(await transport.requests[0].url.absoluteString.contains("affiliation=owner"))
 
-        let cachedRes = try await client.fetchWorkspaceRepositories(scope: .personal(ownerLogin: "abraham"), validator: validator)
+        let cachedRes = try await client.fetchWorkspaceRepositories(
+            scope: .personal(ownerLogin: "abraham"), validator: validator)
         if case .notModified = cachedRes {
             #expect(true)
         } else {

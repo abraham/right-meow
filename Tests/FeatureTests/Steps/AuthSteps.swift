@@ -1,8 +1,8 @@
-import Foundation
+import AppCore
 import Domain
+import Foundation
 import GitHubAPI
 import Storage
-import AppCore
 
 enum AuthSteps {
     static func register(into registry: StepRegistry) {
@@ -29,12 +29,14 @@ enum AuthSteps {
             await world.container.waitForWorkspaceSync()
         }
 
-        registry.register(#"GitHub Device Flow will return code "([^"]+)" and authorize "([^"]+)" after pending and slow_down"#) { world, match in
+        registry.register(
+            #"GitHub Device Flow will return code "([^"]+)" and authorize "([^"]+)" after pending and slow_down"#
+        ) { world, match in
             let code = match[0]
             let login = match[1]
             let deviceJSON = """
-            {"device_code":"dev-code-1","user_code":"\(code)","verification_uri":"https://github.com/login/device","expires_in":900,"interval":5}
-            """
+                {"device_code":"dev-code-1","user_code":"\(code)","verification_uri":"https://github.com/login/device","expires_in":900,"interval":5}
+                """
             await world.transport.enqueueRoute(
                 method: "POST",
                 pathSuffix: "/login/device/code",
@@ -46,7 +48,11 @@ enum AuthSteps {
                 responses: [
                     HTTPResponse(statusCode: 200, body: Data(#"{"error":"authorization_pending"}"#.utf8)),
                     HTTPResponse(statusCode: 200, body: Data(#"{"error":"slow_down"}"#.utf8)),
-                    HTTPResponse(statusCode: 200, body: Data(#"{"access_token":"cucumber-oauth-token","token_type":"bearer","scope":"repo,notifications,read:org"}"#.utf8)),
+                    HTTPResponse(
+                        statusCode: 200,
+                        body: Data(
+                            #"{"access_token":"cucumber-oauth-token","token_type":"bearer","scope":"repo,notifications,read:org"}"#
+                                .utf8)),
                 ]
             )
             await world.transport.overrideRoute(
@@ -95,7 +101,8 @@ enum AuthSteps {
         registry.register(#"the available workspaces should include "([^"]+)" and "([^"]+)""#) { world, match in
             let titles = await world.container.snapshot().workspace.workspaces.map(\.scope.displayTitle)
             guard titles.contains(match[0]) && titles.contains(match[1]) else {
-                throw StepError.assertionFailed("Expected workspaces containing \(match[0]) and \(match[1]), got \(titles)")
+                throw StepError.assertionFailed(
+                    "Expected workspaces containing \(match[0]) and \(match[1]), got \(titles)")
             }
         }
 

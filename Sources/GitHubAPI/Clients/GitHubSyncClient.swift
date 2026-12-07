@@ -1,5 +1,5 @@
-package import Foundation
 package import Domain
+package import Foundation
 
 /// Implements scoped GitHub workspace reads:
 /// 1. Batched 5-alias GraphQL work query (`user:<login>` / `org:<org>`) with inline `PRHealth`
@@ -28,13 +28,15 @@ package actor GitHubSyncClient: GitHubSyncProviding {
 
     // MARK: - Batched 5-Alias GraphQL Work Query
 
-    package func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch {
+    package func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
+    {
         assertNotMainThread()
         let qualifier = Self.scopeSearchQualifier(for: scope)
         let queries: [String: String] = [
             "authoredPRsQuery": "is:pr is:open archived:false author:@me \(qualifier) sort:updated-desc",
             "assignedPRsQuery": "is:pr is:open archived:false assignee:@me \(qualifier) sort:updated-desc",
-            "reviewRequestedPRsQuery": "is:pr is:open archived:false review-requested:@me \(qualifier) sort:updated-desc",
+            "reviewRequestedPRsQuery":
+                "is:pr is:open archived:false review-requested:@me \(qualifier) sort:updated-desc",
             "assignedIssuesQuery": "is:issue is:open archived:false assignee:@me \(qualifier) sort:updated-desc",
             "mentionedItemsQuery": "is:open archived:false mentions:@me \(qualifier) sort:updated-desc",
         ]
@@ -138,7 +140,7 @@ package actor GitHubSyncClient: GitHubSyncProviding {
         graphqlURL: URL
     ) async throws -> (items: [TaskItem], isTruncated: Bool, partialErrors: [GitHubAPIError]) {
         var cursor: String? = startCursor
-        var page = 1 // Page 1 was already fetched in the batched query.
+        var page = 1  // Page 1 was already fetched in the batched query.
         var collected: [TaskItem] = []
         var errors: [GitHubAPIError] = []
 

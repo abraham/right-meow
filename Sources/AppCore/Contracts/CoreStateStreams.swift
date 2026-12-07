@@ -1,5 +1,5 @@
-package import Foundation
 package import Domain
+package import Foundation
 package import Storage
 
 package struct WorkspaceErrorDisplay: Equatable, Sendable {

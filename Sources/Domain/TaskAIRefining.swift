@@ -74,7 +74,8 @@ package enum TaskAIRefinementGuardrails {
             seen.insert(refinement.canonicalID)
 
             let clampedDelta = min(max(refinement.scoreDelta, -cap), cap)
-            let trimmedRationale = String(refinement.rationale.trimmingCharacters(in: .whitespacesAndNewlines).prefix(140))
+            let trimmedRationale = String(
+                refinement.rationale.trimmingCharacters(in: .whitespacesAndNewlines).prefix(140))
             sanitized.append(
                 AIRefinement(
                     canonicalID: refinement.canonicalID,

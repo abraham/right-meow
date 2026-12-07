@@ -1,10 +1,10 @@
-import Foundation
-import Testing
+import AppCore
 import Domain
+import Foundation
 import GitHubAPI
 import Storage
-import AppCore
 import TestSupport
+import Testing
 
 private actor ActivityStateRecorder {
     private(set) var snapshots: [ActivityLogCoreState] = []
@@ -18,7 +18,9 @@ private actor ActivityStateRecorder {
 
 @Suite("ActivityCoordinator Tests")
 struct ActivityCoordinatorTests {
-    @Test("Lazy emission skips UI updates for .ok entries while collapsed, emits badge counts for warnings, and loads all rows when toggled open")
+    @Test(
+        "Lazy emission skips UI updates for .ok entries while collapsed, emits badge counts for warnings, and loads all rows when toggled open"
+    )
     func lazyEmissionWhenCollapsed() async throws {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let db = try await Task.detached { try UserStateDatabase(inMemory: true, maxActivityEntries: 500) }.value

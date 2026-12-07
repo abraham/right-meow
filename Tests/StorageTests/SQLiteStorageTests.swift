@@ -1,7 +1,7 @@
-import Foundation
-import Testing
 import Domain
+import Foundation
 import Storage
+import Testing
 
 @Suite("SQLite Storage & Artifacts Tests")
 struct SQLiteStorageTests {
@@ -175,19 +175,26 @@ struct SQLiteStorageTests {
 
     @Test("DiskArtifactBlobStore writes atomically and evicts oldest blobs via LRU")
     func diskBlobStoreLRUEviction() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("rm-blob-\(UUID().uuidString)", isDirectory: true)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "rm-blob-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let paths = StoragePaths.temporary(root: root)
         let now = Date(timeIntervalSince1970: 1_700_000_000)
 
-        let cacheDB = try await Task.detached { try GitHubCacheDatabase(databaseURL: paths.githubCacheDatabaseURL) }.value
+        let cacheDB = try await Task.detached { try GitHubCacheDatabase(databaseURL: paths.githubCacheDatabaseURL) }
+            .value
         let blobs = try await Task.detached {
             try DiskArtifactBlobStore(blobsDirectoryURL: paths.artifactBlobsDirectoryURL, cacheDatabase: cacheDB)
         }.value
 
-        let key1 = try await blobs.writeBlob(Data(repeating: 0x41, count: 60), kind: .markdownBody, contentType: "text/markdown", ttl: 3600, now: now)
-        let key2 = try await blobs.writeBlob(Data(repeating: 0x42, count: 60), kind: .markdownBody, contentType: "text/markdown", ttl: 3600, now: now.addingTimeInterval(10))
-        let key3 = try await blobs.writeBlob(Data(repeating: 0x43, count: 60), kind: .markdownBody, contentType: "text/markdown", ttl: 3600, now: now.addingTimeInterval(20))
+        let key1 = try await blobs.writeBlob(
+            Data(repeating: 0x41, count: 60), kind: .markdownBody, contentType: "text/markdown", ttl: 3600, now: now)
+        let key2 = try await blobs.writeBlob(
+            Data(repeating: 0x42, count: 60), kind: .markdownBody, contentType: "text/markdown", ttl: 3600,
+            now: now.addingTimeInterval(10))
+        let key3 = try await blobs.writeBlob(
+            Data(repeating: 0x43, count: 60), kind: .markdownBody, contentType: "text/markdown", ttl: 3600,
+            now: now.addingTimeInterval(20))
 
         // Touch key1 so key2 becomes the least-recently-used blob.
         _ = try await blobs.readBlob(key: key1, now: now.addingTimeInterval(30))
@@ -200,7 +207,8 @@ struct SQLiteStorageTests {
 
     @Test("Corrupted github-cache.sqlite self-heals on open without losing user-state.sqlite snoozes")
     func cacheCorruptionSelfHeals() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("rm-heal-\(UUID().uuidString)", isDirectory: true)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "rm-heal-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let paths = StoragePaths.temporary(root: root)
         try paths.ensureDirectoriesExist()
@@ -244,16 +252,16 @@ struct SQLiteStorageTests {
         let pemHeader = "-----BEGIN " + "RSA PRIVATE KEY-----"
         let pemFooter = "-----END " + "RSA PRIVATE KEY-----"
         let sample = """
-        classic=\(classic)
-        oauth=\(oauth)
-        fg=\(fineGrained)
-        \(authHeader)
-        access_token=raw_access_token_xyz
-        jwt=\(jwt)
-        \(pemHeader)
-        MIIEowIBAAKCAQEA
-        \(pemFooter)
-        """
+            classic=\(classic)
+            oauth=\(oauth)
+            fg=\(fineGrained)
+            \(authHeader)
+            access_token=raw_access_token_xyz
+            jwt=\(jwt)
+            \(pemHeader)
+            MIIEowIBAAKCAQEA
+            \(pemFooter)
+            """
 
         let redacted = SecretRedactor.redact(sample)
         #expect(!redacted.contains(classic))
@@ -335,9 +343,11 @@ struct SQLiteStorageTests {
         #expect(loaded.first?.sources.contains(.copilotAgentTask(taskID: "issue-42")) == true)
 
         // 3. Close and reopen toggle isOpen cleanly
-        try await db.applyOptimisticPatch(.setOpenState(canonicalID: task.canonicalID, isOpen: false, updatedAt: now.addingTimeInterval(120)))
+        try await db.applyOptimisticPatch(
+            .setOpenState(canonicalID: task.canonicalID, isOpen: false, updatedAt: now.addingTimeInterval(120)))
         #expect(try await db.loadWorkspaceSnapshot(scope: scope).items.first?.isOpen == false)
-        try await db.applyOptimisticPatch(.setOpenState(canonicalID: task.canonicalID, isOpen: true, updatedAt: now.addingTimeInterval(180)))
+        try await db.applyOptimisticPatch(
+            .setOpenState(canonicalID: task.canonicalID, isOpen: true, updatedAt: now.addingTimeInterval(180)))
         #expect(try await db.loadWorkspaceSnapshot(scope: scope).items.first?.isOpen == true)
 
         // 4. purgeAllCachedData wipes cached tasks and validators completely

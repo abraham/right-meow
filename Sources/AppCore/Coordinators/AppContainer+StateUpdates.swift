@@ -1,5 +1,5 @@
-import Foundation
 import Domain
+import Foundation
 import Storage
 
 // MARK: - Merging coordinator state into the published AppCoreSnapshot
@@ -21,10 +21,11 @@ extension AppContainer {
     }
 
     func applyActionState(_ actionState: ActionState) async {
-        let entries = (try? await activityLogStore.recentEntries(
-            filter: currentState.activity.filter,
-            limit: currentState.activity.maxEntries
-        )) ?? []
+        let entries =
+            (try? await activityLogStore.recentEntries(
+                filter: currentState.activity.filter,
+                limit: currentState.activity.maxEntries
+            )) ?? []
         currentState = AppCoreSnapshot(
             auth: currentState.auth,
             workspace: currentState.workspace,
@@ -48,10 +49,11 @@ extension AppContainer {
     }
 
     func applyWorkspaceState(_ workspaceState: WorkspaceCoreState) async {
-        let entries = (try? await activityLogStore.recentEntries(
-            filter: currentState.activity.filter,
-            limit: currentState.activity.maxEntries
-        )) ?? []
+        let entries =
+            (try? await activityLogStore.recentEntries(
+                filter: currentState.activity.filter,
+                limit: currentState.activity.maxEntries
+            )) ?? []
         currentState = AppCoreSnapshot(
             auth: currentState.auth,
             workspace: workspaceState,
@@ -69,10 +71,11 @@ extension AppContainer {
 
     func applyAuthOutcome(_ outcome: AuthOutcome) async {
         let prefs = await preferencesStore.load()
-        let entries = (try? await activityLogStore.recentEntries(
-            filter: currentState.activity.filter,
-            limit: currentState.activity.maxEntries
-        )) ?? []
+        let entries =
+            (try? await activityLogStore.recentEntries(
+                filter: currentState.activity.filter,
+                limit: currentState.activity.maxEntries
+            )) ?? []
 
         switch outcome.state {
         case .signedIn(let user):
@@ -82,7 +85,8 @@ extension AppContainer {
                 _ = await preferencesStore.update { $0.lastWorkspaceScope = personalScope }
             }
             currentSignedInLogin = user.login
-            let targetScope = outcome.didSwitchAccount
+            let targetScope =
+                outcome.didSwitchAccount
                 ? personalScope
                 : (prefs.lastWorkspaceScope ?? currentState.workspace.activeScope ?? personalScope)
             let workspaces = outcome.workspaces.isEmpty ? [WorkspaceSummary(scope: personalScope)] : outcome.workspaces

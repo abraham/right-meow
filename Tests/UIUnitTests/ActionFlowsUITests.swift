@@ -1,6 +1,6 @@
+import Domain
 import Foundation
 import Testing
-import Domain
 import UI
 
 @Suite("In-App Action UI Flows (Screens 9–12) Tests")
@@ -109,16 +109,24 @@ struct ActionFlowsUITests {
         let now = utc.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 12, minute: 0))!
 
         #expect(SnoozePreset.oneHour.targetDate(from: now, calendar: utc) == now.addingTimeInterval(3_600))
-        #expect(SnoozePreset.laterToday.targetDate(from: now, calendar: utc) == utc.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 16, minute: 0)))
-        #expect(SnoozePreset.tomorrowMorning.targetDate(from: now, calendar: utc) == utc.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 9, minute: 0)))
-        #expect(SnoozePreset.nextWeek.targetDate(from: now, calendar: utc) == utc.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 9, minute: 0)))
+        #expect(
+            SnoozePreset.laterToday.targetDate(from: now, calendar: utc)
+                == utc.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 16, minute: 0)))
+        #expect(
+            SnoozePreset.tomorrowMorning.targetDate(from: now, calendar: utc)
+                == utc.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 9, minute: 0)))
+        #expect(
+            SnoozePreset.nextWeek.targetDate(from: now, calendar: utc)
+                == utc.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 9, minute: 0)))
     }
 
     @Test("Screens 9–12 views construct cleanly across available, unavailable, submitting, and failed states")
     @MainActor
     func screensNineThroughTwelveConstruct() {
         let issueCard = makeCard(kind: .issue, number: 884)
-        let composer = InlineComposerState(taskID: issueCard.id, headerTitle: "COMMENT · ISSUE #884", isPR: false, mode: .commentOnly, draftText: "Draft")
+        let composer = InlineComposerState(
+            taskID: issueCard.id, headerTitle: "COMMENT · ISSUE #884", isPR: false, mode: .commentOnly,
+            draftText: "Draft")
         _ = InlineComposerView(
             state: composer,
             actionState: .failed(ActionErrorDisplay(message: "HTTP 422"), preservedDraft: "Draft"),
@@ -137,18 +145,28 @@ struct ActionFlowsUITests {
             isClosing: true
         )
         #expect(confirm.heading == "Close Issue #884?")
-        _ = CloseReopenConfirmationSheet(state: confirm, actionState: .submitting(label: "Closing..."), onReasonChange: { _ in }, onConfirm: {}, onCancel: {})
-        _ = UndoReopenToastView(toast: UndoReopenToastState(taskID: issueCard.id, message: "Closed #884"), onUndoReopen: {}, onDismiss: {})
+        _ = CloseReopenConfirmationSheet(
+            state: confirm, actionState: .submitting(label: "Closing..."), onReasonChange: { _ in }, onConfirm: {},
+            onCancel: {})
+        _ = UndoReopenToastView(
+            toast: UndoReopenToastState(taskID: issueCard.id, message: "Closed #884"), onUndoReopen: {}, onDismiss: {})
 
         let unavailableCopilot = CopilotDelegationSheetState(
             targetRepository: "acme-org/payments",
-            availability: .unavailable(repoFullName: "acme-org/payments", settingsURL: URL(string: "https://github.com/acme-org/payments/settings")!)
+            availability: .unavailable(
+                repoFullName: "acme-org/payments",
+                settingsURL: URL(string: "https://github.com/acme-org/payments/settings")!)
         )
-        _ = CopilotDelegationSheet(state: unavailableCopilot, actionState: .idle, onUpdate: { _ in }, onSubmit: {}, onOpenSettingsURL: { _ in }, onDismiss: {})
+        _ = CopilotDelegationSheet(
+            state: unavailableCopilot, actionState: .idle, onUpdate: { _ in }, onSubmit: {},
+            onOpenSettingsURL: { _ in }, onDismiss: {})
 
         _ = SnoozePopoverView(snoozedCount: 3, onSelectPreset: { _ in }, onSkipSession: {}, onManageSnoozed: {})
         _ = ManageSnoozedSheet(
-            items: [SnoozedItemDisplay(id: issueCard.id, title: issueCard.title, scopeTitle: "acme-org", remainingText: "52m")],
+            items: [
+                SnoozedItemDisplay(
+                    id: issueCard.id, title: issueCard.title, scopeTitle: "acme-org", remainingText: "52m")
+            ],
             onWakeItem: { _ in },
             onDismiss: {}
         )
@@ -172,7 +190,8 @@ struct ActionFlowsUITests {
 
         // Stale response for another repository is ignored.
         store.applyCopilotCapability(
-            RepoCapability(repoFullName: "other-org/other-repo", copilotAvailable: false, defaultBranch: "trunk", customAgents: [])
+            RepoCapability(
+                repoFullName: "other-org/other-repo", copilotAvailable: false, defaultBranch: "trunk", customAgents: [])
         )
         #expect(store.copilotDelegation?.availability == .checking)
 
@@ -191,7 +210,8 @@ struct ActionFlowsUITests {
 
         // Matching unavailable response transitions cleanly to fallback state.
         store.applyCopilotCapability(
-            RepoCapability(repoFullName: "acme-org/payments", copilotAvailable: false, defaultBranch: "main", customAgents: [])
+            RepoCapability(
+                repoFullName: "acme-org/payments", copilotAvailable: false, defaultBranch: "main", customAgents: [])
         )
         if case .unavailable(let repo, let settingsURL) = store.copilotDelegation?.availability {
             #expect(repo == "acme-org/payments")
@@ -331,7 +351,9 @@ struct ActionFlowsUITests {
         #expect(CloseReasonOption.notPlanned.issueStateReason == .notPlanned)
     }
 
-    @Test("Failures no overlay renders (snooze, Settings actions) surface as a banner; composer failures stay in the composer")
+    @Test(
+        "Failures no overlay renders (snooze, Settings actions) surface as a banner; composer failures stay in the composer"
+    )
     @MainActor
     func unhandledActionFailureBanner() {
         let store = AppUIStore { _ in }
@@ -388,7 +410,9 @@ struct ActionFlowsUITests {
 
         // Probe error transitions cleanly out of .checking and supports retry.
         store.applyCopilotCapabilityError(repoFullName: "acme-org/payments", message: "HTTP 503: Unavailable")
-        #expect(store.copilotDelegation?.availability == .failed(repoFullName: "acme-org/payments", message: "HTTP 503: Unavailable"))
+        #expect(
+            store.copilotDelegation?.availability
+                == .failed(repoFullName: "acme-org/payments", message: "HTTP 503: Unavailable"))
 
         store.retryCopilotCapabilityCheck()
         #expect(store.copilotDelegation?.availability == .checking)
@@ -456,7 +480,9 @@ struct ActionFlowsUITests {
             )
         )
         #expect(store.snoozedItems == built)
-        #expect(Motion.isReduced(systemReduceMotion: false, animationsEnabled: store.snapshot.preferences.animationsEnabled))
+        #expect(
+            Motion.isReduced(systemReduceMotion: false, animationsEnabled: store.snapshot.preferences.animationsEnabled)
+        )
         #expect(!Motion.isReduced(systemReduceMotion: false, animationsEnabled: true))
         #expect(Motion.isReduced(systemReduceMotion: true, animationsEnabled: true))
 

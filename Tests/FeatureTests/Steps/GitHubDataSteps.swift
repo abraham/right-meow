@@ -1,8 +1,8 @@
-import Foundation
+import AppCore
 import Domain
+import Foundation
 import GitHubAPI
 import Storage
-import AppCore
 
 enum GitHubDataSteps {
     static func register(into registry: StepRegistry) {
@@ -22,7 +22,9 @@ enum GitHubDataSteps {
             )
         }
 
-        registry.register(#"(?:organization )?"([^"]+)" contains an authored PR #(\d+) "([^"]+)" with a merge conflict"#) { world, match in
+        registry.register(
+            #"(?:organization )?"([^"]+)" contains an authored PR #(\d+) "([^"]+)" with a merge conflict"#
+        ) { world, match in
             let (owner, repo) = AuthSteps.defaultRepo(for: match[0])
             let num = Int(match[1])!
             await world.transport.addAuthoredPRNode(
@@ -37,7 +39,9 @@ enum GitHubDataSteps {
             )
         }
 
-        registry.register(#"(?:organization )?"([^"]+)" contains an authored PR #(\d+) "([^"]+)" with (\d+) failing CI checks"#) { world, match in
+        registry.register(
+            #"(?:organization )?"([^"]+)" contains an authored PR #(\d+) "([^"]+)" with (\d+) failing CI checks"#
+        ) { world, match in
             let (owner, repo) = AuthSteps.defaultRepo(for: match[0])
             let num = Int(match[1])!
             let failCount = Int(match[3])!
@@ -53,7 +57,9 @@ enum GitHubDataSteps {
             )
         }
 
-        registry.register(#"(?:organization )?"([^"]+)" contains an authored PR #(\d+) "([^"]+)" with changes requested"#) { world, match in
+        registry.register(
+            #"(?:organization )?"([^"]+)" contains an authored PR #(\d+) "([^"]+)" with changes requested"#
+        ) { world, match in
             let (owner, repo) = AuthSteps.defaultRepo(for: match[0])
             let num = Int(match[1])!
             await world.transport.addAuthoredPRNode(
@@ -67,7 +73,8 @@ enum GitHubDataSteps {
             )
         }
 
-        registry.register(#"(?:organization )?"([^"]+)" contains a direct review request PR #(\d+) "([^"]+)""#) { world, match in
+        registry.register(#"(?:organization )?"([^"]+)" contains a direct review request PR #(\d+) "([^"]+)""#) {
+            world, match in
             let (owner, repo) = AuthSteps.defaultRepo(for: match[0])
             let num = Int(match[1])!
             await world.transport.addReviewPRNode(
@@ -82,7 +89,9 @@ enum GitHubDataSteps {
             )
         }
 
-        registry.register(#""([^"]+)" contains a Copilot cloud agent session "([^"]+)" in state "([^"]+)" linked to PR #(\d+)"#) { world, match in
+        registry.register(
+            #""([^"]+)" contains a Copilot cloud agent session "([^"]+)" in state "([^"]+)" linked to PR #(\d+)"#
+        ) { world, match in
             let (owner, repo) = AuthSteps.defaultRepo(for: match[0])
             let taskID = match[1]
             let state = match[2]
@@ -95,7 +104,7 @@ enum GitHubDataSteps {
                     name: "Copilot task \(taskID)",
                     state: state,
                     linkedPRNumber: prNum
-                ),
+                )
             ])
             await world.transport.setCopilotTasksResponse(HTTPResponse(statusCode: 200, body: Data(json.utf8)))
         }
@@ -105,44 +114,45 @@ enum GitHubDataSteps {
             let threadID = match[1]
             let prNum = Int(match[2])!
             let json = """
-            [
-              {
-                "id": "\(threadID)",
-                "reason": "mention",
-                "unread": true,
-                "updated_at": "2026-12-06T11:55:00Z",
-                "subject": {
-                  "title": "PR #\(prNum)",
-                  "url": "https://api.github.com/repos/\(owner)/\(repo)/pulls/\(prNum)",
-                  "type": "PullRequest"
-                },
-                "repository": { "name": "\(repo)", "owner": { "login": "\(owner)" } }
-              }
-            ]
-            """
+                [
+                  {
+                    "id": "\(threadID)",
+                    "reason": "mention",
+                    "unread": true,
+                    "updated_at": "2026-12-06T11:55:00Z",
+                    "subject": {
+                      "title": "PR #\(prNum)",
+                      "url": "https://api.github.com/repos/\(owner)/\(repo)/pulls/\(prNum)",
+                      "type": "PullRequest"
+                    },
+                    "repository": { "name": "\(repo)", "owner": { "login": "\(owner)" } }
+                  }
+                ]
+                """
             await world.transport.setNotificationsResponse(HTTPResponse(statusCode: 200, body: Data(json.utf8)))
         }
 
-        registry.register(#""([^"]+)" has a standalone unread notification "([^"]+)" titled "([^"]+)""#) { world, match in
+        registry.register(#""([^"]+)" has a standalone unread notification "([^"]+)" titled "([^"]+)""#) {
+            world, match in
             let (owner, repo) = AuthSteps.defaultRepo(for: match[0])
             let threadID = match[1]
             let title = match[2]
             let json = """
-            [
-              {
-                "id": "\(threadID)",
-                "reason": "comment",
-                "unread": true,
-                "updated_at": "2026-12-06T11:55:00Z",
-                "subject": { "title": "\(title)", "url": null, "type": "Discussion" },
-                "repository": {
-                  "name": "\(repo)",
-                  "html_url": "https://github.com/\(owner)/\(repo)",
-                  "owner": { "login": "\(owner)" }
-                }
-              }
-            ]
-            """
+                [
+                  {
+                    "id": "\(threadID)",
+                    "reason": "comment",
+                    "unread": true,
+                    "updated_at": "2026-12-06T11:55:00Z",
+                    "subject": { "title": "\(title)", "url": null, "type": "Discussion" },
+                    "repository": {
+                      "name": "\(repo)",
+                      "html_url": "https://github.com/\(owner)/\(repo)",
+                      "owner": { "login": "\(owner)" }
+                    }
+                  }
+                ]
+                """
             await world.transport.setNotificationsResponse(HTTPResponse(statusCode: 200, body: Data(json.utf8)))
         }
 

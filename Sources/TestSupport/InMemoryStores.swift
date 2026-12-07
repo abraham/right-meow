@@ -1,5 +1,5 @@
-package import Foundation
 package import Domain
+package import Foundation
 package import Storage
 
 // In-memory stores for unit tests and `--uitesting` launches. Production always uses SQLite, Keychain, and disk stores;
@@ -54,7 +54,9 @@ package actor InMemoryUserStateStore: UserStateStore {
         return snoozes.values.filter { $0.snoozedUntil > now }
     }
 
-    package func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date, now: Date) async throws {
+    package func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date, now: Date)
+        async throws
+    {
         assertNotMainThread()
         snoozes[canonicalID] = SnoozedTask(
             canonicalID: canonicalID,
@@ -105,16 +107,17 @@ package actor InMemoryActivityLogStore: ActivityLogStore {
 
     package func recentEntries(filter: ActivityFilter, limit: Int) async throws -> [ActivityEntry] {
         assertNotMainThread()
-        let filtered: [ActivityEntry] = switch filter {
-        case .all:
-            entries
-        case .api:
-            entries.filter { $0.category == .api }
-        case .actions:
-            entries.filter { $0.category == .action }
-        case .errors:
-            entries.filter { $0.outcome == .error || $0.outcome == .warning }
-        }
+        let filtered: [ActivityEntry] =
+            switch filter {
+            case .all:
+                entries
+            case .api:
+                entries.filter { $0.category == .api }
+            case .actions:
+                entries.filter { $0.category == .action }
+            case .errors:
+                entries.filter { $0.outcome == .error || $0.outcome == .warning }
+            }
         return Array(filtered.prefix(limit))
     }
 

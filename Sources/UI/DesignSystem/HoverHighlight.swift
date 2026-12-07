@@ -1,5 +1,5 @@
-package import SwiftUI
 import AppKit
+package import SwiftUI
 
 /// Subtle macOS `<kbd>`-style shortcut keycap badge for action buttons and shortcut references.
 package struct KeycapHint: View {
@@ -46,7 +46,8 @@ package struct MacOSRowButtonStyle: ButtonStyle {
                         RoundedRectangle(cornerRadius: cornerRadius)
                             .fill(Theme.surfacePressed)
                     }
-                    HoverHighlightBackground(cornerRadius: cornerRadius, isActive: !isSelected && !configuration.isPressed)
+                    HoverHighlightBackground(
+                        cornerRadius: cornerRadius, isActive: !isSelected && !configuration.isPressed)
                 }
             )
             .contentShape(RoundedRectangle(cornerRadius: cornerRadius))

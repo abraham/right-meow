@@ -1,10 +1,10 @@
-import Foundation
-import Testing
+import AppCore
 import Domain
+import Foundation
 import GitHubAPI
 import Storage
 import TestSupport
-import AppCore
+import Testing
 
 private actor StubActionClient: GitHubActionProviding {
     var errorToThrow: (any Error)?
@@ -19,7 +19,9 @@ private actor StubActionClient: GitHubActionProviding {
         if let err = errorToThrow { throw err }
     }
 
-    func updateIssueState(owner: String, repo: String, number: Int, state: IssueState, reason: IssueStateReason?) async throws {
+    func updateIssueState(owner: String, repo: String, number: Int, state: IssueState, reason: IssueStateReason?)
+        async throws
+    {
         calls.append("issue:\(state.rawValue):\(number)")
         if let err = errorToThrow { throw err }
     }
@@ -29,7 +31,9 @@ private actor StubActionClient: GitHubActionProviding {
         if let err = errorToThrow { throw err }
     }
 
-    func submitPullRequestReview(owner: String, repo: String, number: Int, event: ReviewEvent, body: String?) async throws {
+    func submitPullRequestReview(owner: String, repo: String, number: Int, event: ReviewEvent, body: String?)
+        async throws
+    {
         calls.append("review:\(event):\(number)")
         if let err = errorToThrow { throw err }
     }
@@ -39,7 +43,8 @@ private actor StubActionClient: GitHubActionProviding {
         if let err = errorToThrow { throw err }
     }
 
-    func assignIssueToCopilot(owner: String, repo: String, number: Int, assignment: CopilotIssueAssignment) async throws {
+    func assignIssueToCopilot(owner: String, repo: String, number: Int, assignment: CopilotIssueAssignment) async throws
+    {
         calls.append("copilot-assign:\(number)")
         if let err = errorToThrow { throw err }
     }
@@ -88,7 +93,8 @@ private actor PartiallyFailingUserStateStore: UserStateStore {
         try await base.allActiveSnoozes(now: now)
     }
 
-    func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date, now: Date) async throws {
+    func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date, now: Date) async throws
+    {
         if failingIDs.contains(canonicalID) { throw StoreWriteFailure() }
         try await base.snooze(canonicalID: canonicalID, scope: scope, title: title, until: until, now: now)
     }
@@ -146,12 +152,16 @@ struct ActionCoordinatorTests {
         )
     }
 
-    @Test("Failed PR review preserves draft text, mutates zero cache rows, and logs error; succeeding review patches cache and invalidates ETag")
+    @Test(
+        "Failed PR review preserves draft text, mutates zero cache rows, and logs error; succeeding review patches cache and invalidates ETag"
+    )
     func prReviewFailurePreservesDraftAndSuccessPatchesCache() async throws {
         let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
         let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
         let actionClient = StubActionClient()
-        let syncClient = StubGitHubSyncClient(capabilityHandler: { _, _ in RepoCapability(repoFullName: "acme-org/payments", copilotAvailable: true) })
+        let syncClient = StubGitHubSyncClient(capabilityHandler: { _, _ in
+            RepoCapability(repoFullName: "acme-org/payments", copilotAvailable: true)
+        })
         let advances = CallCounter()
 
         let pr = makePR()
@@ -186,8 +196,10 @@ struct ActionCoordinatorTests {
         )
 
         // 1. Failing 422 preserves draft and leaves validator + cache untouched!
-        await actionClient.setError(GitHubAPIError.validationFailed(message: "Pull request is already closed", details: []))
-        await coordinator.submitPRReview(task: pr, scope: scope, event: .requestChanges, body: "Please cancel prior Task")
+        await actionClient.setError(
+            GitHubAPIError.validationFailed(message: "Pull request is already closed", details: []))
+        await coordinator.submitPRReview(
+            task: pr, scope: scope, event: .requestChanges, body: "Please cancel prior Task")
 
         if case .failed(let err, let draft) = await coordinator.currentState() {
             #expect(err.message.contains("422"))
@@ -215,7 +227,9 @@ struct ActionCoordinatorTests {
         #expect(logs.count == 2)
     }
 
-    @Test("Close/Reopen, Mark Read, Copilot delegation + suggestedActors caching, and Snooze/Unsnooze update stores cleanly")
+    @Test(
+        "Close/Reopen, Mark Read, Copilot delegation + suggestedActors caching, and Snooze/Unsnooze update stores cleanly"
+    )
     func closeReopenMarkReadCopilotAndSnooze() async throws {
         let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
         let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
@@ -287,14 +301,17 @@ struct ActionCoordinatorTests {
         #expect(try await userDB.activeSnoozes(scope: scope, now: now).isEmpty)
     }
 
-    @Test("Requests rejected before reaching GitHub surface as non-retryable failures, keep the draft, and log an error")
+    @Test(
+        "Requests rejected before reaching GitHub surface as non-retryable failures, keep the draft, and log an error")
     func rejectedRequestSurfacesFailure() async throws {
         let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
         let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
         let advances = CallCounter()
         let coordinator = ActionCoordinator(
             actionClient: StubActionClient(),
-            syncClient: StubGitHubSyncClient(capabilityHandler: { _, _ in RepoCapability(repoFullName: "acme-org/payments", copilotAvailable: true) }),
+            syncClient: StubGitHubSyncClient(capabilityHandler: { _, _ in
+                RepoCapability(repoFullName: "acme-org/payments", copilotAvailable: true)
+            }),
             cacheStore: cacheDB,
             validatorStore: cacheDB,
             userStateStore: userDB,
@@ -311,7 +328,9 @@ struct ActionCoordinatorTests {
 
         #expect(
             await coordinator.currentState()
-                == .failed(ActionErrorDisplay(message: "“payments” isn’t a valid repository.", isRetryable: false), preservedDraft: "Fix the webhook")
+                == .failed(
+                    ActionErrorDisplay(message: "“payments” isn’t a valid repository.", isRetryable: false),
+                    preservedDraft: "Fix the webhook")
         )
         #expect(await advances.count == 0)
         let entry = try #require(try await userDB.recentEntries(filter: .errors, limit: 10).first)
@@ -329,7 +348,9 @@ struct ActionCoordinatorTests {
         let advances = CallCounter()
         let coordinator = ActionCoordinator(
             actionClient: StubActionClient(),
-            syncClient: StubGitHubSyncClient(capabilityHandler: { _, _ in RepoCapability(repoFullName: "acme-org/payments", copilotAvailable: true) }),
+            syncClient: StubGitHubSyncClient(capabilityHandler: { _, _ in
+                RepoCapability(repoFullName: "acme-org/payments", copilotAvailable: true)
+            }),
             cacheStore: cacheDB,
             validatorStore: cacheDB,
             userStateStore: userState,

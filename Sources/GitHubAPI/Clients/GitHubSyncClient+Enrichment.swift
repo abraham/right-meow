@@ -1,5 +1,5 @@
-import Foundation
 package import Domain
+import Foundation
 
 // MARK: - Lazy focused-#1 enrichment & Copilot delegation pickers
 
@@ -82,7 +82,9 @@ extension GitHubSyncClient {
             throw GitHubAPIError.decoding(endpoint: "GET check-runs", message: error.localizedDescription)
         }
 
-        let failingConclusions: Set<String> = ["failure", "timed_out", "cancelled", "action_required", "startup_failure"]
+        let failingConclusions: Set<String> = [
+            "failure", "timed_out", "cancelled", "action_required", "startup_failure",
+        ]
         return dto.checkRuns.compactMap { run in
             guard let conclusion = run.conclusion?.lowercased(), failingConclusions.contains(conclusion) else {
                 return nil
@@ -153,7 +155,8 @@ extension GitHubSyncClient {
         do {
             decoded = try JSONDecoder().decode(RepoCopilotCapabilityGraphQLResponseDTO.self, from: response.body)
         } catch {
-            throw GitHubAPIError.decoding(endpoint: "GraphQL RepoCopilotCapability", message: error.localizedDescription)
+            throw GitHubAPIError.decoding(
+                endpoint: "GraphQL RepoCopilotCapability", message: error.localizedDescription)
         }
 
         if decoded.data?.repository == nil, let errors = decoded.errors, !errors.isEmpty {

@@ -1,10 +1,10 @@
-import Foundation
+import AI
+package import AppCore
 import Domain
+import Foundation
 package import GitHubAPI
 package import Storage
 package import TestSupport
-import AI
-package import AppCore
 
 package actor SnapshotHistory {
     package private(set) var snapshots: [AppCoreSnapshot] = []

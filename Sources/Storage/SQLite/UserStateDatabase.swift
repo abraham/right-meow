@@ -1,5 +1,5 @@
-package import Foundation
 package import Domain
+package import Foundation
 import GRDB
 
 /// Durable SQLite WAL database (`user-state.sqlite`) for snoozes, bounded redacted activity log, and diagnostics.
@@ -48,40 +48,41 @@ package final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendabl
     private static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
         migrator.registerMigration("v1_user_state") { db in
-            try db.execute(sql: """
-                CREATE TABLE snoozed_tasks (
-                    canonical_id   TEXT PRIMARY KEY,
-                    scope_key      TEXT NOT NULL,
-                    task_title     TEXT NOT NULL,
-                    snoozed_at     REAL NOT NULL,
-                    snoozed_until  REAL NOT NULL,
-                    woken_at       REAL
-                );
-                CREATE INDEX idx_snoozed_scope ON snoozed_tasks(scope_key, snoozed_until);
+            try db.execute(
+                sql: """
+                        CREATE TABLE snoozed_tasks (
+                            canonical_id   TEXT PRIMARY KEY,
+                            scope_key      TEXT NOT NULL,
+                            task_title     TEXT NOT NULL,
+                            snoozed_at     REAL NOT NULL,
+                            snoozed_until  REAL NOT NULL,
+                            woken_at       REAL
+                        );
+                        CREATE INDEX idx_snoozed_scope ON snoozed_tasks(scope_key, snoozed_until);
 
-                CREATE TABLE activity_log (
-                    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
-                    entry_uuid         TEXT NOT NULL,
-                    timestamp          REAL NOT NULL,
-                    category           TEXT NOT NULL,
-                    summary            TEXT NOT NULL,
-                    endpoint_or_action TEXT NOT NULL,
-                    http_status        INTEGER,
-                    duration_ms        INTEGER,
-                    outcome            TEXT NOT NULL,
-                    redacted_details   TEXT
-                );
-                CREATE INDEX idx_activity_log_ts ON activity_log(timestamp DESC, id DESC);
+                        CREATE TABLE activity_log (
+                            id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+                            entry_uuid         TEXT NOT NULL,
+                            timestamp          REAL NOT NULL,
+                            category           TEXT NOT NULL,
+                            summary            TEXT NOT NULL,
+                            endpoint_or_action TEXT NOT NULL,
+                            http_status        INTEGER,
+                            duration_ms        INTEGER,
+                            outcome            TEXT NOT NULL,
+                            redacted_details   TEXT
+                        );
+                        CREATE INDEX idx_activity_log_ts ON activity_log(timestamp DESC, id DESC);
 
-                CREATE TABLE ranking_diagnostics (
-                    signal_id        TEXT PRIMARY KEY,
-                    shown_as_top     INTEGER NOT NULL DEFAULT 0,
-                    acted_count      INTEGER NOT NULL DEFAULT 0,
-                    skipped_count    INTEGER NOT NULL DEFAULT 0,
-                    snoozed_count    INTEGER NOT NULL DEFAULT 0,
-                    updated_at       REAL NOT NULL
-                );
-            """)
+                        CREATE TABLE ranking_diagnostics (
+                            signal_id        TEXT PRIMARY KEY,
+                            shown_as_top     INTEGER NOT NULL DEFAULT 0,
+                            acted_count      INTEGER NOT NULL DEFAULT 0,
+                            skipped_count    INTEGER NOT NULL DEFAULT 0,
+                            snoozed_count    INTEGER NOT NULL DEFAULT 0,
+                            updated_at       REAL NOT NULL
+                        );
+                    """)
         }
         return migrator
     }
@@ -96,11 +97,11 @@ package final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendabl
             let rows = try Row.fetchAll(
                 db,
                 sql: """
-                    SELECT canonical_id, scope_key, task_title, snoozed_at, snoozed_until, woken_at
-                    FROM snoozed_tasks
-                    WHERE scope_key = ? AND snoozed_until > ?
-                    ORDER BY snoozed_until ASC
-                """,
+                        SELECT canonical_id, scope_key, task_title, snoozed_at, snoozed_until, woken_at
+                        FROM snoozed_tasks
+                        WHERE scope_key = ? AND snoozed_until > ?
+                        ORDER BY snoozed_until ASC
+                    """,
                 arguments: [scopeKey, nowEpoch]
             )
             return rows.compactMap(Self.decodeSnoozedTask)
@@ -114,11 +115,11 @@ package final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendabl
             let rows = try Row.fetchAll(
                 db,
                 sql: """
-                    SELECT canonical_id, scope_key, task_title, snoozed_at, snoozed_until, woken_at
-                    FROM snoozed_tasks
-                    WHERE snoozed_until > ?
-                    ORDER BY snoozed_until ASC
-                """,
+                        SELECT canonical_id, scope_key, task_title, snoozed_at, snoozed_until, woken_at
+                        FROM snoozed_tasks
+                        WHERE snoozed_until > ?
+                        ORDER BY snoozed_until ASC
+                    """,
                 arguments: [nowEpoch]
             )
             return rows.compactMap(Self.decodeSnoozedTask)
@@ -136,15 +137,15 @@ package final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendabl
         try await writer.write { db in
             try db.execute(
                 sql: """
-                    INSERT INTO snoozed_tasks (canonical_id, scope_key, task_title, snoozed_at, snoozed_until, woken_at)
-                    VALUES (?, ?, ?, ?, ?, NULL)
-                    ON CONFLICT(canonical_id) DO UPDATE SET
-                        scope_key = excluded.scope_key,
-                        task_title = excluded.task_title,
-                        snoozed_at = excluded.snoozed_at,
-                        snoozed_until = excluded.snoozed_until,
-                        woken_at = NULL
-                """,
+                        INSERT INTO snoozed_tasks (canonical_id, scope_key, task_title, snoozed_at, snoozed_until, woken_at)
+                        VALUES (?, ?, ?, ?, ?, NULL)
+                        ON CONFLICT(canonical_id) DO UPDATE SET
+                            scope_key = excluded.scope_key,
+                            task_title = excluded.task_title,
+                            snoozed_at = excluded.snoozed_at,
+                            snoozed_until = excluded.snoozed_until,
+                            woken_at = NULL
+                    """,
                 arguments: [
                     canonicalID.rawValue,
                     scope.scopeKey,
@@ -168,21 +169,22 @@ package final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendabl
 
     package func recordRankingDiagnostic(signalID: String, event: DiagnosticEvent, now: Date) async throws {
         assertNotMainThread()
-        let column: String = switch event {
-        case .shownAsTop: "shown_as_top"
-        case .acted: "acted_count"
-        case .skipped: "skipped_count"
-        case .snoozed: "snoozed_count"
-        }
+        let column: String =
+            switch event {
+            case .shownAsTop: "shown_as_top"
+            case .acted: "acted_count"
+            case .skipped: "skipped_count"
+            case .snoozed: "snoozed_count"
+            }
         try await writer.write { db in
             try db.execute(
                 sql: """
-                    INSERT INTO ranking_diagnostics (signal_id, \(column), updated_at)
-                    VALUES (?, 1, ?)
-                    ON CONFLICT(signal_id) DO UPDATE SET
-                        \(column) = ranking_diagnostics.\(column) + 1,
-                        updated_at = excluded.updated_at
-                """,
+                        INSERT INTO ranking_diagnostics (signal_id, \(column), updated_at)
+                        VALUES (?, 1, ?)
+                        ON CONFLICT(signal_id) DO UPDATE SET
+                            \(column) = ranking_diagnostics.\(column) + 1,
+                            updated_at = excluded.updated_at
+                    """,
                 arguments: [signalID, now.timeIntervalSince1970]
             )
         }
@@ -200,12 +202,12 @@ package final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendabl
         try? await writer.write { db in
             try db.execute(
                 sql: """
-                    INSERT INTO activity_log (
-                        entry_uuid, timestamp, category, summary, endpoint_or_action,
-                        http_status, duration_ms, outcome, redacted_details
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
+                        INSERT INTO activity_log (
+                            entry_uuid, timestamp, category, summary, endpoint_or_action,
+                            http_status, duration_ms, outcome, redacted_details
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
                 arguments: [
                     entry.id.uuidString,
                     entry.timestamp.timeIntervalSince1970,
@@ -221,11 +223,11 @@ package final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendabl
             // Enforce strict FIFO cap atomically in the same transaction.
             try db.execute(
                 sql: """
-                    DELETE FROM activity_log
-                    WHERE id NOT IN (
-                        SELECT id FROM activity_log ORDER BY timestamp DESC, id DESC LIMIT ?
-                    )
-                """,
+                        DELETE FROM activity_log
+                        WHERE id NOT IN (
+                            SELECT id FROM activity_log ORDER BY timestamp DESC, id DESC LIMIT ?
+                        )
+                    """,
                 arguments: [cap]
             )
         }
@@ -254,13 +256,13 @@ package final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendabl
             let rows = try Row.fetchAll(
                 db,
                 sql: """
-                    SELECT entry_uuid, timestamp, category, summary, endpoint_or_action,
-                           http_status, duration_ms, outcome, redacted_details
-                    FROM activity_log
-                    \(whereClause)
-                    ORDER BY timestamp DESC, id DESC
-                    LIMIT ?
-                """,
+                        SELECT entry_uuid, timestamp, category, summary, endpoint_or_action,
+                               http_status, duration_ms, outcome, redacted_details
+                        FROM activity_log
+                        \(whereClause)
+                        ORDER BY timestamp DESC, id DESC
+                        LIMIT ?
+                    """,
                 arguments: StatementArguments(arguments)
             )
             return rows.compactMap(Self.decodeActivityEntry)
@@ -278,11 +280,11 @@ package final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendabl
 
     private static func decodeSnoozedTask(_ row: Row) -> SnoozedTask? {
         guard let canonicalID: String = row["canonical_id"],
-              let scopeKey: String = row["scope_key"],
-              let title: String = row["task_title"],
-              let snoozedAt: Double = row["snoozed_at"],
-              let snoozedUntil: Double = row["snoozed_until"],
-              let scope = parseScopeKey(scopeKey)
+            let scopeKey: String = row["scope_key"],
+            let title: String = row["task_title"],
+            let snoozedAt: Double = row["snoozed_at"],
+            let snoozedUntil: Double = row["snoozed_until"],
+            let scope = parseScopeKey(scopeKey)
         else {
             return nil
         }
@@ -299,14 +301,14 @@ package final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendabl
 
     private static func decodeActivityEntry(_ row: Row) -> ActivityEntry? {
         guard let uuidString: String = row["entry_uuid"],
-              let uuid = UUID(uuidString: uuidString),
-              let timestamp: Double = row["timestamp"],
-              let categoryRaw: String = row["category"],
-              let category = ActivityCategory(rawValue: categoryRaw),
-              let summary: String = row["summary"],
-              let endpoint: String = row["endpoint_or_action"],
-              let outcomeRaw: String = row["outcome"],
-              let outcome = ActivityOutcome(rawValue: outcomeRaw)
+            let uuid = UUID(uuidString: uuidString),
+            let timestamp: Double = row["timestamp"],
+            let categoryRaw: String = row["category"],
+            let category = ActivityCategory(rawValue: categoryRaw),
+            let summary: String = row["summary"],
+            let endpoint: String = row["endpoint_or_action"],
+            let outcomeRaw: String = row["outcome"],
+            let outcome = ActivityOutcome(rawValue: outcomeRaw)
         else {
             return nil
         }

@@ -1,5 +1,5 @@
-package import Foundation
 import Domain
+package import Foundation
 
 /// Shared authenticated HTTP executor injecting GitHub headers, bounded read retries, rate-limit tracking,
 /// SAML SSO detection, and sanitized `APITraceEvent` hooks.
@@ -100,7 +100,8 @@ package actor GitHubRequestExecutor {
                     continue
                 }
 
-                let httpErrorSummary: String? = response.statusCode >= 400
+                let httpErrorSummary: String? =
+                    response.statusCode >= 400
                     ? Self.httpErrorSummary(for: response)
                     : nil
                 await emitTrace(
@@ -189,7 +190,8 @@ package actor GitHubRequestExecutor {
 
     private static func throwIfHTTPFailure(_ response: HTTPResponse, path: String, now: Date) throws {
         guard response.statusCode >= 400 else { return }
-        let message = (try? JSONDecoder().decode(RESTErrorBodyDTO.self, from: response.body))?.message
+        let message =
+            (try? JSONDecoder().decode(RESTErrorBodyDTO.self, from: response.body))?.message
             ?? "HTTP \(response.statusCode)"
 
         switch response.statusCode {
@@ -197,7 +199,8 @@ package actor GitHubRequestExecutor {
             throw GitHubAPIError.unauthorized(message: message)
         case 403:
             if let sso = headerValue("X-GitHub-SSO", in: response.headers),
-               sso.lowercased().contains("required") {
+                sso.lowercased().contains("required")
+            {
                 throw GitHubAPIError.ssoRequired(organization: nil, authorizationURL: parseSSOURL(from: sso))
             }
             let isZeroRemaining = headerValue("X-RateLimit-Remaining", in: response.headers) == "0"

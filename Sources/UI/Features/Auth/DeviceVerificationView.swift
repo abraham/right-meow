@@ -1,5 +1,5 @@
-package import SwiftUI
 package import Domain
+package import SwiftUI
 
 /// Screen 2: OAuth Device Flow Verification (`docs/design.md`).
 package struct DeviceVerificationView: View {
@@ -157,12 +157,13 @@ package struct ReauthenticationView: View {
     }
 
     package var body: some View {
-        let explanation: String = switch reason {
-        case .tokenExpiredOrRevoked:
-            "Your GitHub OAuth session expired or was revoked. Your local snoozes and drafts are preserved."
-        case .ssoRequired(let org):
-            "SAML SSO authorization is required\(org.map { " for \($0)" } ?? ""). Your local snoozes and drafts are preserved."
-        }
+        let explanation: String =
+            switch reason {
+            case .tokenExpiredOrRevoked:
+                "Your GitHub OAuth session expired or was revoked. Your local snoozes and drafts are preserved."
+            case .ssoRequired(let org):
+                "SAML SSO authorization is required\(org.map { " for \($0)" } ?? ""). Your local snoozes and drafts are preserved."
+            }
 
         VStack(spacing: 16) {
             Image(systemName: "exclamationmark.triangle.fill")

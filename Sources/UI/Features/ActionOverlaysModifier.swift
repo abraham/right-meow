@@ -1,5 +1,5 @@
-import SwiftUI
 import Domain
+import SwiftUI
 
 /// Bottom-of-window banners (unhandled action failures, Undo/Reopen) and the action sheets shown over the focus stage.
 struct ActionOverlaysModifier: ViewModifier {
@@ -53,7 +53,8 @@ struct ActionOverlaysModifier: ViewModifier {
                                 .confirmCloseOrReopen(
                                     taskID: confirmation.taskID,
                                     isClosing: confirmation.isClosing,
-                                    reason: confirmation.kind == .issue && confirmation.isClosing ? confirmation.issueCloseReason.issueStateReason : nil
+                                    reason: confirmation.kind == .issue && confirmation.isClosing
+                                        ? confirmation.issueCloseReason.issueStateReason : nil
                                 )
                             )
                         },

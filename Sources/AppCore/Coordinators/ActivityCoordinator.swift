@@ -1,5 +1,5 @@
-import Foundation
 package import Domain
+import Foundation
 package import GitHubAPI
 package import Storage
 
@@ -191,7 +191,8 @@ package actor ActivityCoordinator {
             let status = entry.httpStatus.map { " \($0)" } ?? ""
             let latency = entry.durationMilliseconds.map { " (\($0)ms)" } ?? ""
             let details = entry.redactedDetails.map { " — \($0)" } ?? ""
-            return "[\(ts)] \(entry.outcome.rawValue.uppercased()) \(entry.category.rawValue.uppercased())\(status)\(latency) \(entry.summary)\(details)"
+            return
+                "[\(ts)] \(entry.outcome.rawValue.uppercased()) \(entry.category.rawValue.uppercased())\(status)\(latency) \(entry.summary)\(details)"
         }
         let redactedText = SecretRedactor.redact(lines.joined(separator: "\n"))
         await clipboardCopier.copyString(redactedText)

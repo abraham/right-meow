@@ -1,5 +1,5 @@
-import Foundation
 import Domain
+import Foundation
 import Storage
 
 // MARK: - Ranking, focus pin & passive-refresh hysteresis
@@ -63,10 +63,10 @@ extension WorkspaceCoordinator {
 
     private func applyFocusStability(to ranked: [RankedTask], trigger: SyncTrigger) async -> [RankedTask] {
         guard ranked.count > 1,
-              case .success(let previousQueue, _) = state.loadState,
-              let previousTop = previousQueue.focusedTask,
-              let currentIndex = ranked.firstIndex(where: { $0.id == previousTop.id }),
-              currentIndex != 0
+            case .success(let previousQueue, _) = state.loadState,
+            let previousTop = previousQueue.focusedTask,
+            let currentIndex = ranked.firstIndex(where: { $0.id == previousTop.id }),
+            currentIndex != 0
         else {
             return ranked
         }
@@ -83,7 +83,9 @@ extension WorkspaceCoordinator {
             let contenderIsCritical = contender.reasons.contains { $0.severity == .critical }
             let existingIsCritical = existing.reasons.contains { $0.severity == .critical }
             let entersHigherCriticalTier = contenderIsCritical && !existingIsCritical
-            if !entersHigherCriticalTier && (contender.finalScore - existing.finalScore) < Self.passiveSwitchHysteresisPoints {
+            if !entersHigherCriticalTier
+                && (contender.finalScore - existing.finalScore) < Self.passiveSwitchHysteresisPoints
+            {
                 return pinTask(at: currentIndex, in: ranked)
             }
         }

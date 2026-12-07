@@ -4,115 +4,116 @@ extension GitHubCacheDatabase {
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
         migrator.registerMigration("v1_github_cache") { db in
-            try db.execute(sql: """
-                CREATE TABLE http_validators (
-                    cache_key             TEXT PRIMARY KEY,
-                    scope_key             TEXT NOT NULL,
-                    source_kind           TEXT NOT NULL,
-                    request_fingerprint   TEXT NOT NULL,
-                    etag                  TEXT,
-                    last_modified         TEXT,
-                    poll_interval_seconds INTEGER,
-                    fetched_at            REAL NOT NULL,
-                    next_eligible_at      REAL NOT NULL,
-                    rate_limit_remaining  INTEGER,
-                    rate_limit_reset_at   REAL
-                );
-                CREATE INDEX idx_http_validators_scope ON http_validators(scope_key, source_kind);
+            try db.execute(
+                sql: """
+                        CREATE TABLE http_validators (
+                            cache_key             TEXT PRIMARY KEY,
+                            scope_key             TEXT NOT NULL,
+                            source_kind           TEXT NOT NULL,
+                            request_fingerprint   TEXT NOT NULL,
+                            etag                  TEXT,
+                            last_modified         TEXT,
+                            poll_interval_seconds INTEGER,
+                            fetched_at            REAL NOT NULL,
+                            next_eligible_at      REAL NOT NULL,
+                            rate_limit_remaining  INTEGER,
+                            rate_limit_reset_at   REAL
+                        );
+                        CREATE INDEX idx_http_validators_scope ON http_validators(scope_key, source_kind);
 
-                CREATE TABLE workspaces (
-                    scope_key       TEXT PRIMARY KEY,
-                    kind            TEXT NOT NULL,
-                    login           TEXT NOT NULL,
-                    display_name    TEXT,
-                    avatar_blob_key TEXT,
-                    sso_status      TEXT NOT NULL DEFAULT 'ok',
-                    queued_count    INTEGER NOT NULL DEFAULT 0,
-                    last_synced_at  REAL
-                );
+                        CREATE TABLE workspaces (
+                            scope_key       TEXT PRIMARY KEY,
+                            kind            TEXT NOT NULL,
+                            login           TEXT NOT NULL,
+                            display_name    TEXT,
+                            avatar_blob_key TEXT,
+                            sso_status      TEXT NOT NULL DEFAULT 'ok',
+                            queued_count    INTEGER NOT NULL DEFAULT 0,
+                            last_synced_at  REAL
+                        );
 
-                CREATE TABLE cached_entities (
-                    canonical_id                   TEXT PRIMARY KEY,
-                    account_login                  TEXT NOT NULL,
-                    repo_owner                     TEXT NOT NULL,
-                    repo_name                      TEXT NOT NULL,
-                    kind                           TEXT NOT NULL,
-                    number                         INTEGER,
-                    title                          TEXT NOT NULL,
-                    url                            TEXT NOT NULL,
-                    author_login                   TEXT NOT NULL,
-                    is_author_bot                  INTEGER NOT NULL DEFAULT 0,
-                    is_open                        INTEGER NOT NULL DEFAULT 1,
-                    updated_at                     REAL NOT NULL,
-                    last_human_activity_at         REAL,
-                    last_activity_by_current_user  INTEGER NOT NULL DEFAULT 0,
-                    pr_health_json                 TEXT,
-                    copilot_state                  TEXT,
-                    linked_pr_number               INTEGER,
-                    linked_issue_number            INTEGER,
-                    notification_thread_id         TEXT,
-                    fetched_at                     REAL NOT NULL
-                );
-                CREATE INDEX idx_entities_owner ON cached_entities(repo_owner COLLATE NOCASE, is_open);
+                        CREATE TABLE cached_entities (
+                            canonical_id                   TEXT PRIMARY KEY,
+                            account_login                  TEXT NOT NULL,
+                            repo_owner                     TEXT NOT NULL,
+                            repo_name                      TEXT NOT NULL,
+                            kind                           TEXT NOT NULL,
+                            number                         INTEGER,
+                            title                          TEXT NOT NULL,
+                            url                            TEXT NOT NULL,
+                            author_login                   TEXT NOT NULL,
+                            is_author_bot                  INTEGER NOT NULL DEFAULT 0,
+                            is_open                        INTEGER NOT NULL DEFAULT 1,
+                            updated_at                     REAL NOT NULL,
+                            last_human_activity_at         REAL,
+                            last_activity_by_current_user  INTEGER NOT NULL DEFAULT 0,
+                            pr_health_json                 TEXT,
+                            copilot_state                  TEXT,
+                            linked_pr_number               INTEGER,
+                            linked_issue_number            INTEGER,
+                            notification_thread_id         TEXT,
+                            fetched_at                     REAL NOT NULL
+                        );
+                        CREATE INDEX idx_entities_owner ON cached_entities(repo_owner COLLATE NOCASE, is_open);
 
-                CREATE TABLE entity_sources (
-                    canonical_id      TEXT NOT NULL REFERENCES cached_entities(canonical_id) ON DELETE CASCADE,
-                    scope_key         TEXT NOT NULL,
-                    source_kind       TEXT NOT NULL,
-                    source_payload    TEXT NOT NULL,
-                    source_updated_at REAL NOT NULL,
-                    fetched_at        REAL NOT NULL,
-                    PRIMARY KEY (canonical_id, scope_key, source_kind, source_payload)
-                );
-                CREATE INDEX idx_entity_sources_slice ON entity_sources(scope_key, source_kind);
+                        CREATE TABLE entity_sources (
+                            canonical_id      TEXT NOT NULL REFERENCES cached_entities(canonical_id) ON DELETE CASCADE,
+                            scope_key         TEXT NOT NULL,
+                            source_kind       TEXT NOT NULL,
+                            source_payload    TEXT NOT NULL,
+                            source_updated_at REAL NOT NULL,
+                            fetched_at        REAL NOT NULL,
+                            PRIMARY KEY (canonical_id, scope_key, source_kind, source_payload)
+                        );
+                        CREATE INDEX idx_entity_sources_slice ON entity_sources(scope_key, source_kind);
 
-                CREATE TABLE source_sync_state (
-                    scope_key         TEXT NOT NULL,
-                    source_kind       TEXT NOT NULL,
-                    status            TEXT NOT NULL,
-                    last_attempt_at   REAL NOT NULL,
-                    last_success_at   REAL,
-                    next_retry_at     REAL,
-                    http_status       INTEGER,
-                    error_message     TEXT,
-                    pages_fetched     INTEGER NOT NULL DEFAULT 0,
-                    is_truncated      INTEGER NOT NULL DEFAULT 0,
-                    PRIMARY KEY (scope_key, source_kind)
-                );
+                        CREATE TABLE source_sync_state (
+                            scope_key         TEXT NOT NULL,
+                            source_kind       TEXT NOT NULL,
+                            status            TEXT NOT NULL,
+                            last_attempt_at   REAL NOT NULL,
+                            last_success_at   REAL,
+                            next_retry_at     REAL,
+                            http_status       INTEGER,
+                            error_message     TEXT,
+                            pages_fetched     INTEGER NOT NULL DEFAULT 0,
+                            is_truncated      INTEGER NOT NULL DEFAULT 0,
+                            PRIMARY KEY (scope_key, source_kind)
+                        );
 
-                CREATE TABLE repo_capabilities (
-                    repo_full_name         TEXT PRIMARY KEY,
-                    copilot_available      INTEGER NOT NULL,
-                    copilot_bot_global_id  TEXT,
-                    default_branch         TEXT,
-                    custom_agents_json     TEXT,
-                    branches_json          TEXT,
-                    branches_expires_at    REAL,
-                    checked_at             REAL NOT NULL,
-                    expires_at             REAL NOT NULL
-                );
+                        CREATE TABLE repo_capabilities (
+                            repo_full_name         TEXT PRIMARY KEY,
+                            copilot_available      INTEGER NOT NULL,
+                            copilot_bot_global_id  TEXT,
+                            default_branch         TEXT,
+                            custom_agents_json     TEXT,
+                            branches_json          TEXT,
+                            branches_expires_at    REAL,
+                            checked_at             REAL NOT NULL,
+                            expires_at             REAL NOT NULL
+                        );
 
-                CREATE TABLE workspace_repos (
-                    repo_full_name  TEXT PRIMARY KEY,
-                    scope_key       TEXT NOT NULL,
-                    default_branch  TEXT,
-                    is_private      INTEGER NOT NULL DEFAULT 0,
-                    pushed_at       REAL,
-                    fetched_at      REAL NOT NULL
-                );
-                CREATE INDEX idx_workspace_repos_scope ON workspace_repos(scope_key, pushed_at DESC);
+                        CREATE TABLE workspace_repos (
+                            repo_full_name  TEXT PRIMARY KEY,
+                            scope_key       TEXT NOT NULL,
+                            default_branch  TEXT,
+                            is_private      INTEGER NOT NULL DEFAULT 0,
+                            pushed_at       REAL,
+                            fetched_at      REAL NOT NULL
+                        );
+                        CREATE INDEX idx_workspace_repos_scope ON workspace_repos(scope_key, pushed_at DESC);
 
-                CREATE TABLE artifact_index (
-                    blob_key          TEXT PRIMARY KEY,
-                    artifact_kind     TEXT NOT NULL,
-                    content_type      TEXT NOT NULL,
-                    byte_size         INTEGER NOT NULL,
-                    created_at        REAL NOT NULL,
-                    last_accessed_at  REAL NOT NULL,
-                    expires_at        REAL NOT NULL
-                );
-                CREATE INDEX idx_artifact_lru ON artifact_index(last_accessed_at ASC);
-            """)
+                        CREATE TABLE artifact_index (
+                            blob_key          TEXT PRIMARY KEY,
+                            artifact_kind     TEXT NOT NULL,
+                            content_type      TEXT NOT NULL,
+                            byte_size         INTEGER NOT NULL,
+                            created_at        REAL NOT NULL,
+                            last_accessed_at  REAL NOT NULL,
+                            expires_at        REAL NOT NULL
+                        );
+                        CREATE INDEX idx_artifact_lru ON artifact_index(last_accessed_at ASC);
+                    """)
         }
         return migrator
     }

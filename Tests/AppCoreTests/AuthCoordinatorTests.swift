@@ -1,10 +1,10 @@
-import Foundation
-import Testing
+import AppCore
 import Domain
+import Foundation
 import GitHubAPI
 import Storage
 import TestSupport
-import AppCore
+import Testing
 
 private actor MockAuthClient: GitHubAuthProviding {
     var challenge: DeviceCodeChallenge
@@ -61,7 +61,9 @@ private actor PurgeFailingBlobStore: ArtifactBlobStore {
     private(set) var purgeAttempts = 0
 
     func readBlob(key: String, now: Date) async throws -> Data? { nil }
-    func writeBlob(_ data: Data, kind: ArtifactKind, contentType: String, ttl: TimeInterval, now: Date) async throws -> String {
+    func writeBlob(_ data: Data, kind: ArtifactKind, contentType: String, ttl: TimeInterval, now: Date) async throws
+        -> String
+    {
         UUID().uuidString
     }
     func enforceSizeLimit(maxBytes: Int) async throws {}
@@ -73,7 +75,9 @@ private actor PurgeFailingBlobStore: ArtifactBlobStore {
 
 @Suite("AuthCoordinator Tests")
 struct AuthCoordinatorTests {
-    @Test("Account switch stops before saving the new token, and sign-out keeps the user signed in, when cached data can't be purged")
+    @Test(
+        "Account switch stops before saving the new token, and sign-out keeps the user signed in, when cached data can't be purged"
+    )
     func purgeFailuresAreNotSilent() async throws {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let abraham = AuthenticatedUser(login: "abraham")
@@ -90,7 +94,8 @@ struct AuthCoordinatorTests {
             userToReturn: AuthenticatedUserResult(user: AuthenticatedUser(login: "octocat"), grantedScopes: ["repo"])
         )
         let tokenStore = InMemoryTokenStore(
-            initialSession: AuthSession(accessToken: "test-abraham-token", user: abraham, scopes: ["repo"], createdAt: now)
+            initialSession: AuthSession(
+                accessToken: "test-abraham-token", user: abraham, scopes: ["repo"], createdAt: now)
         )
         let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
         let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
@@ -183,7 +188,8 @@ struct AuthCoordinatorTests {
         await coordinator.startDeviceSignIn()
         await coordinator.waitForPollingCompletion()
 
-        #expect(await coordinator.currentState() == .signedIn(AuthenticatedUser(login: "abraham", displayName: "Abraham")))
+        #expect(
+            await coordinator.currentState() == .signedIn(AuthenticatedUser(login: "abraham", displayName: "Abraham")))
         #expect(await sleeper.recordedIntervals == [5, 5, 10])
         let storedSession = try await tokenStore.loadSession()
         #expect(storedSession?.user.login == "abraham")
@@ -209,7 +215,8 @@ struct AuthCoordinatorTests {
         )
 
         let tokenStore = InMemoryTokenStore(
-            initialSession: AuthSession(accessToken: "test-old-token", user: abrahamUser, scopes: ["repo"], createdAt: now)
+            initialSession: AuthSession(
+                accessToken: "test-old-token", user: abrahamUser, scopes: ["repo"], createdAt: now)
         )
         let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
         let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
@@ -244,7 +251,8 @@ struct AuthCoordinatorTests {
             until: now.addingTimeInterval(3600),
             now: now
         )
-        let blobKey = try await blobStore.writeBlob(Data("secret body".utf8), kind: .markdownBody, contentType: "text/markdown", ttl: 3600, now: now)
+        let blobKey = try await blobStore.writeBlob(
+            Data("secret body".utf8), kind: .markdownBody, contentType: "text/markdown", ttl: 3600, now: now)
 
         let coordinator = AuthCoordinator(
             authClient: authClient,
@@ -262,7 +270,9 @@ struct AuthCoordinatorTests {
 
         // 1. Trigger mid-session 401 -> snooze AND cache remain intact.
         await coordinator.handleUnauthorized(reason: .tokenExpiredOrRevoked)
-        #expect(await coordinator.currentState() == .reauthenticationRequired(previousUser: abrahamUser, reason: .tokenExpiredOrRevoked))
+        #expect(
+            await coordinator.currentState()
+                == .reauthenticationRequired(previousUser: abrahamUser, reason: .tokenExpiredOrRevoked))
         #expect(try await userDB.activeSnoozes(scope: personalScope, now: now).count == 1)
         #expect(try await cacheDB.loadWorkspaceSnapshot(scope: personalScope).items.count == 1)
 

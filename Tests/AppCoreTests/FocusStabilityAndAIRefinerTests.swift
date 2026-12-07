@@ -1,11 +1,11 @@
-import Foundation
-import Testing
-import Domain
-import GitHubAPI
-import Storage
 import AI
 import AppCore
+import Domain
+import Foundation
+import GitHubAPI
+import Storage
 import TestSupport
+import Testing
 
 private struct StubAIPipeline: AIPipelineExecuting {
     let rawRefinements: [AIRefinement]
@@ -19,7 +19,8 @@ private struct StubAIPipeline: AIPipelineExecuting {
         case .success(let valid):
             return .succeeded(
                 valid,
-                metadata: AIExecutionMetadata(tier: request.requestedTier, modelID: "stub-model", durationMilliseconds: 12, wasCached: false)
+                metadata: AIExecutionMetadata(
+                    tier: request.requestedTier, modelID: "stub-model", durationMilliseconds: 12, wasCached: false)
             )
         case .failure(let err):
             return .rejected(.validationFailed(err.reason))
@@ -62,7 +63,9 @@ struct FocusStabilityAndAIRefinerTests {
         )
     }
 
-    @Test("Passive background refresh holds focus within +12 pt hysteresis, promotes immediately on manual refresh or higher critical tier")
+    @Test(
+        "Passive background refresh holds focus within +12 pt hysteresis, promotes immediately on manual refresh or higher critical tier"
+    )
     func hysteresisAndCriticalTierPromotion() async throws {
         let scope = WorkspaceScope.personal(ownerLogin: "abraham")
         let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
@@ -145,7 +148,7 @@ struct FocusStabilityAndAIRefinerTests {
         // 2. Stub pipeline returning out-of-range delta gets clamped to +15
         let clampedRefiner = PipelineTaskAIRefiner(
             pipeline: StubAIPipeline(rawRefinements: [
-                AIRefinement(canonicalID: candidate.id.rawValue, scoreDelta: 100, rationale: "Urgent"),
+                AIRefinement(canonicalID: candidate.id.rawValue, scoreDelta: 100, rationale: "Urgent")
             ])
         )
         let clampedOutcome = await Task.detached {
@@ -161,7 +164,7 @@ struct FocusStabilityAndAIRefinerTests {
         // 3. Stub pipeline returning hallucinated ID gets rejected by closed-world validateOutput
         let rejectedRefiner = PipelineTaskAIRefiner(
             pipeline: StubAIPipeline(rawRefinements: [
-                AIRefinement(canonicalID: "pr:abraham/right-meow#999", scoreDelta: 10, rationale: "Hallucinated"),
+                AIRefinement(canonicalID: "pr:abraham/right-meow#999", scoreDelta: 10, rationale: "Hallucinated")
             ])
         )
         let rejectedOutcome = await Task.detached {

@@ -1,5 +1,5 @@
-import SwiftUI
 package import Domain
+import SwiftUI
 
 /// Deterministic snapshot fixtures covering every `AsyncState` and `ActionState` variant
 /// for Xcode previews and unit/UI verification (zero live network or storage dependencies).
@@ -11,7 +11,9 @@ package enum SnapshotFixtures {
     package static let sampleWorkspaces: [WorkspaceSummary] = [
         WorkspaceSummary(scope: personalScope, displayName: "Abraham Williams", queuedCount: 14),
         WorkspaceSummary(scope: orgScope, displayName: "acme-org", queuedCount: 9),
-        WorkspaceSummary(scope: .organization(login: "corp-enterprise"), displayName: "corp-enterprise", queuedCount: 0, ssoStatus: .ssoRequired),
+        WorkspaceSummary(
+            scope: .organization(login: "corp-enterprise"), displayName: "corp-enterprise", queuedCount: 0,
+            ssoStatus: .ssoRequired),
     ]
 
     package static let samplePRBlockerCard = FocusCardSnapshot(
@@ -33,9 +35,15 @@ package enum SnapshotFixtures {
             RankingReason(badgeText: "Changes requested", severity: .high, signalID: "pr.authored.changes_requested"),
         ],
         contextBullets: [
-            ContextBulletSnapshot(id: "branch", symbolName: "arrow.triangle.branch", plainText: "Branch: fix/org-switch-race → main (+142 / -38)"),
-            ContextBulletSnapshot(id: "checks", symbolName: "xmark.octagon.fill", plainText: "Failing: swift-test (macOS 26), lint-check", tone: .critical),
-            ContextBulletSnapshot(id: "sources", symbolName: "tray.full", plainText: "Sources: Authored PR · Direct Mention · Unread Notification"),
+            ContextBulletSnapshot(
+                id: "branch", symbolName: "arrow.triangle.branch",
+                plainText: "Branch: fix/org-switch-race → main (+142 / -38)"),
+            ContextBulletSnapshot(
+                id: "checks", symbolName: "xmark.octagon.fill", plainText: "Failing: swift-test (macOS 26), lint-check",
+                tone: .critical),
+            ContextBulletSnapshot(
+                id: "sources", symbolName: "tray.full",
+                plainText: "Sources: Authored PR · Direct Mention · Unread Notification"),
         ],
         sourceLabels: ["Authored PR", "Direct Mention", "Unread Notification"],
         hasUnreadNotification: true
@@ -53,10 +61,13 @@ package enum SnapshotFixtures {
         relativeUpdatedText: "6m ago",
         copilotState: .waitingForUser,
         reasons: [
-            RankingReason(badgeText: "Copilot waiting for you", severity: .critical, signalID: "copilot.waiting_for_user"),
+            RankingReason(
+                badgeText: "Copilot waiting for you", severity: .critical, signalID: "copilot.waiting_for_user")
         ],
         contextBullets: [
-            ContextBulletSnapshot(id: "copilot", symbolName: "sparkles", plainText: "Copilot state: waiting_for_user (updated 6m ago)", tone: .critical),
+            ContextBulletSnapshot(
+                id: "copilot", symbolName: "sparkles", plainText: "Copilot state: waiting_for_user (updated 6m ago)",
+                tone: .critical)
         ],
         sourceLabels: ["Copilot Session"],
         hasUnreadNotification: false
@@ -126,25 +137,35 @@ package enum SnapshotFixtures {
     package static let allAsyncStateSnapshots: [String: AppDisplaySnapshot] = [
         "signedOut": snapshot(auth: .signedOut, workspaceState: .initial),
         "initial": snapshot(workspaceState: .initial),
-        "loading": snapshot(workspaceState: .loading(statusMessage: "Fetching issues, PRs, notifications, reviews, and Copilot sessions...")),
+        "loading": snapshot(
+            workspaceState: .loading(
+                statusMessage: "Fetching issues, PRs, notifications, reviews, and Copilot sessions...")),
         "loadedPRBlocker": snapshot(
             workspaceState: .success(
-                FocusQueueSnapshot(scopeTitle: personalScope.displayTitle, focusedCard: samplePRBlockerCard, totalQueuedCount: 14, nextUpSummary: "PR #412 (abraham/ui-kit)", snoozedCount: 2),
+                FocusQueueSnapshot(
+                    scopeTitle: personalScope.displayTitle, focusedCard: samplePRBlockerCard, totalQueuedCount: 14,
+                    nextUpSummary: "PR #412 (abraham/ui-kit)", snoozedCount: 2),
                 metadata: LoadMetadata(isRefreshing: false, lastUpdated: Date(timeIntervalSince1970: 1_700_000_000))
             )
         ),
         "loadedCopilotSession": snapshot(
             workspaceState: .success(
-                FocusQueueSnapshot(scopeTitle: orgScope.displayTitle, focusedCard: sampleCopilotSessionCard, totalQueuedCount: 9, nextUpSummary: "ISSUE #884 (acme-org/payments)", snoozedCount: 0),
+                FocusQueueSnapshot(
+                    scopeTitle: orgScope.displayTitle, focusedCard: sampleCopilotSessionCard, totalQueuedCount: 9,
+                    nextUpSummary: "ISSUE #884 (acme-org/payments)", snoozedCount: 0),
                 metadata: LoadMetadata(isRefreshing: false)
             )
         ),
         "refreshingWithPartialWarnings": snapshot(
             workspaceState: .success(
-                FocusQueueSnapshot(scopeTitle: orgScope.displayTitle, focusedCard: sampleIssueCard, totalQueuedCount: 6, nextUpSummary: nil, snoozedCount: 1),
+                FocusQueueSnapshot(
+                    scopeTitle: orgScope.displayTitle, focusedCard: sampleIssueCard, totalQueuedCount: 6,
+                    nextUpSummary: nil, snoozedCount: 1),
                 metadata: LoadMetadata(
                     isRefreshing: true,
-                    partialWarnings: [PartialWarning(id: "notif", source: "notifications", message: "Notifications rate-limited")],
+                    partialWarnings: [
+                        PartialWarning(id: "notif", source: "notifications", message: "Notifications rate-limited")
+                    ],
                     isFromCache: true
                 )
             ),
@@ -152,55 +173,63 @@ package enum SnapshotFixtures {
         ),
         "emptyInboxZero": snapshot(
             workspaceState: .success(
-                FocusQueueSnapshot(scopeTitle: personalScope.displayTitle, focusedCard: nil, totalQueuedCount: 0, nextUpSummary: nil, snoozedCount: 3),
+                FocusQueueSnapshot(
+                    scopeTitle: personalScope.displayTitle, focusedCard: nil, totalQueuedCount: 0, nextUpSummary: nil,
+                    snoozedCount: 3),
                 metadata: LoadMetadata(isRefreshing: false)
             )
         ),
         "fatalFailure": snapshot(
             workspaceState: .failure(
-                UIErrorDisplay(title: "Couldn't load tasks from GitHub", message: "HTTP 401 Unauthorized — Your OAuth token expired."),
+                UIErrorDisplay(
+                    title: "Couldn't load tasks from GitHub",
+                    message: "HTTP 401 Unauthorized — Your OAuth token expired."),
                 previous: nil,
                 retry: RetryDescriptor(label: "Re-authenticate", kind: .reauthenticate)
             )
         ),
         "actionFailedPreservingDraft": snapshot(
             workspaceState: .success(
-                FocusQueueSnapshot(scopeTitle: personalScope.displayTitle, focusedCard: samplePRBlockerCard, totalQueuedCount: 14, nextUpSummary: nil, snoozedCount: 0),
+                FocusQueueSnapshot(
+                    scopeTitle: personalScope.displayTitle, focusedCard: samplePRBlockerCard, totalQueuedCount: 14,
+                    nextUpSummary: nil, snoozedCount: 0),
                 metadata: LoadMetadata()
             ),
-            actionState: .failed(ActionErrorDisplay(message: "HTTP 422: Pull request is already closed"), preservedDraft: "Keep my review draft")
+            actionState: .failed(
+                ActionErrorDisplay(message: "HTTP 422: Pull request is already closed"),
+                preservedDraft: "Keep my review draft")
         ),
     ]
 }
 
 #if DEBUG
-// Uses PreviewProvider rather than #Preview so SwiftPM builds with CommandLineTools (which lack PreviewsMacros).
-struct RightMeowSnapshots_Previews: PreviewProvider {
-    @MainActor
-    static var previews: some View {
-        Group {
-            RootView(store: makeStore(SnapshotFixtures.allAsyncStateSnapshots["signedOut"]!))
-                .previewDisplayName("Onboarding")
-            RootView(store: makeStore(SnapshotFixtures.allAsyncStateSnapshots["loading"]!))
-                .previewDisplayName("Loading Skeleton")
-            RootView(store: makeStore(SnapshotFixtures.allAsyncStateSnapshots["loadedPRBlocker"]!))
-                .previewDisplayName("Loaded PR Blocker")
-            RootView(store: makeStore(SnapshotFixtures.allAsyncStateSnapshots["refreshingWithPartialWarnings"]!))
-                .previewDisplayName("Refreshing + Partial Warning + Sidebar")
-            RootView(store: makeStore(SnapshotFixtures.allAsyncStateSnapshots["emptyInboxZero"]!))
-                .previewDisplayName("Inbox Zero")
-            RootView(store: makeStore(SnapshotFixtures.allAsyncStateSnapshots["fatalFailure"]!))
-                .previewDisplayName("Fatal Error")
-            SettingsView(store: makeStore(SnapshotFixtures.allAsyncStateSnapshots["loadedPRBlocker"]!))
-                .previewDisplayName("Settings Window")
+    // Uses PreviewProvider rather than #Preview so SwiftPM builds with CommandLineTools (which lack PreviewsMacros).
+    struct RightMeowSnapshots_Previews: PreviewProvider {
+        @MainActor
+        static var previews: some View {
+            Group {
+                RootView(store: makeStore(SnapshotFixtures.allAsyncStateSnapshots["signedOut"]!))
+                    .previewDisplayName("Onboarding")
+                RootView(store: makeStore(SnapshotFixtures.allAsyncStateSnapshots["loading"]!))
+                    .previewDisplayName("Loading Skeleton")
+                RootView(store: makeStore(SnapshotFixtures.allAsyncStateSnapshots["loadedPRBlocker"]!))
+                    .previewDisplayName("Loaded PR Blocker")
+                RootView(store: makeStore(SnapshotFixtures.allAsyncStateSnapshots["refreshingWithPartialWarnings"]!))
+                    .previewDisplayName("Refreshing + Partial Warning + Sidebar")
+                RootView(store: makeStore(SnapshotFixtures.allAsyncStateSnapshots["emptyInboxZero"]!))
+                    .previewDisplayName("Inbox Zero")
+                RootView(store: makeStore(SnapshotFixtures.allAsyncStateSnapshots["fatalFailure"]!))
+                    .previewDisplayName("Fatal Error")
+                SettingsView(store: makeStore(SnapshotFixtures.allAsyncStateSnapshots["loadedPRBlocker"]!))
+                    .previewDisplayName("Settings Window")
+            }
+        }
+
+        @MainActor
+        private static func makeStore(_ snapshot: AppDisplaySnapshot) -> AppUIStore {
+            let store = AppUIStore { _ in }
+            store.commit(snapshot)
+            return store
         }
     }
-
-    @MainActor
-    private static func makeStore(_ snapshot: AppDisplaySnapshot) -> AppUIStore {
-        let store = AppUIStore { _ in }
-        store.commit(snapshot)
-        return store
-    }
-}
 #endif

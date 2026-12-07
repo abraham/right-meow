@@ -1,5 +1,5 @@
-package import Foundation
 package import Domain
+package import Foundation
 
 package struct AppConfiguration: Equatable, Sendable {
     /// Public GitHub OAuth Device Flow Client ID for Right Meow (no client secret is used).

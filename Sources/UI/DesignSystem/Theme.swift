@@ -1,6 +1,6 @@
-package import SwiftUI
 import AppKit
 package import Domain
+package import SwiftUI
 
 package enum Theme {
     /// Adaptive Coral Red calibrated for >= 4.5:1 text contrast across Light, Dark, and Increased-Contrast modes.
@@ -83,12 +83,13 @@ package enum Theme {
                     .accessibilityHighContrastAqua,
                     .accessibilityHighContrastDarkAqua,
                 ])
-                let rgb: (CGFloat, CGFloat, CGFloat) = switch match {
-                case .accessibilityHighContrastDarkAqua: highContrastDark
-                case .darkAqua: dark
-                case .accessibilityHighContrastAqua: highContrastLight
-                default: light
-                }
+                let rgb: (CGFloat, CGFloat, CGFloat) =
+                    switch match {
+                    case .accessibilityHighContrastDarkAqua: highContrastDark
+                    case .darkAqua: dark
+                    case .accessibilityHighContrastAqua: highContrastLight
+                    default: light
+                    }
                 return NSColor(srgbRed: rgb.0, green: rgb.1, blue: rgb.2, alpha: 1.0)
             }
         )

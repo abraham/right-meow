@@ -28,7 +28,9 @@ package actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActi
         self.actionClient = GitHubActionClient(executor: executor)
     }
 
-    package func requestDeviceCode(scopes: [String] = GitHubAuthClient.defaultRequestedScopes) async throws -> DeviceCodeChallenge {
+    package func requestDeviceCode(scopes: [String] = GitHubAuthClient.defaultRequestedScopes) async throws
+        -> DeviceCodeChallenge
+    {
         try await authClient.requestDeviceCode(scopes: scopes)
     }
 
@@ -44,19 +46,26 @@ package actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActi
         try await authClient.fetchOrganizations(token: token)
     }
 
-    package func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch {
+    package func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
+    {
         try await syncClient.fetchWorkspaceWork(scope: scope, currentUserLogin: currentUserLogin)
     }
 
-    package func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> {
+    package func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<
+        PaginatedItems<TaskItem>
+    > {
         try await syncClient.fetchNotifications(validator: validator)
     }
 
-    package func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> {
+    package func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws
+        -> ConditionalResponse<PaginatedItems<TaskItem>>
+    {
         try await syncClient.fetchCopilotTasks(scope: scope, validator: validator)
     }
 
-    package func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws -> FocusedPRDetails {
+    package func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws
+        -> FocusedPRDetails
+    {
         try await syncClient.fetchFocusedPRDetails(owner: owner, repo: repo, number: number, headSHA: headSHA)
     }
 
@@ -87,7 +96,9 @@ package actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActi
         try await actionClient.postComment(owner: owner, repo: repo, number: number, body: body)
     }
 
-    package func updateIssueState(owner: String, repo: String, number: Int, state: IssueState, reason: IssueStateReason?) async throws {
+    package func updateIssueState(
+        owner: String, repo: String, number: Int, state: IssueState, reason: IssueStateReason?
+    ) async throws {
         try await actionClient.updateIssueState(owner: owner, repo: repo, number: number, state: state, reason: reason)
     }
 
@@ -95,19 +106,26 @@ package actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActi
         try await actionClient.updatePullRequestState(owner: owner, repo: repo, number: number, state: state)
     }
 
-    package func submitPullRequestReview(owner: String, repo: String, number: Int, event: ReviewEvent, body: String?) async throws {
-        try await actionClient.submitPullRequestReview(owner: owner, repo: repo, number: number, event: event, body: body)
+    package func submitPullRequestReview(owner: String, repo: String, number: Int, event: ReviewEvent, body: String?)
+        async throws
+    {
+        try await actionClient.submitPullRequestReview(
+            owner: owner, repo: repo, number: number, event: event, body: body)
     }
 
     package func markNotificationRead(threadID: String) async throws {
         try await actionClient.markNotificationRead(threadID: threadID)
     }
 
-    package func assignIssueToCopilot(owner: String, repo: String, number: Int, assignment: CopilotIssueAssignment) async throws {
+    package func assignIssueToCopilot(owner: String, repo: String, number: Int, assignment: CopilotIssueAssignment)
+        async throws
+    {
         try await actionClient.assignIssueToCopilot(owner: owner, repo: repo, number: number, assignment: assignment)
     }
 
-    package func startCopilotTask(owner: String, repo: String, request: StartCopilotTaskRequest) async throws -> TaskItem {
+    package func startCopilotTask(owner: String, repo: String, request: StartCopilotTaskRequest) async throws
+        -> TaskItem
+    {
         try await actionClient.startCopilotTask(owner: owner, repo: repo, request: request)
     }
 }

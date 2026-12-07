@@ -1,5 +1,5 @@
-package import Foundation
 package import Domain
+package import Foundation
 import Security
 
 package enum KeychainError: Error, Equatable, Sendable {
@@ -39,7 +39,7 @@ package actor KeychainTokenStore: TokenStore {
             throw KeychainError.unexpectedStatus(status)
         }
         guard let data = result as? Data,
-              let session = try? JSONDecoder().decode(AuthSession.self, from: data)
+            let session = try? JSONDecoder().decode(AuthSession.self, from: data)
         else {
             throw KeychainError.decodingFailed
         }

@@ -1,6 +1,6 @@
 package import AppCore
-package import UI
 import Domain
+package import UI
 
 /// Where a `UIIntent` goes once it leaves the UI layer.
 package enum IntentRoute: Equatable, Sendable {

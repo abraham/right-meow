@@ -117,6 +117,13 @@ package enum CopilotSessionState: String, Equatable, Sendable {
     case cancelled
 }
 
+package struct IssueMetadata: Equatable, Sendable {
+    package let labels: [String]
+    package let issueType: String?
+    package let ancestorIssueIDs: [TaskCanonicalID] // immediate parent → root
+    package var isEpic: Bool { ... }              // label "epic" or issueType "epic" (case-insensitive)
+}
+
 package struct TaskItem: Identifiable, Equatable, Sendable {
     package let canonicalID: TaskCanonicalID // e.g. repoFullName + kind + number, or copilotTaskID
     package let repoOwner: String
@@ -133,6 +140,7 @@ package struct TaskItem: Identifiable, Equatable, Sendable {
     package let lastHumanActivityAt: Date?
     package let lastActivityByCurrentUser: Bool
     package let prHealth: PRHealth?
+    package let issueMetadata: IssueMetadata?
     package let copilotState: CopilotSessionState?
     package let linkedPRNumber: Int?
     package let linkedIssueNumber: Int?
@@ -269,6 +277,7 @@ Example: An authored PR with a merge conflict (`90`) + failing checks (`85 * 0.3
 | `mod.multi_source` | Item appears in ≥ 2 independent actionable sources | **+6** per extra (cap **+12**) | Cross-channel convergence signals real urgency. |
 | `mod.snooze_woke` | Item's local snooze expired within last 2 hours | **+15** | Ensures user-scheduled follow-ups actually resurface. |
 | `mod.small_pr_quick_win` | Review requested & `(additions + deletions) <= 150` | **+8** | Fast unblocking wins keep team velocity high. |
+| `mod.epic_sub_issue` | Open issue in queue is a direct or nested sub-issue of an open epic (`label: "epic"` or `issueType: "epic"`, case-insensitive) assigned to the user in the active workspace | **+10** | Advances work under epics the user owns (still applies if the epic itself is snoozed/skipped; surfaces an `Epic sub-issue` reason badge). |
 | `mod.draft_pr` | `prHealth.isDraft == true` | **-35** | Drafts rarely block teammates (still surfaces if mentioned/broken or queue empty). |
 | `mod.bot_author` | `isAuthorBot == true` and not Copilot cloud agent | **-20** | Human teammates take precedence over automated dependency bumps. |
 | `mod.self_last_actor` | `lastActivityByCurrentUser == true` and no failing CI/conflict/review | **-25** | Waiting on someone else's reply, not the user. |

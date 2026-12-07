@@ -115,6 +115,9 @@ extension GitHubCacheDatabase {
                         CREATE INDEX idx_artifact_lru ON artifact_index(last_accessed_at ASC);
                     """)
         }
+        migrator.registerMigration("v2_issue_metadata") { db in
+            try db.execute(sql: "ALTER TABLE cached_entities ADD COLUMN issue_metadata_json TEXT;")
+        }
         return migrator
     }
 }

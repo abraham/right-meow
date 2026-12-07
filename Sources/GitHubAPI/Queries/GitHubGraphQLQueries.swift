@@ -1,5 +1,14 @@
 /// GraphQL documents sent by `GitHubSyncClient`.
 enum GitHubGraphQLQueries {
+    /// GitHub sub-issues support up to 8 levels total (at most 7 ancestors above any issue).
+    private static func parentChainSelection(depth: Int, indent: String) -> String {
+        guard depth > 0 else { return "" }
+        let inner = parentChainSelection(depth: depth - 1, indent: indent + "  ")
+        let innerBlock = inner.isEmpty ? "" : "\n\(inner)"
+        return
+            "\(indent)parent {\n\(indent)  number\n\(indent)  repository { name owner { login } }\(innerBlock)\n\(indent)}"
+    }
+
     private static let workNodeFragment = """
         fragment WorkNodeFields on SearchResultItem {
           __typename
@@ -57,6 +66,11 @@ enum GitHubGraphQLQueries {
             updatedAt
             repository { name isArchived owner { login } }
             author { login __typename }
+            issueType { name }
+            labels(first: 20) {
+              nodes { name }
+            }
+        \(parentChainSelection(depth: 7, indent: "    "))
             comments(last: 1) {
               nodes { author { login __typename } updatedAt }
             }

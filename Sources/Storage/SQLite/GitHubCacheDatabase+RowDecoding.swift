@@ -23,6 +23,10 @@ extension GitHubCacheDatabase {
             .flatMap { $0.data(using: .utf8) }
             .flatMap { try? JSONDecoder().decode(CodablePRHealth.self, from: $0) }?
             .toDomain()
+        let issueMetadata: IssueMetadata? = (row["issue_metadata_json"] as String?)
+            .flatMap { $0.data(using: .utf8) }
+            .flatMap { try? JSONDecoder().decode(CodableIssueMetadata.self, from: $0) }?
+            .toDomain()
 
         return TaskItem(
             canonicalID: TaskCanonicalID(canonicalID),
@@ -40,10 +44,32 @@ extension GitHubCacheDatabase {
             lastHumanActivityAt: lastHuman.map(Date.init(timeIntervalSince1970:)),
             lastActivityByCurrentUser: (row["last_activity_by_current_user"] as Int? ?? 0) != 0,
             prHealth: prHealth,
+            issueMetadata: issueMetadata,
             copilotState: copilotRaw.flatMap(CopilotSessionState.init(rawValue:)),
             linkedPRNumber: row["linked_pr_number"],
             linkedIssueNumber: row["linked_issue_number"],
             notificationThreadID: row["notification_thread_id"]
+        )
+    }
+}
+
+/// JSON form of IssueMetadata stored in cached_entities.issue_metadata_json.
+struct CodableIssueMetadata: Codable {
+    let labels: [String]
+    let issueType: String?
+    let ancestorIssueIDs: [String]
+
+    init(_ domain: IssueMetadata) {
+        self.labels = domain.labels
+        self.issueType = domain.issueType
+        self.ancestorIssueIDs = domain.ancestorIssueIDs.map(\.rawValue)
+    }
+
+    func toDomain() -> IssueMetadata {
+        IssueMetadata(
+            labels: labels,
+            issueType: issueType,
+            ancestorIssueIDs: ancestorIssueIDs.map(TaskCanonicalID.init)
         )
     }
 }

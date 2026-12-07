@@ -128,6 +128,7 @@ CREATE TABLE cached_entities (
     last_human_activity_at         REAL,
     last_activity_by_current_user  INTEGER NOT NULL DEFAULT 0,
     pr_health_json                 TEXT,             -- serialized PRHealth with SignalAvailability
+    issue_metadata_json            TEXT,             -- serialized IssueMetadata (labels, issueType, ancestorIssueIDs)
     copilot_state                  TEXT,             -- queued | in_progress | waiting_for_user | completed | failed | ...
     linked_pr_number               INTEGER,
     linked_issue_number            INTEGER,

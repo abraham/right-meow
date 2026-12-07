@@ -75,28 +75,31 @@ struct RuleBasedPrioritizerTests {
     private func makeIssue(
         number: Int,
         owner: String = "abraham",
+        repo: String = "right-meow",
         author: String = "sara",
         sources: Set<TaskSource> = [.assignedIssue],
         isOpen: Bool = true,
         updatedOffset: TimeInterval = -600,
         lastActivityByCurrentUser: Bool = false,
+        issueMetadata: IssueMetadata? = nil,
         notificationThreadID: String? = nil,
         snoozeExpiredAt: Date? = nil
     ) -> TaskItem {
         TaskItem(
-            canonicalID: TaskCanonicalID("issue:\(owner.lowercased())/right-meow#\(number)"),
+            canonicalID: TaskCanonicalID("issue:\(owner.lowercased())/\(repo.lowercased())#\(number)"),
             repoOwner: owner,
-            repoName: "right-meow",
+            repoName: repo,
             kind: .issue,
             number: number,
             title: "Issue #\(number)",
-            url: URL(string: "https://github.com/\(owner)/right-meow/issues/\(number)")!,
+            url: URL(string: "https://github.com/\(owner)/\(repo)/issues/\(number)")!,
             authorLogin: author,
             sources: sources,
             isOpen: isOpen,
             updatedAt: now.addingTimeInterval(updatedOffset),
             lastHumanActivityAt: now.addingTimeInterval(updatedOffset),
             lastActivityByCurrentUser: lastActivityByCurrentUser,
+            issueMetadata: issueMetadata,
             notificationThreadID: notificationThreadID,
             snoozeExpiredAt: snoozeExpiredAt
         )
@@ -394,5 +397,160 @@ struct RuleBasedPrioritizerTests {
                 "issue:abraham/right-meow#2",
                 "issue:abraham/right-meow#99",
             ])
+    }
+
+    @Test(
+        "Sub-issues of an assigned epic (by label or issue type, direct or nested) receive +10 boost and Epic sub-issue reason without overtaking ready-to-merge PRs or mentions"
+    )
+    func epicSubIssuePriorityBoostAndOrdering() async {
+        let labelEpic = makeIssue(
+            number: 100,
+            issueMetadata: IssueMetadata(labels: ["Epic", "roadmap"])
+        )
+        let typeEpic = makeIssue(
+            number: 200,
+            repo: "roadmap",
+            issueMetadata: IssueMetadata(issueType: "epic")
+        )
+        let directChild = makeIssue(
+            number: 101,
+            issueMetadata: IssueMetadata(ancestorIssueIDs: [labelEpic.canonicalID])
+        )
+        // Grandchild whose intermediate parent (#201) is not in the queue, using full GraphQL ancestor chain.
+        let nestedGrandchild = makeIssue(
+            number: 202,
+            issueMetadata: IssueMetadata(
+                ancestorIssueIDs: [
+                    TaskCanonicalID("issue:abraham/roadmap#201"),
+                    typeEpic.canonicalID,
+                ]
+            )
+        )
+        // Transitive grandchild whose direct parent (#101) is in the queue and points to #100.
+        let transitiveGrandchild = makeIssue(
+            number: 102,
+            issueMetadata: IssueMetadata(ancestorIssueIDs: [directChild.canonicalID])
+        )
+        let regularIssue = makeIssue(number: 300)
+        let readyToMergePR = makePR(number: 400, reviewDecision: .known(.approved))
+        let directMention = makeIssue(number: 500, sources: [.directMention])
+
+        let ranked = await Task.detached {
+            self.prioritizer.rank(
+                items: [
+                    regularIssue, labelEpic, typeEpic, directChild, nestedGrandchild,
+                    transitiveGrandchild, readyToMergePR, directMention,
+                ],
+                context: self.context(),
+                policy: .balanced
+            )
+        }.value
+
+        let scoreByID = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0) })
+        let regularScore = scoreByID[regularIssue.canonicalID]!.finalScore
+
+        for boosted in [directChild, nestedGrandchild, transitiveGrandchild] {
+            let entry = try! #require(scoreByID[boosted.canonicalID])
+            #expect(abs(entry.finalScore - (regularScore + 10.0)) < 0.01)
+            #expect(entry.components.contains { $0.signalID == "mod.epic_sub_issue" && abs($0.delta - 10.0) < 0.01 })
+            #expect(entry.reasons.contains { $0.signalID == "mod.epic_sub_issue" && $0.badgeText == "Epic sub-issue" })
+        }
+
+        // Epics themselves are NOT boosted by themselves.
+        #expect(abs(scoreByID[labelEpic.canonicalID]!.finalScore - regularScore) < 0.01)
+        #expect(scoreByID[labelEpic.canonicalID]!.components.contains { $0.signalID == "mod.epic_sub_issue" } == false)
+
+        // Ordering: directMention (65) > readyToMergePR (62) > epic sub-issues (60) > regular issue (50).
+        let rankIndex = Dictionary(uniqueKeysWithValues: ranked.enumerated().map { ($0.element.id, $0.offset) })
+        #expect(rankIndex[directMention.canonicalID]! < rankIndex[readyToMergePR.canonicalID]!)
+        #expect(rankIndex[readyToMergePR.canonicalID]! < rankIndex[directChild.canonicalID]!)
+        #expect(rankIndex[directChild.canonicalID]! < rankIndex[regularIssue.canonicalID]!)
+        #expect(rankIndex[nestedGrandchild.canonicalID]! < rankIndex[regularIssue.canonicalID]!)
+        #expect(rankIndex[transitiveGrandchild.canonicalID]! < rankIndex[regularIssue.canonicalID]!)
+    }
+
+    @Test(
+        "Epic sub-issue boost still applies when the epic is snoozed or skipped, does not stack across nested epics, and ignores unassigned, closed, non-epic, or cyclic parents"
+    )
+    func epicSubIssueEdgeCases() async {
+        // Snoozed assigned epic still boosts its sub-issue.
+        let snoozedEpic = makeIssue(number: 1, issueMetadata: IssueMetadata(labels: ["epic"]))
+        let childOfSnoozedEpic = makeIssue(
+            number: 2,
+            issueMetadata: IssueMetadata(ancestorIssueIDs: [snoozedEpic.canonicalID])
+        )
+        // Nested sub-epic under assigned epic -> child gets +10 once, not +20.
+        let subEpic = makeIssue(
+            number: 3,
+            issueMetadata: IssueMetadata(issueType: "Epic", ancestorIssueIDs: [snoozedEpic.canonicalID])
+        )
+        let childOfSubEpic = makeIssue(
+            number: 4,
+            issueMetadata: IssueMetadata(ancestorIssueIDs: [subEpic.canonicalID, snoozedEpic.canonicalID])
+        )
+        // Unassigned epic (only mentioned) must NOT boost its sub-issue.
+        let mentionedOnlyEpic = makeIssue(
+            number: 10,
+            sources: [.directMention],
+            issueMetadata: IssueMetadata(labels: ["epic"])
+        )
+        let childOfMentionedEpic = makeIssue(
+            number: 11,
+            issueMetadata: IssueMetadata(ancestorIssueIDs: [mentionedOnlyEpic.canonicalID])
+        )
+        // Closed assigned epic must NOT boost its sub-issue.
+        let closedEpic = makeIssue(
+            number: 20,
+            isOpen: false,
+            issueMetadata: IssueMetadata(issueType: "epic")
+        )
+        let childOfClosedEpic = makeIssue(
+            number: 21,
+            issueMetadata: IssueMetadata(ancestorIssueIDs: [closedEpic.canonicalID])
+        )
+        // Regular (non-epic) assigned parent must NOT boost its sub-issue.
+        let regularParent = makeIssue(
+            number: 30,
+            issueMetadata: IssueMetadata(labels: ["feature"], issueType: "Task")
+        )
+        let childOfRegularParent = makeIssue(
+            number: 31,
+            issueMetadata: IssueMetadata(ancestorIssueIDs: [regularParent.canonicalID])
+        )
+        // Cyclic parents must terminate safely without boosting.
+        let cycleA = makeIssue(
+            number: 40,
+            issueMetadata: IssueMetadata(ancestorIssueIDs: [TaskCanonicalID("issue:abraham/right-meow#41")])
+        )
+        let cycleB = makeIssue(
+            number: 41,
+            issueMetadata: IssueMetadata(ancestorIssueIDs: [TaskCanonicalID("issue:abraham/right-meow#40")])
+        )
+
+        let items = [
+            snoozedEpic, childOfSnoozedEpic, subEpic, childOfSubEpic,
+            mentionedOnlyEpic, childOfMentionedEpic, closedEpic, childOfClosedEpic,
+            regularParent, childOfRegularParent, cycleA, cycleB,
+        ]
+        let ranked = await Task.detached {
+            self.prioritizer.rank(
+                items: items,
+                context: self.context(snoozed: [snoozedEpic.canonicalID]),
+                policy: .balanced
+            )
+        }.value
+
+        let byID = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0) })
+        // Snoozed epic is filtered from queue, yet its descendants are boosted once (+10).
+        #expect(byID[snoozedEpic.canonicalID] == nil)
+        #expect(
+            byID[childOfSnoozedEpic.canonicalID]?.components.filter { $0.signalID == "mod.epic_sub_issue" }.count == 1)
+        #expect(byID[subEpic.canonicalID]?.components.filter { $0.signalID == "mod.epic_sub_issue" }.count == 1)
+        #expect(byID[childOfSubEpic.canonicalID]?.components.filter { $0.signalID == "mod.epic_sub_issue" }.count == 1)
+
+        // Non-qualifying cases must NOT receive the boost.
+        for unboosted in [childOfMentionedEpic, childOfClosedEpic, childOfRegularParent, cycleA, cycleB] {
+            #expect(byID[unboosted.canonicalID]?.components.contains { $0.signalID == "mod.epic_sub_issue" } == false)
+        }
     }
 }

@@ -902,4 +902,85 @@ struct GitHubSyncClientTests {
             Issue.record("Expected .modified workspace repositories")
         }
     }
+
+    @Test("GraphQL workspace work query requests and decodes issue labels, issueType, and nested parent chain")
+    func graphQLDecodesIssueEpicMetadataAndParentChain() async throws {
+        let json = """
+            {
+              "data": {
+                "rateLimit": { "cost": 3, "remaining": 4997, "resetAt": "2026-12-06T15:00:00Z" },
+                "authoredPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "assignedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "reviewRequestedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "assignedIssues": {
+                  "pageInfo": { "hasNextPage": false, "endCursor": null },
+                  "nodes": [
+                    {
+                      "__typename": "Issue",
+                      "number": 10,
+                      "title": "Q4 Roadmap",
+                      "url": "https://github.com/acme-org/roadmap/issues/10",
+                      "state": "OPEN",
+                      "updatedAt": "2026-12-06T12:00:00Z",
+                      "repository": { "name": "roadmap", "owner": { "login": "acme-org" } },
+                      "author": { "login": "abraham", "__typename": "User" },
+                      "issueType": { "name": "Epic" },
+                      "labels": { "nodes": [{ "name": "priority" }] },
+                      "parent": null,
+                      "comments": { "nodes": [] }
+                    },
+                    {
+                      "__typename": "Issue",
+                      "number": 42,
+                      "title": "Implement webhook parser",
+                      "url": "https://github.com/acme-org/api/issues/42",
+                      "state": "OPEN",
+                      "updatedAt": "2026-12-06T12:30:00Z",
+                      "repository": { "name": "api", "owner": { "login": "acme-org" } },
+                      "author": { "login": "sara", "__typename": "User" },
+                      "issueType": { "name": "Task" },
+                      "labels": { "nodes": [{ "name": "backend" }] },
+                      "parent": {
+                        "number": 25,
+                        "repository": { "name": "api", "owner": { "login": "acme-org" } },
+                        "parent": {
+                          "number": 10,
+                          "repository": { "name": "roadmap", "owner": { "login": "acme-org" } },
+                          "parent": null
+                        }
+                      },
+                      "comments": { "nodes": [] }
+                    }
+                  ]
+                },
+                "mentionedItems": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] }
+              }
+            }
+            """
+
+        let transport = FakeHTTPTransport(responses: [HTTPResponse(statusCode: 200, body: Data(json.utf8))])
+        let client = GitHubSyncClient(executor: makeExecutor(transport: transport))
+
+        let batch = try await client.fetchWorkspaceWork(
+            scope: .organization(login: "acme-org"), currentUserLogin: "abraham")
+
+        let sentText = String(decoding: try #require(await transport.requests.first?.body), as: UTF8.self)
+        #expect(sentText.contains("issueType"))
+        #expect(sentText.contains("labels(first: 20)"))
+        #expect(sentText.contains("parent {"))
+
+        let epic = try #require(batch.assignedIssues.first { $0.number == 10 })
+        #expect(epic.issueMetadata?.isEpic == true)
+        #expect(epic.issueMetadata?.issueType == "Epic")
+        #expect(epic.issueMetadata?.labels == ["priority"])
+        #expect(epic.issueMetadata?.ancestorIssueIDs.isEmpty == true)
+
+        let subIssue = try #require(batch.assignedIssues.first { $0.number == 42 })
+        #expect(subIssue.issueMetadata?.isEpic == false)
+        #expect(
+            subIssue.issueMetadata?.ancestorIssueIDs == [
+                TaskCanonicalID("issue:acme-org/api#25"),
+                TaskCanonicalID("issue:acme-org/roadmap#10"),
+            ])
+    }
 }

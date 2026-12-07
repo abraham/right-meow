@@ -225,6 +225,7 @@ package struct FocusCardView: View {
         if reason.signalID.contains("ready_to_merge") { return "checkmark.seal.fill" }
         if reason.signalID.contains("review_requested") { return "eye.fill" }
         if reason.signalID.contains("mention") { return "at" }
+        if reason.signalID.contains("epic_sub_issue") { return "list.bullet.indent" }
         return "circle.fill"
     }
 

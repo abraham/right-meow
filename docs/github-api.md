@@ -103,7 +103,7 @@ Each workspace refresh runs **3 independent concurrent source groups** (`async l
   - `reviewThreads(first: 20) { nodes { isResolved } }`
   - `comments(last: 1) { nodes { author { login __typename } updatedAt bodyText } }`
 - **Inline `Issue` Fields Fetched:**
-  - `number`, `title`, `url`, `state`, `updatedAt`, `repository { name owner { login } }`, `author { login __typename }`, `comments(last: 1) { nodes { author { login __typename } updatedAt bodyText } }`
+  - `number`, `title`, `url`, `state`, `updatedAt`, `repository { name owner { login } }`, `author { login __typename }`, `issueType { name }`, `labels(first: 20) { nodes { name } }`, nested `parent { number repository { name owner { login } } }` chain (up to 7 ancestors), `comments(last: 1) { nodes { author { login __typename } updatedAt } }`
 - **Rate Limit Introspection:** Include `rateLimit { cost remaining resetAt }` in every GraphQL query.
 - **Lazy `mergeable == UNKNOWN` Handling:** GitHub computes PR mergeability asynchronously on first read; map `UNKNOWN` to `SignalAvailability.unknown(reason: "computing")` (never treat as a merge conflict) and re-check once if the PR becomes the focused #1 task.
 

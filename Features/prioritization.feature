@@ -39,3 +39,11 @@ Feature: Prioritizing and Deduplicating GitHub Tasks
     Then the focused task should be PR #201
     When I switch the ranking preset to "unblockTeam"
     Then the focused task should be PR #202
+
+  Scenario: Sub-issues of an assigned epic outrank regular assigned issues
+    Given "Personal" contains an open assigned issue #101 "Unrelated cleanup"
+    And "Personal" contains an open assigned epic issue #200 "Q4 Architecture" with label "epic"
+    And "Personal" contains an open assigned sub-issue #201 "Migrate schema" under issue #200
+    When I load the "Personal" workspace
+    Then the focused task should be issue #201
+    And the ranking reasons should include "Epic sub-issue"

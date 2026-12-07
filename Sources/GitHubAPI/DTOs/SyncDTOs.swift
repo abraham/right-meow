@@ -134,6 +134,23 @@ struct CommitChecksConnectionDTO: Decodable {
     let nodes: [CommitWrapperDTO?]
 }
 
+struct LabelConnectionDTO: Decodable {
+    struct LabelNodeDTO: Decodable {
+        let name: String
+    }
+    let nodes: [LabelNodeDTO?]
+}
+
+struct IssueTypeDTO: Decodable {
+    let name: String
+}
+
+final class ParentIssueDTO: Decodable {
+    let number: Int
+    let repository: RepositoryRefDTO
+    let parent: ParentIssueDTO?
+}
+
 struct WorkNodeDTO: Decodable {
     let typeName: String?
     let number: Int?
@@ -153,12 +170,16 @@ struct WorkNodeDTO: Decodable {
     let commits: CommitChecksConnectionDTO?
     let reviewThreads: ReviewThreadConnectionDTO?
     let comments: CommentConnectionDTO?
+    let labels: LabelConnectionDTO?
+    let issueType: IssueTypeDTO?
+    let parent: ParentIssueDTO?
 
     enum CodingKeys: String, CodingKey {
         case typeName = "__typename"
         case number, title, url, state, isDraft, updatedAt, additions, deletions
         case repository, author, mergeable, mergeStateStatus, reviewDecision
         case reviewRequests, commits, reviewThreads, comments
+        case labels, issueType, parent
     }
 }
 

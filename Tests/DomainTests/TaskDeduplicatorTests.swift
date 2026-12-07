@@ -272,4 +272,46 @@ struct TaskDeduplicatorTests {
         let notif = result.first { $0.canonicalID == TaskCanonicalID("notif:thread-a") }
         #expect(notif?.sources == [.unreadNotification(reason: .subscribed), .unreadNotification(reason: .mention)])
     }
+
+    @Test("Merging a GraphQL issue with a notification preserves IssueMetadata regardless of input order")
+    func issueMetadataPreservedAcrossNotificationMerge() async {
+        let metadata = IssueMetadata(
+            labels: ["epic"],
+            issueType: "Epic",
+            ancestorIssueIDs: [TaskCanonicalID("issue:abraham/right-meow#1")]
+        )
+        let gqlIssue = TaskItem(
+            canonicalID: TaskCanonicalID("issue:abraham/right-meow#55"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .issue,
+            number: 55,
+            title: "Ship ranking v2",
+            url: URL(string: "https://github.com/abraham/right-meow/issues/55")!,
+            authorLogin: "abraham",
+            sources: [.assignedIssue],
+            updatedAt: baseTime,
+            issueMetadata: metadata
+        )
+        let notifIssue = TaskItem(
+            canonicalID: TaskCanonicalID("issue:abraham/right-meow#55"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .issue,
+            number: 55,
+            title: "Ship ranking v2",
+            url: URL(string: "https://github.com/abraham/right-meow/issues/55")!,
+            authorLogin: "github",
+            sources: [.unreadNotification(reason: .comment)],
+            updatedAt: baseTime.addingTimeInterval(60),
+            notificationThreadID: "thread-55"
+        )
+
+        let forward = await Task.detached { self.deduplicator.deduplicate([gqlIssue, notifIssue]) }.value
+        let reversed = await Task.detached { self.deduplicator.deduplicate([notifIssue, gqlIssue]) }.value
+
+        #expect(forward.count == 1)
+        #expect(forward[0].issueMetadata == metadata)
+        #expect(reversed[0].issueMetadata == metadata)
+    }
 }

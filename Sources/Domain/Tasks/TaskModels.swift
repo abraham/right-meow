@@ -94,6 +94,32 @@ package struct PRHealth: Equatable, Sendable {
     }
 }
 
+package struct IssueMetadata: Equatable, Sendable {
+    package let labels: [String]
+    package let issueType: String?
+    /// Ordered ancestor chain from immediate parent to root (`[parent, grandparent, ...]`).
+    package let ancestorIssueIDs: [TaskCanonicalID]
+
+    package var parentIssueID: TaskCanonicalID? { ancestorIssueIDs.first }
+
+    package var isEpic: Bool {
+        if let issueType, issueType.caseInsensitiveCompare("epic") == .orderedSame {
+            return true
+        }
+        return labels.contains { $0.caseInsensitiveCompare("epic") == .orderedSame }
+    }
+
+    package init(
+        labels: [String] = [],
+        issueType: String? = nil,
+        ancestorIssueIDs: [TaskCanonicalID] = []
+    ) {
+        self.labels = labels
+        self.issueType = issueType
+        self.ancestorIssueIDs = ancestorIssueIDs
+    }
+}
+
 package enum CopilotSessionState: String, Codable, Equatable, Sendable {
     case queued
     case inProgress = "in_progress"
@@ -123,6 +149,7 @@ package struct TaskItem: Identifiable, Equatable, Sendable {
     package let lastHumanActivityAt: Date?
     package let lastActivityByCurrentUser: Bool
     package let prHealth: PRHealth?
+    package let issueMetadata: IssueMetadata?
     package let copilotState: CopilotSessionState?
     package let linkedPRNumber: Int?
     package let linkedIssueNumber: Int?
@@ -145,6 +172,7 @@ package struct TaskItem: Identifiable, Equatable, Sendable {
         lastHumanActivityAt: Date? = nil,
         lastActivityByCurrentUser: Bool = false,
         prHealth: PRHealth? = nil,
+        issueMetadata: IssueMetadata? = nil,
         copilotState: CopilotSessionState? = nil,
         linkedPRNumber: Int? = nil,
         linkedIssueNumber: Int? = nil,
@@ -166,6 +194,7 @@ package struct TaskItem: Identifiable, Equatable, Sendable {
         self.lastHumanActivityAt = lastHumanActivityAt
         self.lastActivityByCurrentUser = lastActivityByCurrentUser
         self.prHealth = prHealth
+        self.issueMetadata = issueMetadata
         self.copilotState = copilotState
         self.linkedPRNumber = linkedPRNumber
         self.linkedIssueNumber = linkedIssueNumber

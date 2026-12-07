@@ -88,6 +88,7 @@ package actor ActionCoordinator {
                 summary: "Commented on #\(number)",
                 endpoint: "POST /repos/\(task.repoOwner)/\(task.repoName)/issues/\(number)/comments",
                 start: start,
+                webURL: task.url,
                 primarySignalID: primarySignalID
             )
             await markActiveNotificationDoneIfNeeded(for: task, scope: scope)
@@ -99,6 +100,7 @@ package actor ActionCoordinator {
                 summary: "Comment failed on #\(number)",
                 endpoint: "POST /repos/\(task.repoOwner)/\(task.repoName)/issues/\(number)/comments",
                 start: start,
+                webURL: task.url,
                 preservedDraft: body
             )
         }
@@ -141,6 +143,7 @@ package actor ActionCoordinator {
                 summary: "Submitted \(reviewLabel) review on PR #\(number)",
                 endpoint: "POST /repos/\(task.repoOwner)/\(task.repoName)/pulls/\(number)/reviews",
                 start: start,
+                webURL: task.url,
                 primarySignalID: primarySignalID
             )
             await markActiveNotificationDoneIfNeeded(for: task, scope: scope)
@@ -152,6 +155,7 @@ package actor ActionCoordinator {
                 summary: "PR review failed on #\(number)",
                 endpoint: "POST /repos/\(task.repoOwner)/\(task.repoName)/pulls/\(number)/reviews",
                 start: start,
+                webURL: task.url,
                 preservedDraft: body
             )
         }
@@ -206,6 +210,7 @@ package actor ActionCoordinator {
                 summary: "\(isClosing ? "Closed" : "Reopened") \(isPR ? "PR" : "Issue") #\(number)",
                 endpoint: endpoint,
                 start: start,
+                webURL: task.url,
                 primarySignalID: primarySignalID
             )
             if shouldMarkNotificationDone {
@@ -226,6 +231,7 @@ package actor ActionCoordinator {
                 summary: "\(verb) #\(number) failed",
                 endpoint: endpoint,
                 start: start,
+                webURL: task.url,
                 preservedDraft: nil
             )
         }
@@ -272,6 +278,7 @@ package actor ActionCoordinator {
                 summary: "Merged PR #\(number)",
                 endpoint: endpoint,
                 start: start,
+                webURL: task.url,
                 primarySignalID: primarySignalID
             )
             await markActiveNotificationDoneIfNeeded(for: task, scope: scope)
@@ -283,6 +290,7 @@ package actor ActionCoordinator {
                 summary: "Merging #\(number) failed",
                 endpoint: endpoint,
                 start: start,
+                webURL: task.url,
                 preservedDraft: nil
             )
         }
@@ -306,13 +314,15 @@ package actor ActionCoordinator {
                 summary: "Marked notification done (\(task.canonicalID.rawValue))",
                 endpoint: endpoint,
                 start: start,
+                webURL: task.url,
                 primarySignalID: primarySignalID
             )
             await emit(.succeeded(SuccessFeedback(message: "Marked done")))
             await onPostActionAdvance()
         } catch {
             await handleMutationFailure(
-                error, summary: "Mark done failed", endpoint: endpoint, start: start, preservedDraft: nil)
+                error, summary: "Mark done failed", endpoint: endpoint, start: start, webURL: task.url,
+                preservedDraft: nil)
         }
     }
 
@@ -471,6 +481,7 @@ package actor ActionCoordinator {
                 summary: "Assigned Issue #\(number) to Copilot",
                 endpoint: endpoint,
                 start: start,
+                webURL: task.url,
                 primarySignalID: primarySignalID
             )
             await markActiveNotificationDoneIfNeeded(for: task, scope: scope)
@@ -482,6 +493,7 @@ package actor ActionCoordinator {
                 summary: "Copilot assignment failed for #\(number)",
                 endpoint: endpoint,
                 start: start,
+                webURL: task.url,
                 preservedDraft: assignment.customInstructions
             )
         }
@@ -524,6 +536,7 @@ package actor ActionCoordinator {
                 summary: "Started Copilot task in \(owner)/\(repo)",
                 endpoint: endpoint,
                 start: start,
+                webURL: created.url,
                 primarySignalID: nil
             )
             await emit(.succeeded(SuccessFeedback(message: "Started Copilot task")))
@@ -534,6 +547,7 @@ package actor ActionCoordinator {
                 summary: "Starting Copilot task failed",
                 endpoint: endpoint,
                 start: start,
+                webURL: URL(string: "https://github.com/\(owner)/\(repo)"),
                 preservedDraft: request.prompt
             )
         }
@@ -569,7 +583,8 @@ package actor ActionCoordinator {
                 category: .action,
                 summary: "Snoozed \(task.title)",
                 endpointOrAction: "Local.snooze",
-                outcome: .ok
+                outcome: .ok,
+                webURL: task.url
             )
         )
         await onPostActionAdvance()
@@ -683,10 +698,12 @@ package actor ActionCoordinator {
         await observer(newState)
     }
 
+    /// `webURL` links the Activity Log entry to the GitHub page the action touched.
     private func recordActionSuccess(
         summary: String,
         endpoint: String,
         start: ContinuousClock.Instant,
+        webURL: URL?,
         primarySignalID: String?
     ) async {
         let elapsedMs = Self.elapsedMilliseconds(since: start)
@@ -701,7 +718,8 @@ package actor ActionCoordinator {
                 summary: summary,
                 endpointOrAction: endpoint,
                 durationMilliseconds: elapsedMs,
-                outcome: .ok
+                outcome: .ok,
+                webURL: webURL
             )
         )
     }
@@ -721,6 +739,7 @@ package actor ActionCoordinator {
                 summary: "Marked notification done (\(task.canonicalID.rawValue))",
                 endpoint: endpoint,
                 start: start,
+                webURL: task.url,
                 primarySignalID: nil
             )
         } catch {
@@ -734,7 +753,8 @@ package actor ActionCoordinator {
                     httpStatus: httpStatus,
                     durationMilliseconds: Self.elapsedMilliseconds(since: start),
                     outcome: .warning,
-                    redactedDetails: message
+                    redactedDetails: message,
+                    webURL: task.url
                 )
             )
         }
@@ -773,6 +793,7 @@ package actor ActionCoordinator {
         summary: String,
         endpoint: String,
         start: ContinuousClock.Instant,
+        webURL: URL?,
         preservedDraft: String?
     ) async {
         let elapsedMs = Self.elapsedMilliseconds(since: start)
@@ -787,7 +808,8 @@ package actor ActionCoordinator {
                 httpStatus: httpStatus,
                 durationMilliseconds: elapsedMs,
                 outcome: .error,
-                redactedDetails: message
+                redactedDetails: message,
+                webURL: webURL
             )
         )
         await emit(.failed(ActionErrorDisplay(message: message, isRetryable: true), preservedDraft: preservedDraft))

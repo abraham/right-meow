@@ -637,6 +637,6 @@ struct ActionCoordinatorTests {
         #expect(try await cacheDB.loadWorkspaceSnapshot(scope: scope).items.first?.isOpen == false)
         #expect(await advances.count == 1)
         let entries = try await userDB.recentEntries(filter: .actions, limit: 10)
-        #expect(entries.contains { $0.summary == "Merged PR #418" && $0.outcome == .ok })
+        #expect(entries.contains { $0.summary == "Merged PR #418" && $0.outcome == .ok && $0.webURL == pr.url })
     }
 }

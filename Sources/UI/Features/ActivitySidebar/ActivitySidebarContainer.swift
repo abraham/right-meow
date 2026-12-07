@@ -15,6 +15,9 @@ struct ActivitySidebarContainer: View {
             onToggleExpand: { id in
                 store.toggleExpandedActivityEntry(id)
             },
+            onOpenURL: { url in
+                store.send(.openExternalURL(url))
+            },
             onCopyLog: {
                 store.send(.copyActivityLog)
             },

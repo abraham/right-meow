@@ -115,7 +115,8 @@ package actor ActivityCoordinator {
                 httpStatus: trace.statusCode,
                 durationMilliseconds: trace.durationMilliseconds,
                 outcome: outcome,
-                redactedDetails: redactedError
+                redactedDetails: redactedError,
+                webURL: GitHubWebLinks.webURL(forOperation: trace.operation)
             )
         )
     }
@@ -174,8 +175,9 @@ package actor ActivityCoordinator {
             let status = entry.httpStatus.map { " \($0)" } ?? ""
             let latency = entry.durationMilliseconds.map { " (\($0)ms)" } ?? ""
             let details = entry.redactedDetails.map { " — \($0)" } ?? ""
+            let link = entry.webURL.map { " <\($0.absoluteString)>" } ?? ""
             return
-                "[\(ts)] \(entry.outcome.rawValue.uppercased()) \(entry.category.rawValue.uppercased())\(status)\(latency) \(entry.summary)\(details)"
+                "[\(ts)] \(entry.outcome.rawValue.uppercased()) \(entry.category.rawValue.uppercased())\(status)\(latency) \(entry.summary)\(details)\(link)"
         }
         let redactedText = SecretRedactor.redact(lines.joined(separator: "\n"))
         await clipboardCopier.copyString(redactedText)

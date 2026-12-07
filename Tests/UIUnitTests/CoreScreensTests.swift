@@ -1,5 +1,7 @@
+import AppKit
 import Domain
 import Foundation
+import SwiftUI
 import Testing
 import UI
 
@@ -121,5 +123,73 @@ struct CoreScreensTests {
         )
         _ = RootView(store: store)
         #expect(store.snapshot.activeScope == personal)
+    }
+
+    @Test("Signed-in toolbar aligns sync status and action buttons to the trailing edge")
+    @MainActor
+    func signedInToolbarAlignsTrailingControlsRight() throws {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let user = AuthenticatedUser(login: "abraham", displayName: "Abraham")
+        let personal = WorkspaceScope.personal(ownerLogin: "abraham")
+        let store = AppUIStore { _ in }
+        store.commit(
+            AppDisplaySnapshot(
+                auth: .signedIn(user),
+                activeScope: personal,
+                workspaces: [WorkspaceSummary(scope: personal, queuedCount: 0)],
+                workspaceState: .success(
+                    FocusQueueSnapshot(
+                        scopeTitle: personal.displayTitle,
+                        focusedCard: nil,
+                        totalQueuedCount: 0,
+                        nextUpSummary: nil,
+                        snoozedCount: 0
+                    ),
+                    metadata: LoadMetadata(
+                        isRefreshing: false,
+                        partialWarnings: [],
+                        lastUpdated: now,
+                        isFromCache: false
+                    )
+                ),
+                actionState: .idle,
+                activityLog: ActivityLogSnapshot()
+            )
+        )
+
+        let controller = NSHostingController(rootView: RootView(store: store))
+        let window = NSWindow(contentViewController: controller)
+        window.setContentSize(NSSize(width: 900, height: 660))
+        window.toolbarStyle = .unified
+        window.layoutIfNeeded()
+        for _ in 0..<20 {
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+            window.layoutIfNeeded()
+        }
+
+        let toolbar = try #require(window.toolbar)
+        let items = toolbar.items
+        let viewItems = items.compactMap { item -> (isNavigational: Bool, frame: CGRect)? in
+            guard let view = item.view else { return nil }
+            return (item.isNavigational, view.convert(view.bounds, to: nil))
+        }
+
+        let leadingItems = viewItems.filter(\.isNavigational)
+        let trailingItems = viewItems.filter { !$0.isNavigational }
+
+        #expect(items.contains { $0.itemIdentifier == .flexibleSpace })
+        #expect(leadingItems.count == 1)
+        #expect(trailingItems.count == 4)
+
+        let midpoint = window.frame.width / 2
+        for item in leadingItems {
+            #expect(item.frame.maxX < midpoint)
+        }
+        for item in trailingItems {
+            #expect(item.frame.minX > midpoint)
+        }
     }
 }

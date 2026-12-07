@@ -164,6 +164,7 @@ public struct RootView: View {
                         Text(store.snapshot.activeScope?.displayTitle ?? "Workspace")
                             .font(.callout.weight(.medium))
                     }
+                    .padding(.horizontal, 8)
                 }
                 .popover(
                     isPresented: Binding(

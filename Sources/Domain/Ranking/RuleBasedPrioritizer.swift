@@ -183,6 +183,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         var matchedPRBlocker = false
         var matchedWorkflowApproval = false
         var matchedReadyToMerge = false
+        var matchedDraftReadyForReview = false
         if item.kind == .pullRequest && item.isOpen,
             let count = item.prHealth?.workflowsAwaitingApprovalCount,
             count > 0
@@ -255,6 +256,26 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
                     ))
             }
         }
+        if item.kind == .pullRequest && item.isOpen && isDraft,
+            let health = item.prHealth,
+            health.checksState == .known(.passing),
+            health.mergeableState != .known(.conflicting),
+            health.reviewDecision != .known(.changesRequested),
+            !matchedWorkflowApproval,
+            item.copilotState != .queued && item.copilotState != .inProgress,
+            isUserPR || item.copilotState != nil || item.sources.contains(.ownedRepository)
+        {
+            matchedDraftReadyForReview = true
+            let shipBoost: Double = (policy.preset == .shipMyPRs) ? 15 : 0
+            signals.append(
+                SignalMatch(
+                    signalID: "pr.draft.ready_for_review",
+                    weight: 58 + shipBoost,
+                    badgeText: "Draft CI passing",
+                    severity: .high,
+                    category: .prShip
+                ))
+        }
 
         // 3. PR Review Requests (open, non-draft)
         let hasDirectReview = item.sources.contains(.reviewRequestedDirectly)
@@ -312,7 +333,9 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
                     category: .assigned
                 ))
         }
-        if item.kind == .pullRequest && item.isOpen && item.sources.contains(.assignedPR) && !matchedPRBlocker {
+        if item.kind == .pullRequest && item.isOpen && item.sources.contains(.assignedPR) && !matchedPRBlocker
+            && !matchedDraftReadyForReview
+        {
             signals.append(
                 SignalMatch(
                     signalID: "pr.assigned.open",
@@ -328,6 +351,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             if item.kind == .pullRequest,
                 !matchedPRBlocker,
                 !matchedReadyToMerge,
+                !matchedDraftReadyForReview,
                 !hasDirectReview,
                 !hasTeamReview,
                 !item.sources.contains(.assignedPR)
@@ -431,6 +455,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             matchedPRBlocker: matchedPRBlocker,
             matchedWorkflowApproval: matchedWorkflowApproval,
             matchedReadyToMerge: matchedReadyToMerge,
+            matchedDraftReadyForReview: matchedDraftReadyForReview,
             isEpicSubIssue: isEpicSubIssue,
             securityOrBounty: securityOrBounty
         )
@@ -598,6 +623,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         matchedPRBlocker: Bool,
         matchedWorkflowApproval: Bool,
         matchedReadyToMerge: Bool,
+        matchedDraftReadyForReview: Bool,
         isEpicSubIssue: Bool,
         securityOrBounty: SecurityOrBountyMatch?
     ) -> [ScoreComponent] {
@@ -667,8 +693,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
                 ))
         }
 
-        // 4. Draft PR dampener (-35; skipped when CI workflows are stalled awaiting maintainer approval)
-        if item.prHealth?.isDraft == true && !matchedWorkflowApproval {
+        // 4. Draft PR dampener (-35; skipped when CI is passing and ready to mark ready, or workflows await approval)
+        if item.prHealth?.isDraft == true && !matchedWorkflowApproval && !matchedDraftReadyForReview {
             result.append(
                 ScoreComponent(
                     signalID: "mod.draft_pr",
@@ -717,7 +743,9 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             || item.copilotState == .completed
             || item.copilotState == .failed
             || item.copilotState == .timedOut
-        if item.lastActivityByCurrentUser && !matchedPRBlocker && !matchedReadyToMerge && !hasActionableCopilot {
+        if item.lastActivityByCurrentUser && !matchedPRBlocker && !matchedReadyToMerge && !matchedDraftReadyForReview
+            && !hasActionableCopilot
+        {
             result.append(
                 ScoreComponent(
                     signalID: "mod.self_last_actor",

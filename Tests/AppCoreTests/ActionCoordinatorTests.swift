@@ -3,6 +3,7 @@ import Testing
 import Domain
 import GitHubAPI
 import Storage
+import TestSupport
 import AppCore
 
 private actor StubActionClient: GitHubActionProviding {
@@ -81,6 +82,44 @@ private actor StubCapabilitySyncClient: GitHubSyncProviding {
     }
     func fetchWorkspaceRepositories(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<[RepositorySummary]> { .notModified }
     func fetchRepoBranches(owner: String, repo: String, validator: HTTPValidator?) async throws -> ConditionalResponse<[String]> { .notModified }
+}
+
+private struct StoreWriteFailure: Error, LocalizedError {
+    var errorDescription: String? { "disk I/O error" }
+}
+
+/// In-memory user state that fails snooze/unsnooze writes for selected tasks.
+private actor PartiallyFailingUserStateStore: UserStateStore {
+    private let base = InMemoryUserStateStore()
+    private let failingIDs: Set<TaskCanonicalID>
+
+    init(failingIDs: Set<TaskCanonicalID>) {
+        self.failingIDs = failingIDs
+    }
+
+    func seedSnooze(_ id: TaskCanonicalID, scope: WorkspaceScope, until: Date, now: Date) async throws {
+        try await base.snooze(canonicalID: id, scope: scope, title: id.rawValue, until: until, now: now)
+    }
+
+    func activeSnoozes(scope: WorkspaceScope, now: Date) async throws -> [SnoozedTask] {
+        try await base.activeSnoozes(scope: scope, now: now)
+    }
+
+    func allActiveSnoozes(now: Date) async throws -> [SnoozedTask] {
+        try await base.allActiveSnoozes(now: now)
+    }
+
+    func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date, now: Date) async throws {
+        if failingIDs.contains(canonicalID) { throw StoreWriteFailure() }
+        try await base.snooze(canonicalID: canonicalID, scope: scope, title: title, until: until, now: now)
+    }
+
+    func unsnooze(canonicalID: TaskCanonicalID) async throws {
+        if failingIDs.contains(canonicalID) { throw StoreWriteFailure() }
+        try await base.unsnooze(canonicalID: canonicalID)
+    }
+
+    func recordRankingDiagnostic(signalID: String, event: DiagnosticEvent, now: Date) async throws {}
 }
 
 private actor AdvanceCounter {
@@ -304,5 +343,49 @@ struct ActionCoordinatorTests {
         let entry = try #require(try await userDB.recentEntries(filter: .errors, limit: 10).first)
         #expect(entry.summary == "Starting Copilot task failed")
         #expect(entry.endpointOrAction == "Local.validation")
+    }
+
+    @Test("Failed snooze and partially failed Wake All report errors instead of logging success")
+    func snoozeWriteFailuresAreReported() async throws {
+        let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let logDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let issue = makeIssue()
+        let otherID = TaskCanonicalID("issue:acme-org/payments#900")
+        let userState = PartiallyFailingUserStateStore(failingIDs: [issue.canonicalID])
+        let advances = AdvanceCounter()
+        let coordinator = ActionCoordinator(
+            actionClient: StubActionClient(),
+            syncClient: StubCapabilitySyncClient(capability: RepoCapability(repoFullName: "acme-org/payments", copilotAvailable: true)),
+            cacheStore: cacheDB,
+            validatorStore: cacheDB,
+            userStateStore: userState,
+            activityLogStore: logDB,
+            onPostActionAdvance: { await advances.increment() },
+            now: { self.now }
+        )
+
+        await coordinator.snooze(task: issue, scope: scope, until: now.addingTimeInterval(3_600))
+        guard case .failed(let snoozeError, _) = await coordinator.currentState() else {
+            Issue.record("Expected snooze failure to surface as .failed")
+            return
+        }
+        #expect(snoozeError.message.contains("Couldn't snooze"))
+        #expect(await advances.count == 0)
+        let logged = try await logDB.recentEntries(filter: .all, limit: 10)
+        #expect(logged.contains { $0.endpointOrAction == "Local.snooze" && $0.outcome == .error })
+        #expect(!logged.contains { $0.endpointOrAction == "Local.snooze" && $0.outcome == .ok })
+
+        await coordinator.resetToIdle()
+        try await userState.seedSnooze(issue.canonicalID, scope: scope, until: now.addingTimeInterval(3_600), now: now)
+        try await userState.seedSnooze(otherID, scope: scope, until: now.addingTimeInterval(3_600), now: now)
+        await coordinator.unsnoozeAll()
+
+        guard case .failed(let wakeError, _) = await coordinator.currentState() else {
+            Issue.record("Expected partial Wake All failure to surface as .failed")
+            return
+        }
+        #expect(wakeError.message.contains("Couldn't wake 1 of 2"))
+        #expect(await advances.count == 1)
+        #expect(try await userState.allActiveSnoozes(now: now).map(\.canonicalID) == [issue.canonicalID])
     }
 }

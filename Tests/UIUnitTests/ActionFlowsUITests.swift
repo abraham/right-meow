@@ -317,6 +317,40 @@ struct ActionFlowsUITests {
         #expect(store.inlineComposer?.draftText == "In-progress comment")
     }
 
+    @Test("Failures no overlay renders (snooze, Settings actions) surface as a banner; composer failures stay in the composer")
+    @MainActor
+    func unhandledActionFailureBanner() {
+        let store = AppUIStore { _ in }
+        let prCard = makeCard(kind: .pullRequest, number: 418)
+        func commit(_ actionState: ActionState) {
+            store.commit(
+                AppDisplaySnapshot(
+                    auth: .signedIn(AuthenticatedUser(login: "abraham")),
+                    activeScope: .organization(login: "acme-org"),
+                    workspaces: [],
+                    workspaceState: .initial,
+                    actionState: actionState,
+                    activityLog: ActivityLogSnapshot()
+                )
+            )
+        }
+        let snoozeError = ActionErrorDisplay(message: "Couldn't snooze “Fix race”: disk I/O error")
+
+        store.send(.snoozeFocusedTask(taskID: prCard.id, until: Date(timeIntervalSince1970: 1_700_003_600)))
+        commit(.failed(snoozeError, preservedDraft: nil))
+        #expect(store.unhandledActionFailure == snoozeError)
+
+        commit(.idle)
+        store.openInlineComposer(for: prCard, mode: .commentOnly)
+        store.send(.submitComment(taskID: prCard.id, body: "Draft"))
+        commit(.failed(ActionErrorDisplay(message: "HTTP 422"), preservedDraft: "Draft"))
+        #expect(store.unhandledActionFailure == nil)
+
+        store.send(.signOut)
+        commit(.failed(ActionErrorDisplay(message: "Couldn't remove your GitHub token"), preservedDraft: nil))
+        #expect(store.unhandledActionFailure?.message == "Couldn't remove your GitHub token")
+    }
+
     @Test("Copilot delegation handles probe errors, retry, repo switches, standalone repo loading, and branches")
     @MainActor
     func copilotErrorRetryRepoSwitchAndStandalone() {

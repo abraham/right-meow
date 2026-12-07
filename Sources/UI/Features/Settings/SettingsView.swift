@@ -87,9 +87,21 @@ public struct SettingsView: View {
                 Text("Clearing cache removes cached GitHub API data and artifacts while keeping your snoozes and preferences.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                failureNotice
             }
         }
         .formStyle(.grouped)
+    }
+
+    /// Failed Settings actions (sign out, clear cache, wake all) would otherwise only show in the main window.
+    @ViewBuilder
+    private var failureNotice: some View {
+        if let failure = store.unhandledActionFailure {
+            Label(failure.message, systemImage: "exclamationmark.triangle.fill")
+                .font(.caption)
+                .foregroundStyle(Theme.blocker)
+                .textSelection(.enabled)
+        }
     }
 
     // MARK: - Ranking Tab
@@ -184,6 +196,7 @@ public struct SettingsView: View {
                     .controlSize(.small)
                 }
             }
+            failureNotice
 
             if store.snoozedItems.isEmpty {
                 Spacer()

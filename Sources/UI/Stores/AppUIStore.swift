@@ -108,6 +108,17 @@ public final class AppUIStore {
         return .idle
     }
 
+    /// A failed action that no open overlay renders (snooze, mark read, sign out, clear cache, ...), shown as a banner.
+    public var unhandledActionFailure: ActionErrorDisplay? {
+        guard case .failed(let error, _) = actionState else { return nil }
+        switch activeActionOverlay {
+        case nil, .cardInlineAction:
+            return error
+        case .inlineComposer, .closeReopen, .copilotDelegation:
+            return nil
+        }
+    }
+
     public var isSubmittingAction: Bool {
         if case .submitting = actionState {
             return true
@@ -445,6 +456,8 @@ public final class AppUIStore {
             activeActionOverlay = .copilotDelegation
         case .markNotificationRead:
             activeActionOverlay = .cardInlineAction
+        case .snoozeFocusedTask, .unsnoozeTask, .unsnoozeAll, .signOut, .clearLocalCache, .clearActivityLog, .openExternalURL:
+            activeActionOverlay = nil
         case .resetActionState:
             activeActionOverlay = nil
         default:

@@ -87,7 +87,13 @@ public struct RootView: View {
                     )
             }
             .overlay(alignment: .bottom) {
-                Group {
+                VStack(spacing: 10) {
+                    if let failure = store.unhandledActionFailure {
+                        ActionFailureBanner(error: failure) {
+                            store.send(.resetActionState)
+                        }
+                        .transition(Motion.bannerTransition(reduceMotion: effectiveReduceMotion))
+                    }
                     if let toast = store.undoReopenToast {
                         UndoReopenToastView(
                             toast: toast,
@@ -99,11 +105,13 @@ public struct RootView: View {
                                 store.dismissUndoReopenToast()
                             }
                         )
-                        .padding(.bottom, 48)
                         .transition(Motion.bannerTransition(reduceMotion: effectiveReduceMotion))
                     }
                 }
+                .padding(.bottom, 48)
+                .padding(.horizontal, 24)
                 .animation(Motion.resolve(Motion.snap, reduceMotion: effectiveReduceMotion), value: store.undoReopenToast)
+                .animation(Motion.resolve(Motion.snap, reduceMotion: effectiveReduceMotion), value: store.unhandledActionFailure)
             }
         .sheet(
             isPresented: Binding(

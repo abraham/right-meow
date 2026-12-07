@@ -418,7 +418,7 @@ public protocol ClipboardCopying: Sendable {
 1. **Mandatory Redaction in `ActivityLogStore`:** Before persisting any log entry, run a centralized redactor that strips/replaces `Authorization` headers, `Bearer ...`, `gho_`/`ghp_`/`ghu_`/`github_pat_` token prefixes, and cookie values with `[REDACTED]`.
 2. **Account Isolation & Sign-Out Wipe:**
    - Store `account_login` on cached data; if the authenticated user changes, automatically run `purgeAllCachedData()`, `HTTPValidatorStore.purgeAll()`, and `ArtifactBlobStore.purgeAll()` before loading the new account.
-   - Sign-out clears Keychain, wipes `~/Library/Caches/RightMeow/`, and optionally clears `activity_log` & `snoozed_tasks`.
+   - Sign-out clears Keychain, wipes `~/Library/Caches/RightMeow/`, and optionally clears `activity_log` & `snoozed_tasks`. A failed purge or Keychain removal aborts the sign-out (or account switch) and is reported to the user rather than ignored.
 3. **Filesystem Permissions:** Create database files and the `blobs/` directory with POSIX mode `0600` / `0700` (owner-only).
 4. **Database Corruption Self-Healing:**
    - **`github-cache.sqlite`:** If SQLite fails integrity check or migration fails, delete the file + WAL/SHM sidecars + `blobs/`, recreate a fresh schema, log a warning to Activity Log, and trigger a clean full sync. The user sees a brief loading skeleton, never a crash.

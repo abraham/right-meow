@@ -67,8 +67,85 @@ private actor RecordingSystemIO: URLOpening, ClipboardCopying {
     }
 }
 
+private struct PurgeFailure: Error {}
+
+/// Blob store whose `purgeAll()` fails, to exercise privacy-critical purge paths.
+private actor PurgeFailingBlobStore: ArtifactBlobStore {
+    private(set) var purgeAttempts = 0
+
+    func readBlob(key: String, now: Date) async throws -> Data? { nil }
+    func writeBlob(_ data: Data, kind: ArtifactKind, contentType: String, ttl: TimeInterval, now: Date) async throws -> String {
+        UUID().uuidString
+    }
+    func enforceSizeLimit(maxBytes: Int) async throws {}
+    func purgeAll() async throws {
+        purgeAttempts += 1
+        throw PurgeFailure()
+    }
+}
+
 @Suite("AuthCoordinator Tests")
 struct AuthCoordinatorTests {
+    @Test("Account switch stops before saving the new token, and sign-out keeps the user signed in, when cached data can't be purged")
+    func purgeFailuresAreNotSilent() async throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let abraham = AuthenticatedUser(login: "abraham")
+        let challenge = DeviceCodeChallenge(
+            deviceCode: "dev-3",
+            userCode: "PURG-EFAIL",
+            verificationURI: URL(string: "https://github.com/login/device")!,
+            expiresAt: now.addingTimeInterval(900),
+            pollIntervalSeconds: 1
+        )
+        let authClient = MockAuthClient(
+            challenge: challenge,
+            pollQueue: [.authorized(accessToken: "test-octocat-token", scopes: ["repo"])],
+            userToReturn: AuthenticatedUserResult(user: AuthenticatedUser(login: "octocat"), grantedScopes: ["repo"])
+        )
+        let tokenStore = InMemoryTokenStore(
+            initialSession: AuthSession(accessToken: "test-abraham-token", user: abraham, scopes: ["repo"], createdAt: now)
+        )
+        let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let blobStore = PurgeFailingBlobStore()
+        let sysIO = RecordingSystemIO()
+        let coordinator = AuthCoordinator(
+            authClient: authClient,
+            tokenStore: tokenStore,
+            cacheStore: cacheDB,
+            validatorStore: cacheDB,
+            blobStore: blobStore,
+            activityLogStore: userDB,
+            urlOpener: sysIO,
+            clipboardCopier: sysIO,
+            sleep: { _ in },
+            now: { now }
+        )
+        _ = await coordinator.bootstrap()
+
+        // Sign-out: purge fails -> throws, user stays signed in, token is kept.
+        await #expect(throws: LocalDataRemovalError.self) {
+            try await coordinator.signOut()
+        }
+        #expect(await coordinator.currentState() == .signedIn(abraham))
+        #expect(try await tokenStore.loadSession()?.user.login == "abraham")
+
+        // Account switch to @octocat: purge fails -> sign-in stops visibly and @octocat's token is never saved.
+        await coordinator.handleUnauthorized(reason: .tokenExpiredOrRevoked)
+        await coordinator.startDeviceSignIn()
+        await coordinator.waitForPollingCompletion()
+
+        guard case .verifyingDevice(_, .failed(let message)) = await coordinator.currentState() else {
+            Issue.record("Expected device flow to fail visibly, got \(await coordinator.currentState())")
+            return
+        }
+        #expect(message.contains("previous account"))
+        #expect(try await tokenStore.loadSession()?.user.login == "abraham")
+        #expect(await blobStore.purgeAttempts == 2)
+        let errors = try await userDB.recentEntries(filter: .errors, limit: 10)
+        #expect(errors.contains { $0.endpointOrAction == "AuthCoordinator.accountSwitch" })
+    }
+
     @Test("Device flow honors slow_down backoff, saves session, and exposes copy/open helpers")
     func deviceFlowWithSlowDown() async throws {
         let now = Date(timeIntervalSince1970: 1_700_000_000)

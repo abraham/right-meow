@@ -197,9 +197,9 @@ public actor ActivityCoordinator {
         await clipboardCopier.copyString(redactedText)
     }
 
-    public func clearAll() async {
+    public func clearAll() async throws {
         assertNotMainThread()
-        try? await activityLogStore.clearAll()
+        try await activityLogStore.clearAll()
         totalEntryCount = 0
         warningOrErrorCount = 0
         await observer(

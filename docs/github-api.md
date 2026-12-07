@@ -32,12 +32,11 @@ GitHubAPI/
 ├── Auth/
 │   └── GitHubAuthClient.swift         // OAuth Device Flow + /user + /user/orgs
 ├── Clients/
-│   ├── GitHubSyncClient.swift         // Scoped workspace reads + focused item enrichment + Copilot capability
+│   ├── GitHubSyncClient.swift         // Batched GraphQL work discovery (+ConditionalFeeds, +Enrichment extensions)
 │   └── GitHubActionClient.swift       // All v1 in-app write actions
-├── GraphQL/
-│   ├── WorkspaceWorkQuery.graphql     // Aliased search query for PRs, issues, reviews, mentions + PRHealth
-│   ├── FocusedPRDetailQuery.graphql   // Deeper check runs & latest comments for focused #1 PR
-│   └── RepoCopilotCapability.graphql  // suggestedActors(capabilities: [CAN_BE_ASSIGNED])
+├── Queries/
+│   └── GitHubGraphQLQueries.swift     // WorkspaceWorkQuery (aliased search + PRHealth), single-alias pagination,
+│                                      // RepoCopilotCapability (suggestedActors(capabilities: [CAN_BE_ASSIGNED]))
 ├── DTOs/                              // Decodable wire structs (internal only; never leaked)
 ├── Mappers/                           // Pure DTO -> Domain / NormalizedSourceItem mappers
 └── Errors/

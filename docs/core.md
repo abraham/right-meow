@@ -22,11 +22,11 @@
 
 ```text
 AppCore/
-├── AppContainer.swift                // Assembles coordinators from injected protocols + AppConfiguration
+├── AppContainer.swift                // Assembles coordinators; +Intents routes AppIntent by area, +StateUpdates merges state
 ├── AppLifecycleEvent.swift           // .didBecomeActive, .didResignActive, .didWakeFromSleep, .networkChanged, .willTerminate
 ├── Coordinators/
 │   ├── AuthCoordinator.swift         // Device Flow sign-in, token bootstrap, mid-session 401 recovery, sign-out wipe
-│   ├── WorkspaceCoordinator.swift    // Scope selection, SWR sync, epoch cancellation, ranking, focused-#1 enrichment
+│   ├── WorkspaceCoordinator.swift    // Scope selection & epochs; +Sync, +Ranking, +Enrichment, +SyncFailures extensions
 │   ├── ActionCoordinator.swift       // ActionState machine, focus pin, GitHub mutations, write-through cache patches
 │   ├── SyncScheduler.swift           // Clock-driven polling, wake/foreground debounce, snooze wake checks
 │   └── ActivityCoordinator.swift     // Unified trace bus -> ActivityLogStore + on-demand sidebar stream

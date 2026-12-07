@@ -200,6 +200,14 @@ public final class AppUIStore {
         isRetryingStartup = false
     }
 
+    /// Opens the Activity Log sidebar filtered to errors and warnings.
+    public func openActivityLogErrors() {
+        send(.selectActivityFilter(.errors))
+        if !isActivitySidebarVisible {
+            send(.toggleSidebar)
+        }
+    }
+
     public func dismissWarnings(signature: String) {
         dismissedWarningSignature = signature
     }

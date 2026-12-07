@@ -74,57 +74,65 @@ extension AppDependencies {
     public static let clientIDInfoPlistKey = "RightMeowGitHubClientID"
 
     /// Production wiring: Keychain, on-disk SQLite stores, and real macOS I/O.
+    /// Throws instead of falling back to in-memory storage, which would silently lose sign-in and history.
     public static func production(
+        paths: StoragePaths? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         bundleClientID: String? = Bundle.main.object(forInfoDictionaryKey: AppDependencies.clientIDInfoPlistKey) as? String
-    ) -> AppDependencies {
+    ) throws(StorageStartupError) -> AppDependencies {
         let clientID = resolveOAuthClientID(
             environmentValue: environment[clientIDEnvironmentKey],
             bundleValue: bundleClientID
         )
         let configuration = AppConfiguration(oauthClientID: clientID, isUITesting: false)
 
-        let cacheStore: any GitHubCacheStore
-        let validatorStore: any HTTPValidatorStore
-        let blobStore: any ArtifactBlobStore
-        let userStateStore: any UserStateStore
-        let activityLogStore: any ActivityLogStore
-        let tokenStore: any TokenStore
-
-        if let paths = try? StoragePaths.macOSDefault(),
-           let userDB = try? UserStateDatabase(databaseURL: paths.userStateDatabaseURL),
-           let cacheDB = try? GitHubCacheDatabase(
-               databaseURL: paths.githubCacheDatabaseURL,
-               blobsDirectoryURL: paths.artifactBlobsDirectoryURL
-           ),
-           let diskBlobs = try? DiskArtifactBlobStore(
-               blobsDirectoryURL: paths.artifactBlobsDirectoryURL,
-               cacheDatabase: cacheDB
-           ) {
-            cacheStore = cacheDB
-            validatorStore = cacheDB
-            blobStore = diskBlobs
-            userStateStore = userDB
-            activityLogStore = userDB
-            tokenStore = KeychainTokenStore()
+        let storagePaths: StoragePaths
+        if let paths {
+            storagePaths = paths
         } else {
-            cacheStore = InMemoryGitHubCacheStore()
-            validatorStore = InMemoryHTTPValidatorStore()
-            blobStore = InMemoryArtifactBlobStore()
-            userStateStore = InMemoryUserStateStore()
-            activityLogStore = InMemoryActivityLogStore()
-            tokenStore = InMemoryTokenStore()
+            do {
+                storagePaths = try StoragePaths.macOSDefault()
+            } catch {
+                throw StorageStartupError(component: .storageLocation, location: nil, underlying: error)
+            }
+        }
+
+        let userDB: UserStateDatabase
+        do {
+            userDB = try UserStateDatabase(databaseURL: storagePaths.userStateDatabaseURL)
+        } catch {
+            throw StorageStartupError(component: .userState, location: storagePaths.userStateDatabaseURL, underlying: error)
+        }
+
+        let cacheDB: GitHubCacheDatabase
+        do {
+            cacheDB = try GitHubCacheDatabase(
+                databaseURL: storagePaths.githubCacheDatabaseURL,
+                blobsDirectoryURL: storagePaths.artifactBlobsDirectoryURL
+            )
+        } catch {
+            throw StorageStartupError(component: .githubCache, location: storagePaths.githubCacheDatabaseURL, underlying: error)
+        }
+
+        let blobStore: DiskArtifactBlobStore
+        do {
+            blobStore = try DiskArtifactBlobStore(
+                blobsDirectoryURL: storagePaths.artifactBlobsDirectoryURL,
+                cacheDatabase: cacheDB
+            )
+        } catch {
+            throw StorageStartupError(component: .artifactBlobs, location: storagePaths.artifactBlobsDirectoryURL, underlying: error)
         }
 
         return AppDependencies(
             configuration: configuration,
             transport: URLSessionHTTPTransport(),
-            cacheStore: cacheStore,
-            validatorStore: validatorStore,
+            cacheStore: cacheDB,
+            validatorStore: cacheDB,
             blobStore: blobStore,
-            userStateStore: userStateStore,
-            activityLogStore: activityLogStore,
-            tokenStore: tokenStore,
+            userStateStore: userDB,
+            activityLogStore: userDB,
+            tokenStore: KeychainTokenStore(),
             preferencesStore: UserDefaultsPreferencesStore(suiteName: preferencesSuiteName),
             urlOpener: SystemURLOpener(),
             clipboardCopier: SystemClipboardCopier()

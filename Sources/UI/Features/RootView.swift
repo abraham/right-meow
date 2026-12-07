@@ -19,38 +19,51 @@ public struct RootView: View {
 
     public var body: some View {
         Group {
-            switch store.auth {
-            case .unknown:
-                ProgressView("Starting Right Meow...")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .signedOut:
-                OnboardingView {
-                    store.send(.startDeviceSignIn)
-                }
-            case .verifyingDevice(let challenge, let pollStatus):
-                DeviceVerificationView(
-                    challenge: challenge,
-                    pollStatus: pollStatus,
-                    didCopyCode: store.didRecentlyCopyDeviceCode,
-                    onCopyCode: { store.send(.copyDeviceCode) },
-                    onOpenBrowser: { store.send(.openDeviceVerificationPage) },
-                    onRequestNewCode: { store.send(.startDeviceSignIn) },
-                    onCancel: { store.send(.cancelSignIn) }
+            if let failure = store.startupFailure {
+                StartupFailureView(
+                    failure: failure,
+                    isRetrying: store.isRetryingStartup,
+                    onRetry: { store.send(.retryStartup) }
                 )
-            case .reauthenticationRequired(let previousUser, let reason):
-                ReauthenticationView(
-                    previousUser: previousUser,
-                    reason: reason,
-                    onReauthenticate: { store.send(.startDeviceSignIn) },
-                    onSignOut: { store.send(.signOut) }
-                )
-            case .signedIn:
-                authenticatedShell
+            } else {
+                authStage
             }
         }
         .environment(\.animationsEnabled, store.preferences.animationsEnabled)
         .frame(minWidth: 700, minHeight: 540)
         .toolbar(removing: .title)
+    }
+
+    @ViewBuilder
+    private var authStage: some View {
+        switch store.auth {
+        case .unknown:
+            ProgressView("Starting Right Meow...")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .signedOut:
+            OnboardingView {
+                store.send(.startDeviceSignIn)
+            }
+        case .verifyingDevice(let challenge, let pollStatus):
+            DeviceVerificationView(
+                challenge: challenge,
+                pollStatus: pollStatus,
+                didCopyCode: store.didRecentlyCopyDeviceCode,
+                onCopyCode: { store.send(.copyDeviceCode) },
+                onOpenBrowser: { store.send(.openDeviceVerificationPage) },
+                onRequestNewCode: { store.send(.startDeviceSignIn) },
+                onCancel: { store.send(.cancelSignIn) }
+            )
+        case .reauthenticationRequired(let previousUser, let reason):
+            ReauthenticationView(
+                previousUser: previousUser,
+                reason: reason,
+                onReauthenticate: { store.send(.startDeviceSignIn) },
+                onSignOut: { store.send(.signOut) }
+            )
+        case .signedIn:
+            authenticatedShell
+        }
     }
 
     private var authenticatedShell: some View {

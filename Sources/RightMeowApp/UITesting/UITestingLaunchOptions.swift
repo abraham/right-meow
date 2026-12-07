@@ -20,6 +20,16 @@ enum UITestingScenario: String, CaseIterable, Sendable {
     case copilotUnavailable = "copilot-unavailable"
     /// 8. Rapid triage (`Skip →` repeated) and Reduce Motion mode remain responsive without blocking input.
     case rapidTriage = "rapid-triage"
+    /// 9. Local storage fails to open on first launch: the recovery screen renders, and Try Again continues to Onboarding.
+    case storageUnavailable = "storage-unavailable"
+
+    /// Scenarios that launch with a saved GitHub session.
+    var startsSignedIn: Bool {
+        switch self {
+        case .onboarding, .storageUnavailable: false
+        default: true
+        }
+    }
 }
 
 struct UITestingLaunchOptions: Equatable, Sendable {

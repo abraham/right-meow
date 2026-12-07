@@ -55,7 +55,7 @@ Cucumber scenarios live in `Features/*.feature` and execute against a fresh, iso
 - Real `Domain` deduplicator & prioritization engine
 - Real `GitHubAPI` REST/GraphQL clients & mappers over `MockHTTPTransport`
 - Real `Storage` (`:memory:` `github-cache.sqlite` + `:memory:` `user-state.sqlite` + temp blob dir)
-- Injectable `TestClock` and `InMemoryTokenStore`
+- Injectable `TestClock` and `InMemoryTokenStore` (from the `TestSupport` target; caches use `GitHubCacheDatabase(inMemory:)`)
 
 *Why target `AppCore` rather than driving every Cucumber scenario through macOS `XCUITest`?*
 - Tests the real vertical slice (wire JSON decoding → SQLite transactions → ranking rules → `AsyncState`/`ActionState` transitions → redacted Activity Log) in milliseconds.
@@ -203,7 +203,7 @@ Feature: Taking GitHub actions and delegating to Copilot in-app
 
 ## 4. UI Smoke Suite (`XCUITest`)
 
-Keep `XCUITest` intentionally small (5–8 high-signal scenarios) so it validates real macOS `.app` wiring without slowing down PRs:
+Keep `XCUITest` intentionally small (5–9 high-signal scenarios) so it validates real macOS `.app` wiring without slowing down PRs:
 - Launch `RightMeow.app` with `--uitesting --scenario=<name>` to inject `MockHTTPTransport`, an ephemeral temporary storage directory, and a deterministic pre-seeded auth/cache state.
 - **Required smoke scenarios:**
   1. Unauthenticated launch shows Onboarding + scope explanation; clicking Sign In transitions to the Device Flow verification view.
@@ -214,6 +214,7 @@ Keep `XCUITest` intentionally small (5–8 high-signal scenarios) so it validate
   6. Snooze popover transitions smoothly to the next queued task (or Empty / All Caught Up view).
   7. Copilot delegation sheet renders both available and `suggestedActors`-unavailable fallback states.
   8. Rapid triage (`Skip →` repeated) and `accessibilityReduceMotion` mode remain responsive without blocking input.
+  9. Local storage that can't be opened shows the recovery screen (never an in-memory fallback); `Try Again` continues to Onboarding.
 
 ---
 

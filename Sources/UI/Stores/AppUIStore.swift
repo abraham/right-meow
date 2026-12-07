@@ -3,6 +3,7 @@ public import Observation
 public import Domain
 
 public enum UIIntent: Equatable, Sendable {
+    case retryStartup
     case startDeviceSignIn
     case cancelSignIn
     case copyDeviceCode
@@ -53,6 +54,8 @@ public final class AppUIStore {
     public private(set) var isActivitySidebarVisible: Bool = false
     public private(set) var preferences: AppPreferences = .default
     public private(set) var activeActionOverlay: ActiveActionOverlay?
+    public private(set) var startupFailure: StartupFailureDisplay?
+    public private(set) var isRetryingStartup: Bool = false
 
     public var dismissedWarningSignature: String?
     public var isWorkspaceSwitcherPresented: Bool = false
@@ -178,6 +181,12 @@ public final class AppUIStore {
         } else if newSnapshot.actionState == .idle && activeActionOverlay != nil {
             activeActionOverlay = nil
         }
+    }
+
+    /// Shows (or clears, when `nil`) the full-window storage recovery screen.
+    public func presentStartupFailure(_ failure: StartupFailureDisplay?) {
+        startupFailure = failure
+        isRetryingStartup = false
     }
 
     public func dismissWarnings(signature: String) {
@@ -422,6 +431,8 @@ public final class AppUIStore {
 
     public func send(_ intent: UIIntent) {
         switch intent {
+        case .retryStartup:
+            isRetryingStartup = true
         case .copyDeviceCode, .openDeviceVerificationPage:
             markDeviceCodeCopied()
         case .copyActivityLog:

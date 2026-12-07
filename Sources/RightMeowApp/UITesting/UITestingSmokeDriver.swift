@@ -89,11 +89,27 @@ enum UITestingSmokeDriver {
             let hostingView = NSHostingView(rootView: RootView(store: store))
             hostingView.frame = NSRect(x: 0, y: 0, width: 960, height: 680)
 
-            let dependencies = await AppDependencies.forLaunch(launchOptions)
-            await bridge.start(with: dependencies, attaching: store)
+            await bridge.start(attaching: store) {
+                try await AppDependencies.forLaunch(launchOptions)
+            }
             renderPass(hostingView)
 
             switch scenario {
+            case .storageUnavailable:
+                try await waitUntil("storage recovery screen") { store.startupFailure != nil }
+                renderPass(hostingView)
+                guard store.snapshot.auth == .unknown else {
+                    throw SmokeAssertionError.failed("App started despite storage failure: \(store.snapshot.auth)")
+                }
+                checks.append("Rendered storage recovery screen instead of starting on in-memory storage")
+
+                store.send(.retryStartup)
+                try await waitUntil("startup after Try Again") {
+                    store.startupFailure == nil && store.snapshot.auth == .signedOut
+                }
+                renderPass(hostingView)
+                checks.append("Try Again reopened storage and continued to Onboarding")
+
             case .onboarding:
                 try await waitUntil("onboarding signedOut") { store.snapshot.auth == .signedOut }
                 renderPass(hostingView)

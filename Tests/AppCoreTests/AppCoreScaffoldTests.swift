@@ -3,6 +3,7 @@ import Testing
 import Domain
 import GitHubAPI
 import Storage
+import TestSupport
 import AI
 import AppCore
 
@@ -23,7 +24,8 @@ private struct SpyClipboard: ClipboardCopying {
 @Suite("AppCore Scaffold Tests")
 struct AppCoreScaffoldTests {
     @Test("AppContainer bootstraps signedOut when no token is stored and toggles sidebar")
-    func containerStartsAndTogglesSidebar() async {
+    func containerStartsAndTogglesSidebar() async throws {
+        let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
         let suite = "com.abraham.right-meow.appcore.\(UUID().uuidString)"
         let prefs = UserDefaultsPreferencesStore(suiteName: suite)
         await prefs.resetToDefaults()
@@ -34,7 +36,9 @@ struct AppCoreScaffoldTests {
             authClient: github,
             syncClient: github,
             actionClient: github,
-            cacheStore: InMemoryGitHubCacheStore(),
+            cacheStore: cacheDB,
+            validatorStore: cacheDB,
+            blobStore: InMemoryArtifactBlobStore(),
             userStateStore: InMemoryUserStateStore(),
             preferencesStore: prefs,
             activityLogStore: InMemoryActivityLogStore(),

@@ -9,6 +9,8 @@ public enum IntentRoute: Equatable, Sendable {
     /// Request/response lookups whose results are applied straight back onto the UI store.
     case prepareCopilotDelegation(owner: String, repo: String)
     case loadCopilotRepositories
+    /// Re-attempts opening local storage after a startup failure; handled before any container exists.
+    case retryStartup
 }
 
 /// Pure translation from UI-layer intents to AppCore intents.
@@ -19,6 +21,8 @@ public enum IntentTranslator {
             .prepareCopilotDelegation(owner: owner, repo: repo)
         case .loadCopilotRepositories:
             .loadCopilotRepositories
+        case .retryStartup:
+            .retryStartup
         case .startDeviceSignIn: .core(.startDeviceSignIn)
         case .cancelSignIn: .core(.cancelSignIn)
         case .copyDeviceCode: .core(.copyDeviceCode)

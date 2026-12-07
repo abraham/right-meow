@@ -7,6 +7,8 @@ import GitHubAPI
 /// Actor bridging off-main AppCore snapshots through `DisplaySnapshotMapper` into the `@MainActor` `AppUIStore`,
 /// and routing UI intents back into AppCore.
 public actor AppCoreBridge {
+    public typealias DependencyFactory = @Sendable () async throws -> AppDependencies
+
     private enum BridgeEvent: Sendable {
         case intent(UIIntent)
         case lifecycle(AppLifecycleEvent)
@@ -19,6 +21,11 @@ public actor AppCoreBridge {
     private var container: AppContainer?
     private var uiStore: AppUIStore?
     private var now: AppDependencies.NowFunction = Date.init
+    private var makeDependencies: DependencyFactory?
+    private var isStarting = false
+    /// False until `AppContainer.start()` finishes; intents are buffered until then.
+    private var isReady = false
+    private var pendingIntents: [UIIntent] = []
 
     public init() {
         let (stream, continuation) = AsyncStream.makeStream(of: BridgeEvent.self)
@@ -26,7 +33,7 @@ public actor AppCoreBridge {
         self.eventContinuation = continuation
     }
 
-    /// Intents sent before `start(with:attaching:)` are buffered and handled once the container is ready.
+    /// Intents sent before the container is ready are buffered and handled once startup succeeds.
     public nonisolated func enqueue(_ intent: UIIntent) {
         eventContinuation.yield(.intent(intent))
     }
@@ -35,22 +42,51 @@ public actor AppCoreBridge {
         eventContinuation.yield(.lifecycle(event))
     }
 
-    public func start(with dependencies: AppDependencies, attaching uiStore: AppUIStore) async {
+    /// Builds dependencies and starts AppCore. If `makeDependencies` throws (e.g. local storage can't be opened),
+    /// the UI shows a recovery screen and `UIIntent.retryStartup` calls it again.
+    public func start(attaching uiStore: AppUIStore, makeDependencies: @escaping DependencyFactory) async {
         assertNotMainThread()
-        guard container == nil else { return }
+        guard self.makeDependencies == nil else { return }
         self.uiStore = uiStore
-        self.now = dependencies.now
+        self.makeDependencies = makeDependencies
+        startEventWorker()
+        await attemptStartup()
+    }
 
+    private func attemptStartup() async {
+        guard container == nil, !isStarting, let makeDependencies else { return }
+        isStarting = true
+        defer { isStarting = false }
+
+        let dependencies: AppDependencies
+        do {
+            dependencies = try await makeDependencies()
+        } catch {
+            let failure = StartupFailureDisplay(error)
+            await applyToStore { store in
+                store.presentStartupFailure(failure)
+            }
+            return
+        }
+        await applyToStore { store in
+            store.presentStartupFailure(nil)
+        }
+
+        now = dependencies.now
         let builtContainer = AppContainerFactory.makeContainer(dependencies: dependencies) { [weak self] trace in
             await self?.forwardAPITrace(trace)
         }
-        self.container = builtContainer
-
+        container = builtContainer
         await builtContainer.setStateObserver { [weak self] snapshot in
             await self?.publish(snapshot)
         }
         await builtContainer.start()
-        startEventWorker()
+
+        // Intents that arrive while draining are appended and drained in order before going live.
+        while !pendingIntents.isEmpty {
+            await dispatch(IntentTranslator.route(for: pendingIntents.removeFirst()), to: builtContainer)
+        }
+        isReady = true
     }
 
     public func shutdown() async {
@@ -77,7 +113,9 @@ public actor AppCoreBridge {
     }
 
     private func handleLifecycle(_ event: AppLifecycleEvent) async {
-        await container?.handleLifecycle(event)
+        if isReady {
+            await container?.handleLifecycle(event)
+        }
         if event == .willTerminate {
             await shutdown()
         }
@@ -88,8 +126,23 @@ public actor AppCoreBridge {
     }
 
     private func forward(_ intent: UIIntent) async {
-        guard let container else { return }
-        switch IntentTranslator.route(for: intent) {
+        let route = IntentTranslator.route(for: intent)
+        if route == .retryStartup {
+            await attemptStartup()
+            return
+        }
+        guard isReady, let container else {
+            pendingIntents.append(intent)
+            return
+        }
+        await dispatch(route, to: container)
+    }
+
+    private func dispatch(_ route: IntentRoute, to container: AppContainer) async {
+        switch route {
+        case .retryStartup:
+            break
+
         case .core(let coreIntent):
             await container.handle(coreIntent)
 

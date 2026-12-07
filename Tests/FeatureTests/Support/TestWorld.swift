@@ -2,6 +2,7 @@ public import Foundation
 import Domain
 public import GitHubAPI
 public import Storage
+public import TestSupport
 import AI
 public import AppCore
 

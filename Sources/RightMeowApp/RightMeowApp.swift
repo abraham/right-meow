@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import Domain
 import GitHubAPI
@@ -19,10 +20,55 @@ enum RightMeowMain {
     }
 }
 
+/// Observes macOS application & wake notifications and forwards them to `AppCoreBridge`.
+@MainActor
+final class AppLifecycleMonitor {
+    private var appObservers: [any NSObjectProtocol] = []
+    private var workspaceObservers: [any NSObjectProtocol] = []
+
+    init(onLifecycle: @escaping @Sendable (AppLifecycleEvent) -> Void) {
+        let defaultCenter = NotificationCenter.default
+        appObservers.append(
+            defaultCenter.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+                onLifecycle(.didBecomeActive)
+            }
+        )
+        appObservers.append(
+            defaultCenter.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
+                onLifecycle(.didResignActive)
+            }
+        )
+        appObservers.append(
+            defaultCenter.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+                onLifecycle(.willTerminate)
+            }
+        )
+
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        workspaceObservers.append(
+            workspaceCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+                onLifecycle(.didWakeFromSleep)
+            }
+        )
+    }
+
+    isolated deinit {
+        let defaultCenter = NotificationCenter.default
+        for observer in appObservers {
+            defaultCenter.removeObserver(observer)
+        }
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        for observer in workspaceObservers {
+            workspaceCenter.removeObserver(observer)
+        }
+    }
+}
+
 @MainActor
 struct RightMeowApp: App {
     private let store: AppUIStore
     private let coordinatorBox: AppCoreBridge
+    private let lifecycleMonitor: AppLifecycleMonitor
 
     init() {
         let options = UITestingLaunchOptions.parse(arguments: CommandLine.arguments)
@@ -32,6 +78,9 @@ struct RightMeowApp: App {
         }
         self.coordinatorBox = bridge
         self.store = uiStore
+        self.lifecycleMonitor = AppLifecycleMonitor { event in
+            bridge.enqueueLifecycle(event)
+        }
 
         Task.detached(priority: .userInitiated) {
             await bridge.start(attaching: uiStore)
@@ -39,7 +88,7 @@ struct RightMeowApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        Window("Right Meow", id: "main") {
             RootView(store: store)
         }
         .windowToolbarStyle(.unified)
@@ -50,16 +99,19 @@ struct RightMeowApp: App {
                     store.toggleWorkspaceSwitcher()
                 }
                 .keyboardShortcut("k", modifiers: .command)
+                .disabled(!store.isSignedIn)
 
                 Button("Refresh Workspace") {
                     store.send(.refreshWorkspace)
                 }
                 .keyboardShortcut("r", modifiers: .command)
+                .disabled(!store.isSignedIn)
 
                 Button("Toggle Activity Log") {
                     store.send(.toggleSidebar)
                 }
                 .keyboardShortcut("l", modifiers: .command)
+                .disabled(!store.isSignedIn)
             }
         }
 
@@ -71,34 +123,55 @@ struct RightMeowApp: App {
 
 /// Actor bridging off-main AppCore snapshots through DisplaySnapshotBuilder into @MainActor AppUIStore.
 actor AppCoreBridge {
+    private enum BridgeEvent: Sendable {
+        case intent(UIIntent)
+        case lifecycle(AppLifecycleEvent)
+    }
+
     private let snapshotBuilder = DisplaySnapshotBuilder()
     private let launchOptions: UITestingLaunchOptions
-    private let intentStream: AsyncStream<UIIntent>
-    private let intentContinuation: AsyncStream<UIIntent>.Continuation
-    private var intentWorkerTask: Task<Void, Never>?
+    private let eventStream: AsyncStream<BridgeEvent>
+    private let eventContinuation: AsyncStream<BridgeEvent>.Continuation
+    private var eventWorkerTask: Task<Void, Never>?
     private var container: AppContainer?
     private var uiStore: AppUIStore?
     private var fixedDate: Date?
 
     init(launchOptions: UITestingLaunchOptions) {
         self.launchOptions = launchOptions
-        let (stream, continuation) = AsyncStream.makeStream(of: UIIntent.self)
-        self.intentStream = stream
-        self.intentContinuation = continuation
+        let (stream, continuation) = AsyncStream.makeStream(of: BridgeEvent.self)
+        self.eventStream = stream
+        self.eventContinuation = continuation
     }
 
     nonisolated func enqueue(_ intent: UIIntent) {
-        intentContinuation.yield(intent)
+        eventContinuation.yield(.intent(intent))
+    }
+
+    nonisolated func enqueueLifecycle(_ event: AppLifecycleEvent) {
+        eventContinuation.yield(.lifecycle(event))
     }
 
     private func startIntentWorker() {
-        guard intentWorkerTask == nil else { return }
-        let stream = intentStream
-        intentWorkerTask = Task.detached(priority: .userInitiated) { [weak self] in
-            for await intent in stream {
+        guard eventWorkerTask == nil else { return }
+        let stream = eventStream
+        eventWorkerTask = Task.detached(priority: .userInitiated) { [weak self] in
+            for await event in stream {
                 guard let self, !Task.isCancelled else { break }
-                await self.forward(intent)
+                switch event {
+                case .intent(let intent):
+                    await self.forward(intent)
+                case .lifecycle(let lifecycleEvent):
+                    await self.handleLifecycle(lifecycleEvent)
+                }
             }
+        }
+    }
+
+    private func handleLifecycle(_ event: AppLifecycleEvent) async {
+        await container?.handleLifecycle(event)
+        if event == .willTerminate {
+            await shutdown()
         }
     }
 
@@ -243,9 +316,9 @@ actor AppCoreBridge {
     }
 
     func shutdown() async {
-        intentContinuation.finish()
-        intentWorkerTask?.cancel()
-        intentWorkerTask = nil
+        eventContinuation.finish()
+        eventWorkerTask?.cancel()
+        eventWorkerTask = nil
         await container?.shutdown()
     }
 

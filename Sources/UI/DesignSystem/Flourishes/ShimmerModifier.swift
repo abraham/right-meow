@@ -11,22 +11,20 @@ public struct ShimmerModifier: ViewModifier {
         self.isActive = isActive
     }
 
-    private var effectiveReduceMotion: Bool {
-        Motion.isReduced(systemReduceMotion: reduceMotion, animationsEnabled: animationsEnabled)
+    private var shouldAnimate: Bool {
+        isActive && !Motion.isReduced(systemReduceMotion: reduceMotion, animationsEnabled: animationsEnabled)
     }
 
     public func body(content: Content) -> some View {
-        if !isActive || effectiveReduceMotion {
+        if !shouldAnimate {
             content
         } else {
             content
                 .overlay {
-                    TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
-                        let progress = timeline.date.timeIntervalSinceReferenceDate
-                            .truncatingRemainder(dividingBy: 1.2) / 1.2
-                        let phase = -1.0 + progress * 2.2
+                    PhaseAnimator([false, true]) { isSweeping in
                         GeometryReader { proxy in
                             let width = max(proxy.size.width, 1)
+                            let bandWidth = width * 0.65
                             LinearGradient(
                                 colors: [
                                     .clear,
@@ -36,10 +34,12 @@ public struct ShimmerModifier: ViewModifier {
                                 startPoint: .leading,
                                 endPoint: .trailing
                             )
-                            .frame(width: width * 0.65)
-                            .offset(x: CGFloat(phase) * width * 1.4)
+                            .frame(width: bandWidth)
+                            .offset(x: isSweeping ? width + bandWidth : -bandWidth)
                         }
                         .clipped()
+                    } animation: { isSweeping in
+                        isSweeping ? .linear(duration: 1.2) : nil
                     }
                     .allowsHitTesting(false)
                 }

@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
@@ -195,6 +196,100 @@ struct UIFoundationTests {
         _ = Motion.drawerTransition(edge: .bottom, reduceMotion: false)
         _ = Motion.bannerTransition(reduceMotion: true)
         _ = Motion.bannerTransition(reduceMotion: false)
+    }
+
+    @Test("AppUIStore fine-grained @Observable tracking isolates activityLog updates from workspaceState observers")
+    @MainActor
+    func observableGranularityIsolatesActivityLogUpdates() {
+        let store = AppUIStore { _ in }
+        let user = AuthenticatedUser(login: "abraham")
+        let scope = WorkspaceScope.personal(ownerLogin: "abraham")
+        let base = AppDisplaySnapshot(
+            auth: .signedIn(user),
+            activeScope: scope,
+            workspaces: [WorkspaceSummary(scope: scope, queuedCount: 1)],
+            workspaceState: .success(
+                FocusQueueSnapshot(
+                    scopeTitle: scope.displayTitle,
+                    focusedCard: SnapshotFixtures.samplePRBlockerCard,
+                    totalQueuedCount: 1,
+                    nextUpSummary: nil,
+                    snoozedCount: 0
+                ),
+                metadata: LoadMetadata()
+            ),
+            actionState: .idle,
+            activityLog: ActivityLogSnapshot(isVisible: true, entries: [])
+        )
+        store.commit(base)
+        #expect(store.isSignedIn == true)
+        #expect(store.isActivitySidebarVisible == true)
+
+        final class FlagBox: @unchecked Sendable {
+            private let lock = NSLock()
+            var workspaceNotified = false
+            var sidebarVisibilityNotified = false
+            var activityNotified = false
+
+            func markWorkspace() { lock.withLock { workspaceNotified = true } }
+            func markSidebarVisibility() { lock.withLock { sidebarVisibilityNotified = true } }
+            func markActivity() { lock.withLock { activityNotified = true } }
+        }
+        let flags = FlagBox()
+
+        withObservationTracking {
+            _ = store.workspaceState
+        } onChange: {
+            flags.markWorkspace()
+        }
+
+        withObservationTracking {
+            _ = store.isActivitySidebarVisible
+        } onChange: {
+            flags.markSidebarVisibility()
+        }
+
+        withObservationTracking {
+            _ = store.activityLog
+        } onChange: {
+            flags.markActivity()
+        }
+
+        // Commit a snapshot where only activityLog entries changed (visibility unchanged).
+        let updated = AppDisplaySnapshot(
+            auth: base.auth,
+            activeScope: base.activeScope,
+            workspaces: base.workspaces,
+            workspaceState: base.workspaceState,
+            actionState: base.actionState,
+            activityLog: SnapshotFixtures.sampleActivityLog
+        )
+        store.commit(updated)
+
+        #expect(flags.activityNotified == true)
+        #expect(flags.workspaceNotified == false)
+        #expect(flags.sidebarVisibilityNotified == false)
+
+        // Verify deterministic fixture IDs and zero-padded 24-hour activity timestamp formatting.
+        #expect(SnapshotFixtures.sampleActivityLog.entries.first?.id == UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
+    }
+
+    @Test("DisplaySnapshotBuilder.formatActivityTimestamp formats zero-padded 24-hour HH:mm:ss off-main")
+    func activityTimestampFormattingOffMain() async {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        let morning = utc.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 7, minute: 4, second: 9))!
+        let evening = utc.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 23, minute: 59, second: 0))!
+
+        let formatted = await Task.detached {
+            (
+                self.builder.formatActivityTimestamp(morning, calendar: utc),
+                self.builder.formatActivityTimestamp(evening, calendar: utc)
+            )
+        }.value
+
+        #expect(formatted.0 == "07:04:09")
+        #expect(formatted.1 == "23:59:00")
     }
 
     private func makeSolidPNG(width: Int, height: Int) throws -> Data {

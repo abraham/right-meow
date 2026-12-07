@@ -1,4 +1,4 @@
-@copilot @actions
+@smoke @copilot @actions
 Feature: Delegating Work to Copilot Cloud Agent
   As a developer offloading well-scoped tasks
   I want to assign issues or start standalone tasks with Copilot cloud agent

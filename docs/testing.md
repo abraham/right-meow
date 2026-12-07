@@ -196,7 +196,7 @@ Feature: Taking GitHub actions and delegating to Copilot in-app
 ### 3.4 Gherkin Authoring Conventions
 - **Declarative product language:** Describe intent and outcomes (`"When I confirm the Copilot assignment"`), never low-level UI mechanics or SQL internals.
 - **Strict scenario isolation:** A `Before` hook constructs a brand-new `TestWorld` for every scenario; no shared SQLite databases, static caches, or global clocks.
-- **Tag taxonomy:** `@smoke` (critical path), `@prioritization`, `@async`, `@actions`, `@copilot`, `@storage`, `@auth`, `@wip` (in-progress scenarios excluded from release gates until complete).
+- **Tag taxonomy:** `@smoke` (critical path; every v1 feature file carries it alongside its domain tags), `@prioritization`, `@workspace`, `@async`, `@resilience`, `@actions`, `@copilot`, `@activity`, `@storage`, `@auth`, `@wip` (in-progress scenarios excluded from release gates until complete).
 - **Zero wall-clock sleeps:** All time progression uses `TestClock` (`When 61 minutes elapse`).
 
 ---

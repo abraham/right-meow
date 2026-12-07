@@ -131,7 +131,7 @@ package struct AsyncContentView<
 
 ### 3.3 Per-Action Lifecycle: `ActionState`
 
-Every in-app GitHub action (Comment, Approve, Request Changes, Close/Reopen, Mark Read, Assign to Copilot, Snooze) is driven by an explicit `ActionState`:
+Every in-app GitHub action (Comment, Approve, Request Changes, Close/Reopen, Mark Done, Assign to Copilot, Snooze) is driven by an explicit `ActionState`:
 
 ```swift
 package enum ActionState: Equatable, Sendable {

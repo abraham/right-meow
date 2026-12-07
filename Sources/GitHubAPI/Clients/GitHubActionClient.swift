@@ -90,13 +90,13 @@ package actor GitHubActionClient: GitHubActionProviding {
         )
     }
 
-    package func markNotificationRead(threadID: String) async throws {
+    package func markNotificationDone(threadID: String) async throws {
         assertNotMainThread()
         let url = await executor.baseURL.appendingPathComponent("notifications/threads/\(threadID)")
         _ = try await executor.execute(
-            method: "PATCH",
+            method: "DELETE",
             url: url,
-            operation: "PATCH /notifications/threads/\(threadID)",
+            operation: "DELETE /notifications/threads/\(threadID)",
             isIdempotentRead: false
         )
     }

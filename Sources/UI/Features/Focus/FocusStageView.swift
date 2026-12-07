@@ -109,8 +109,8 @@ struct FocusStageView: View {
                                 onCloseOrReopen: {
                                     store.openCloseReopenConfirmation(for: card)
                                 },
-                                onMarkRead: {
-                                    store.send(.markNotificationRead(taskID: card.id))
+                                onMarkDone: {
+                                    store.send(.markNotificationDone(taskID: card.id))
                                 },
                                 onDelegateToCopilot: {
                                     store.openCopilotDelegation(for: card)

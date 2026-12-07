@@ -39,14 +39,14 @@ enum ActionSteps {
             await world.container.handle(.undoCloseReopen(taskID: id))
         }
 
-        registry.register(#"I mark the focused notification read"#) { world, _ in
+        registry.register(#"I mark the focused notification done"#) { world, _ in
             let snap = await world.container.snapshot()
             guard case .success(let queue, _) = snap.workspace.loadState,
                 let focused = queue.focusedTask
             else {
-                throw StepError.assertionFailed("No focused notification task to mark read")
+                throw StepError.assertionFailed("No focused notification task to mark done")
             }
-            await world.container.handle(.markNotificationRead(taskID: focused.id))
+            await world.container.handle(.markNotificationDone(taskID: focused.id))
         }
 
         registry.register(#"I skip the focused task"#) { world, _ in
@@ -106,7 +106,7 @@ enum ActionSteps {
             }
         }
 
-        registry.register(#"GitHub received (POST|PATCH|GET) "([^"]+)""#) { world, match in
+        registry.register(#"GitHub received (POST|PATCH|DELETE|GET) "([^"]+)""#) { world, match in
             let method = match[0]
             let path = match[1]
             let calls = await world.transport.calls()

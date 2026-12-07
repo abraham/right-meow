@@ -152,13 +152,14 @@ extension AppContainer {
                 task: target,
                 scope: scope,
                 isClosing: false,
-                issueReason: nil
+                issueReason: nil,
+                shouldMarkNotificationDone: false
             )
             lastClosedTask = nil
 
-        case .markNotificationRead(let taskID):
+        case .markNotificationDone(let taskID):
             guard let scope = currentState.workspace.activeScope, let ranked = findTask(by: taskID) else { return }
-            await actionCoordinator.markNotificationRead(
+            await actionCoordinator.markNotificationDone(
                 task: ranked.item,
                 scope: scope,
                 primarySignalID: ranked.reasons.first?.signalID

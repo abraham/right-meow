@@ -154,7 +154,7 @@ package enum SystemIOError: Error, Equatable, Sendable {
 }
 
 package enum CacheMutationPatch: Equatable, Sendable {
-    case markNotificationRead(canonicalID: TaskCanonicalID, scope: WorkspaceScope)
+    case markNotificationDone(canonicalID: TaskCanonicalID, scope: WorkspaceScope)
     case setOpenState(canonicalID: TaskCanonicalID, isOpen: Bool, updatedAt: Date)
     case markReviewed(canonicalID: TaskCanonicalID, scope: WorkspaceScope, decision: ReviewDecision, updatedAt: Date)
     case recordCommented(canonicalID: TaskCanonicalID, updatedAt: Date)

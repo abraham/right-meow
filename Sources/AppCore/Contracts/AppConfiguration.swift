@@ -54,7 +54,7 @@ package enum AppIntent: Equatable, Sendable {
     case submitPRReview(taskID: TaskCanonicalID, event: ReviewEvent, body: String?)
     case closeOrReopenTask(taskID: TaskCanonicalID, isClosing: Bool, issueReason: IssueStateReason?)
     case undoCloseReopen(taskID: TaskCanonicalID)
-    case markNotificationRead(taskID: TaskCanonicalID)
+    case markNotificationDone(taskID: TaskCanonicalID)
     case assignIssueToCopilot(taskID: TaskCanonicalID, assignment: CopilotIssueAssignment)
     case startStandaloneCopilotTask(owner: String, repo: String, request: StartCopilotTaskRequest)
     case snoozeTask(taskID: TaskCanonicalID, until: Date)

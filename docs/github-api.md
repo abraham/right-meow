@@ -111,7 +111,7 @@ Each workspace refresh runs **3 independent concurrent source groups** (`async l
 - **Endpoint:** `GET /notifications?all=false&participating=false&per_page=50`
 - **Conditional Caching:** Always pass `If-Modified-Since` from `HTTPValidatorStore`; honor `X-Poll-Interval` (minimum 60s). `304 Not Modified` updates timestamps at zero rate-limit cost.
 - **Workspace Filtering:** Because `/notifications` is account-wide, `GitHubAPI` parses `repository.owner.login` and retains items matching the active `WorkspaceScope` (while still optionally caching all returned notifications per scope in `Storage` so switching workspaces is free!).
-- **Canonical Entity Resolution:** Parse `subject.url` (e.g., `/repos/{owner}/{repo}/pulls/418` or `/issues/884`) into `(owner, repo, kind, number)` so notifications deduplicate seamlessly with Group A items. Preserve `id` as `notificationThreadID` for the in-app **Mark Read** action.
+- **Canonical Entity Resolution:** Parse `subject.url` (e.g., `/repos/{owner}/{repo}/pulls/418` or `/issues/884`) into `(owner, repo, kind, number)` so notifications deduplicate seamlessly with Group A items. Preserve `id` as `notificationThreadID` for the in-app **Mark Done** action (and automatic mark-done when handling a task).
 
 #### Group C — Copilot Cloud Agent Tasks / Sessions (REST — Public Preview)
 - **Endpoints:**
@@ -170,7 +170,7 @@ Every write action requires explicit user invocation (with UI confirmation for c
 | **Reopen Issue** | `PATCH /repos/{owner}/{repo}/issues/{number}` | `{ "state": "open" }` | `200` |
 | **Close / Reopen PR** | `PATCH /repos/{owner}/{repo}/pulls/{number}` | `{ "state": "closed" \| "open" }` | `200` |
 | **Submit PR Review** | `POST /repos/{owner}/{repo}/pulls/{number}/reviews` | `{ "event": "APPROVE" \| "REQUEST_CHANGES" \| "COMMENT", "body": "<markdown>" }` (`body` required for `REQUEST_CHANGES` and `COMMENT`) | `200` |
-| **Mark Notification Read** | `PATCH /notifications/threads/{thread_id}` | Empty body | `205` |
+| **Mark Notification Done** | `DELETE /notifications/threads/{thread_id}` | Empty body | `204` |
 | **Assign Issue to Copilot** | `POST /repos/{owner}/{repo}/issues/{number}/assignees` | `{ "assignees": ["copilot-swe-agent[bot]"], "agent_assignment": { "target_repo": "owner/repo", "base_branch": "<branch>", "custom_instructions": "...", "custom_agent": "...", "model": "..." } }` *(omit empty optional fields)* | `201` |
 | **Start Standalone Copilot Task** | `POST /agents/repos/{owner}/{repo}/tasks` | `{ "prompt": "...", "base_ref": "<branch>", "model": "...", "custom_agent": "...", "create_pull_request": true }` *(omit nil/empty optional fields)* | `201` / `202` |
 
@@ -261,7 +261,7 @@ package protocol GitHubActionProviding: Sendable {
     func updateIssueState(owner: String, repo: String, number: Int, state: IssueState, reason: IssueStateReason?) async throws
     func updatePullRequestState(owner: String, repo: String, number: Int, state: PRState) async throws
     func submitPullRequestReview(owner: String, repo: String, number: Int, event: ReviewEvent, body: String?) async throws
-    func markNotificationRead(threadID: String) async throws
+    func markNotificationDone(threadID: String) async throws
     func assignIssueToCopilot(owner: String, repo: String, number: Int, assignment: CopilotIssueAssignment) async throws
     func startCopilotTask(owner: String, repo: String, request: StartCopilotTaskRequest) async throws -> NormalizedCopilotTask
 }

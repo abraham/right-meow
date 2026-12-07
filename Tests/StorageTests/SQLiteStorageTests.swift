@@ -323,8 +323,8 @@ struct SQLiteStorageTests {
             syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now, isTruncated: false)
         )
 
-        // 1. Mark notification read clears notificationThreadID & notifications slice while keeping assigned_issue
-        try await db.applyOptimisticPatch(.markNotificationRead(canonicalID: task.canonicalID, scope: scope))
+        // 1. Mark notification done clears notificationThreadID & notifications slice while keeping assigned_issue
+        try await db.applyOptimisticPatch(.markNotificationDone(canonicalID: task.canonicalID, scope: scope))
         var loaded = try await db.loadWorkspaceSnapshot(scope: scope).items
         #expect(loaded.first?.notificationThreadID == nil)
         #expect(loaded.first?.sources == [.assignedIssue])

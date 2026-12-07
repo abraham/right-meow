@@ -23,7 +23,7 @@ package struct FocusCardView: View {
     private let onSubmitComposer: @MainActor () -> Void
     private let onCloseComposer: @MainActor () -> Void
     private let onCloseOrReopen: () -> Void
-    private let onMarkRead: () -> Void
+    private let onMarkDone: () -> Void
     private let onDelegateToCopilot: () -> Void
     private let onSnoozePreset: (SnoozePreset) -> Void
     private let onManageSnoozed: () -> Void
@@ -42,7 +42,7 @@ package struct FocusCardView: View {
         onSubmitComposer: @escaping @MainActor () -> Void = {},
         onCloseComposer: @escaping @MainActor () -> Void = {},
         onCloseOrReopen: @escaping () -> Void = {},
-        onMarkRead: @escaping () -> Void = {},
+        onMarkDone: @escaping () -> Void = {},
         onDelegateToCopilot: @escaping () -> Void = {},
         onSnoozePreset: @escaping (SnoozePreset) -> Void = { _ in },
         onManageSnoozed: @escaping () -> Void = {},
@@ -60,7 +60,7 @@ package struct FocusCardView: View {
         self.onSubmitComposer = onSubmitComposer
         self.onCloseComposer = onCloseComposer
         self.onCloseOrReopen = onCloseOrReopen
-        self.onMarkRead = onMarkRead
+        self.onMarkDone = onMarkDone
         self.onDelegateToCopilot = onDelegateToCopilot
         self.onSnoozePreset = onSnoozePreset
         self.onManageSnoozed = onManageSnoozed
@@ -363,16 +363,16 @@ package struct FocusCardView: View {
 
         if card.hasUnreadNotification {
             Button {
-                onMarkRead()
+                onMarkDone()
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "checkmark")
-                    Text("Mark Read")
+                    Text("Mark Done")
                     KeycapHint("M")
                 }
             }
             .buttonStyle(.bordered)
-            .help("Mark notification thread as read (M)")
+            .help("Mark notification done (M)")
         }
     }
 

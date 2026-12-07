@@ -149,8 +149,8 @@ package actor ScenarioHTTPTransport: HTTPTransport {
         }
 
         // 6. Default success for write endpoints unless overridden
-        if request.method.uppercased() == "PATCH", request.url.path.contains("/notifications/threads/") {
-            return HTTPResponse(statusCode: 205)
+        if request.method.uppercased() == "DELETE", request.url.path.contains("/notifications/threads/") {
+            return HTTPResponse(statusCode: 204)
         }
         if request.method.uppercased() == "POST" || request.method.uppercased() == "PATCH" {
             return HTTPResponse(statusCode: 201, body: Data(#"{"id":"created-1","state":"queued"}"#.utf8))

@@ -1,23 +1,23 @@
 import Foundation
 
-public struct AIAnnotation: Equatable, Sendable {
-    public let rationale: String
-    public let tier: AICapabilityTier
-    public let scoreDelta: Double
+package struct AIAnnotation: Equatable, Sendable {
+    package let rationale: String
+    package let tier: AICapabilityTier
+    package let scoreDelta: Double
 
-    public init(rationale: String, tier: AICapabilityTier, scoreDelta: Double) {
+    package init(rationale: String, tier: AICapabilityTier, scoreDelta: Double) {
         self.rationale = rationale
         self.tier = tier
         self.scoreDelta = scoreDelta
     }
 }
 
-public struct AIRefinement: Codable, Equatable, Sendable {
-    public let canonicalID: String
-    public let scoreDelta: Double
-    public let rationale: String
+package struct AIRefinement: Codable, Equatable, Sendable {
+    package let canonicalID: String
+    package let scoreDelta: Double
+    package let rationale: String
 
-    public init(canonicalID: String, scoreDelta: Double, rationale: String) {
+    package init(canonicalID: String, scoreDelta: Double, rationale: String) {
         self.canonicalID = canonicalID
         self.scoreDelta = scoreDelta
         self.rationale = rationale
@@ -25,7 +25,7 @@ public struct AIRefinement: Codable, Equatable, Sendable {
 }
 
 /// Fast-follow adapter protocol executing AI task refinement through `AIPipelineExecuting` (`docs/ai.md`).
-public protocol TaskAIRefining: Sendable {
+package protocol TaskAIRefining: Sendable {
     func refine(
         topCandidates: [RankedTask],
         tier: AICapabilityTier,
@@ -34,15 +34,15 @@ public protocol TaskAIRefining: Sendable {
 }
 
 /// Pure closed-world validator & applier for AI refinements in `Domain`.
-public enum TaskAIRefinementGuardrails {
-    public static func maxCandidates(for tier: AICapabilityTier) -> Int {
+package enum TaskAIRefinementGuardrails {
+    package static func maxCandidates(for tier: AICapabilityTier) -> Int {
         switch tier {
         case .onDeviceSimple: 8
         case .remoteComplex: 20
         }
     }
 
-    public static func maxDelta(for tier: AICapabilityTier) -> Double {
+    package static func maxDelta(for tier: AICapabilityTier) -> Double {
         switch tier {
         case .onDeviceSimple: 15.0
         case .remoteComplex: 25.0
@@ -51,7 +51,7 @@ public enum TaskAIRefinementGuardrails {
 
     /// Validates closed-world ID allowlist, rejects non-finite scores, clamps deltas to tier bounds,
     /// and truncates rationale length.
-    public static func validate(
+    package static func validate(
         refinements: [AIRefinement],
         allowedIDs: Set<TaskCanonicalID>,
         tier: AICapabilityTier
@@ -87,7 +87,7 @@ public enum TaskAIRefinementGuardrails {
     }
 
     /// Applies already-validated refinements onto deterministic `RankedTask`s and re-sorts cleanly.
-    public static func apply(
+    package static func apply(
         refinements: [AIRefinement],
         tier: AICapabilityTier,
         to tasks: [RankedTask]

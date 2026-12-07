@@ -1,8 +1,8 @@
-public import SwiftUI
-public import Domain
+package import SwiftUI
+package import Domain
 
 /// Screen 13: Toggleable right-hand Activity Log Sidebar (`⌘L`, `docs/design.md`).
-public struct ActivitySidebarView: View {
+package struct ActivitySidebarView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.animationsEnabled) private var animationsEnabled
 
@@ -19,7 +19,7 @@ public struct ActivitySidebarView: View {
     private let onClearLog: () -> Void
     private let onClose: () -> Void
 
-    public init(
+    package init(
         snapshot: ActivityLogSnapshot,
         expandedEntryIDs: Set<UUID> = [],
         didCopyLog: Bool = false,
@@ -39,7 +39,7 @@ public struct ActivitySidebarView: View {
         self.onClose = onClose
     }
 
-    public var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             headerBar
             Divider()

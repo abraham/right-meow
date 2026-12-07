@@ -1,14 +1,14 @@
-public import SwiftUI
+package import SwiftUI
 
 /// Screen 6: Main Focus Screen — `.success` Empty / All Caught Up (`docs/design.md`).
-public struct InboxZeroView: View {
+package struct InboxZeroView: View {
     private let scopeTitle: String
     private let snoozedCount: Int
     private let onCheckAgain: () -> Void
     private let onNewCopilotTask: () -> Void
     private let onViewSnoozed: () -> Void
 
-    public init(
+    package init(
         scopeTitle: String,
         snoozedCount: Int,
         onCheckAgain: @escaping () -> Void,
@@ -22,7 +22,7 @@ public struct InboxZeroView: View {
         self.onViewSnoozed = onViewSnoozed
     }
 
-    public var body: some View {
+    package var body: some View {
         VStack(spacing: 16) {
             ZStack {
                 CatMascotView(mood: .happy)

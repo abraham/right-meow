@@ -1,9 +1,9 @@
-public import AppCore
-public import UI
+package import AppCore
+package import UI
 import Domain
 
 /// Where a `UIIntent` goes once it leaves the UI layer.
-public enum IntentRoute: Equatable, Sendable {
+package enum IntentRoute: Equatable, Sendable {
     /// Handled by `AppContainer.handle(_:)`.
     case core(AppIntent)
     /// Request/response lookups whose results are applied straight back onto the UI store.
@@ -14,8 +14,8 @@ public enum IntentRoute: Equatable, Sendable {
 }
 
 /// Pure translation from UI-layer intents to AppCore intents.
-public enum IntentTranslator {
-    public static func route(for intent: UIIntent) -> IntentRoute {
+package enum IntentTranslator {
+    package static func route(for intent: UIIntent) -> IntentRoute {
         switch intent {
         case .prepareCopilotDelegation(let owner, let repo):
             .prepareCopilotDelegation(owner: owner, repo: repo)

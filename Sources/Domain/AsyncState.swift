@@ -1,12 +1,12 @@
-public import Foundation
+package import Foundation
 
-public struct PartialWarning: Equatable, Hashable, Sendable, Identifiable {
-    public let id: String
-    public let source: String
-    public let message: String
-    public let actionURL: URL?
+package struct PartialWarning: Equatable, Hashable, Sendable, Identifiable {
+    package let id: String
+    package let source: String
+    package let message: String
+    package let actionURL: URL?
 
-    public init(id: String, source: String, message: String, actionURL: URL? = nil) {
+    package init(id: String, source: String, message: String, actionURL: URL? = nil) {
         self.id = id
         self.source = source
         self.message = message
@@ -14,13 +14,13 @@ public struct PartialWarning: Equatable, Hashable, Sendable, Identifiable {
     }
 }
 
-public struct LoadMetadata: Equatable, Sendable {
-    public let isRefreshing: Bool
-    public let partialWarnings: [PartialWarning]
-    public let lastUpdated: Date?
-    public let isFromCache: Bool
+package struct LoadMetadata: Equatable, Sendable {
+    package let isRefreshing: Bool
+    package let partialWarnings: [PartialWarning]
+    package let lastUpdated: Date?
+    package let isFromCache: Bool
 
-    public init(
+    package init(
         isRefreshing: Bool = false,
         partialWarnings: [PartialWarning] = [],
         lastUpdated: Date? = nil,
@@ -33,23 +33,23 @@ public struct LoadMetadata: Equatable, Sendable {
     }
 }
 
-public enum RetryKind: Equatable, Hashable, Sendable {
+package enum RetryKind: Equatable, Hashable, Sendable {
     case refresh
     case reauthenticate
     case openSSO(URL)
 }
 
-public struct RetryDescriptor: Equatable, Sendable {
-    public let label: String
-    public let kind: RetryKind
+package struct RetryDescriptor: Equatable, Sendable {
+    package let label: String
+    package let kind: RetryKind
 
-    public init(label: String, kind: RetryKind) {
+    package init(label: String, kind: RetryKind) {
         self.label = label
         self.kind = kind
     }
 }
 
-public enum AsyncState<Value: Equatable & Sendable, Failure: Equatable & Sendable>: Equatable, Sendable {
+package enum AsyncState<Value: Equatable & Sendable, Failure: Equatable & Sendable>: Equatable, Sendable {
     case initial
     case loading(statusMessage: String?)
     case success(Value, metadata: LoadMetadata)

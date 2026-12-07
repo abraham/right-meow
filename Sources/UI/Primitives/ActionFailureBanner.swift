@@ -1,17 +1,17 @@
-public import SwiftUI
-public import Domain
+package import SwiftUI
+package import Domain
 
 /// Bottom-of-window error capsule for failed actions that no sheet or composer is showing.
-public struct ActionFailureBanner: View {
+package struct ActionFailureBanner: View {
     private let error: ActionErrorDisplay
     private let onDismiss: () -> Void
 
-    public init(error: ActionErrorDisplay, onDismiss: @escaping () -> Void) {
+    package init(error: ActionErrorDisplay, onDismiss: @escaping () -> Void) {
         self.error = error
         self.onDismiss = onDismiss
     }
 
-    public var body: some View {
+    package var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(Theme.blocker)

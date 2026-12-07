@@ -337,7 +337,7 @@ When an in-app GitHub action succeeds (`actionState: .submitting -> .succeeded`)
 `AppCore` and `GitHubAPI` interact with `Storage` exclusively through `Sendable` protocols—never raw SQL or Keychain APIs:
 
 ```swift
-public protocol GitHubCacheStore: Sendable {
+package protocol GitHubCacheStore: Sendable {
     func loadWorkspaceSnapshot(scope: WorkspaceScope) async throws -> WorkspaceCacheSnapshot
     func applySourceSync(
         scope: WorkspaceScope,
@@ -357,52 +357,52 @@ public protocol GitHubCacheStore: Sendable {
     func purgeAllCachedData() async throws
 }
 
-public protocol HTTPValidatorStore: Sendable {
+package protocol HTTPValidatorStore: Sendable {
     func validator(for cacheKey: String) async throws -> HTTPValidator?
     func upsert(_ validator: HTTPValidator) async throws
     func invalidate(scope: WorkspaceScope, source: SourceKind) async throws
     func purgeAll() async throws
 }
 
-public protocol ArtifactBlobStore: Sendable {
+package protocol ArtifactBlobStore: Sendable {
     func readBlob(key: String) async throws -> Data?
     func writeBlob(_ data: Data, kind: ArtifactKind, contentType: String, ttl: TimeInterval) async throws -> String
     func enforceSizeLimit(maxBytes: Int) async throws
     func purgeAll() async throws
 }
 
-public protocol UserStateStore: Sendable {
+package protocol UserStateStore: Sendable {
     func activeSnoozes(scope: WorkspaceScope, now: Date) async throws -> [SnoozedTask]
     func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date) async throws
     func unsnooze(canonicalID: TaskCanonicalID) async throws
     func recordRankingDiagnostic(signalID: String, event: DiagnosticEvent) async throws
 }
 
-public protocol ActivityLogStore: Sendable {
+package protocol ActivityLogStore: Sendable {
     func append(_ entry: ActivityEntry) async // enforces redaction & 500-row cap
     func recentEntries(filter: ActivityFilter, limit: Int) async throws -> [ActivityEntry]
     func clearAll() async throws
 }
 
-public protocol TokenStore: Sendable {
+package protocol TokenStore: Sendable {
     func loadSession() async throws -> AuthSession?
     func saveSession(_ session: AuthSession) async throws
     func clearSession() async throws
 }
 
-public protocol PreferencesStore: Sendable {
+package protocol PreferencesStore: Sendable {
     func load() async -> AppPreferences
     func update(_ mutate: @Sendable (inout AppPreferences) -> Void) async -> AppPreferences
     func resetToDefaults() async
 }
 
 /// Thin OS/system I/O boundaries (backed by NSWorkspace / NSPasteboard in prod, spies in tests)
-public protocol URLOpening: Sendable {
+package protocol URLOpening: Sendable {
     /// Rejects non-https schemes (e.g. file://, javascript:) before invoking NSWorkspace
     func openExternalURL(_ url: URL) async throws
 }
 
-public protocol ClipboardCopying: Sendable {
+package protocol ClipboardCopying: Sendable {
     func copyString(_ value: String) async
 }
 ```

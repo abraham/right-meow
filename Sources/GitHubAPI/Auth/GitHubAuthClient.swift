@@ -1,9 +1,9 @@
-public import Foundation
-public import Domain
+package import Foundation
+package import Domain
 
 /// Implements GitHub OAuth Device Flow (`github.com`) and user/org discovery (`api.github.com`).
-public actor GitHubAuthClient: GitHubAuthProviding {
-    public static let defaultRequestedScopes = ["repo", "notifications", "read:org"]
+package actor GitHubAuthClient: GitHubAuthProviding {
+    package static let defaultRequestedScopes = ["repo", "notifications", "read:org"]
 
     private let transport: any HTTPTransport
     private let clientID: String
@@ -13,7 +13,7 @@ public actor GitHubAuthClient: GitHubAuthProviding {
     private let traceHandler: @Sendable (APITraceEvent) async -> Void
     private let maxOrgPages: Int
 
-    public init(
+    package init(
         transport: any HTTPTransport,
         clientID: String,
         appVersion: String = "0.1.0",
@@ -31,7 +31,7 @@ public actor GitHubAuthClient: GitHubAuthProviding {
         self.traceHandler = traceHandler
     }
 
-    public func requestDeviceCode(scopes: [String] = GitHubAuthClient.defaultRequestedScopes) async throws -> DeviceCodeChallenge {
+    package func requestDeviceCode(scopes: [String] = GitHubAuthClient.defaultRequestedScopes) async throws -> DeviceCodeChallenge {
         assertNotMainThread()
         let trimmedClientID = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedClientID.isEmpty else {
@@ -93,7 +93,7 @@ public actor GitHubAuthClient: GitHubAuthProviding {
         )
     }
 
-    public func pollDeviceTokenOnce(deviceCode: String) async throws -> DeviceTokenPollResult {
+    package func pollDeviceTokenOnce(deviceCode: String) async throws -> DeviceTokenPollResult {
         assertNotMainThread()
         let url = webBaseURL.appendingPathComponent("login/oauth/access_token")
         let body = Self.formEncoded([
@@ -146,7 +146,7 @@ public actor GitHubAuthClient: GitHubAuthProviding {
         }
     }
 
-    public func fetchAuthenticatedUser(token: String) async throws -> AuthenticatedUserResult {
+    package func fetchAuthenticatedUser(token: String) async throws -> AuthenticatedUserResult {
         assertNotMainThread()
         let url = apiBaseURL.appendingPathComponent("user")
         let request = HTTPRequest(
@@ -180,7 +180,7 @@ public actor GitHubAuthClient: GitHubAuthProviding {
         )
     }
 
-    public func fetchOrganizations(token: String) async throws -> [WorkspaceSummary] {
+    package func fetchOrganizations(token: String) async throws -> [WorkspaceSummary] {
         assertNotMainThread()
         var components = URLComponents(url: apiBaseURL.appendingPathComponent("user/orgs"), resolvingAgainstBaseURL: false)!
         components.queryItems = [URLQueryItem(name: "per_page", value: "100")]

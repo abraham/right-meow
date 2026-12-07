@@ -1,8 +1,8 @@
-public import SwiftUI
-public import Domain
+package import SwiftUI
+package import Domain
 
 /// Screens 3a, 3b, 3c: Focus Task Card for PR blockers/reviews, Copilot cloud agent sessions, and Issues/mentions.
-public struct FocusCardView: View {
+package struct FocusCardView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.animationsEnabled) private var animationsEnabled
     @Environment(\.displayScale) private var displayScale
@@ -29,7 +29,7 @@ public struct FocusCardView: View {
     private let onManageSnoozed: () -> Void
     private let onSkip: () -> Void
 
-    public init(
+    package init(
         card: FocusCardSnapshot,
         snoozedCount: Int = 0,
         actionState: ActionState = .idle,
@@ -67,7 +67,7 @@ public struct FocusCardView: View {
         self.onSkip = onSkip
     }
 
-    public var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             metaHeaderRow
             titleSection

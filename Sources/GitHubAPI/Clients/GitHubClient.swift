@@ -1,12 +1,12 @@
-public import Domain
+package import Domain
 
 /// Unified facade delegating Auth, Sync, and Action protocols to specialized internal clients.
-public actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActionProviding {
+package actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActionProviding {
     private let authClient: GitHubAuthClient
     private let syncClient: GitHubSyncClient
     private let actionClient: GitHubActionClient
 
-    public init(
+    package init(
         transport: any HTTPTransport,
         clientID: String,
         tokenProvider: @escaping GitHubRequestExecutor.TokenProvider = { nil },
@@ -28,54 +28,54 @@ public actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActio
         self.actionClient = GitHubActionClient(executor: executor)
     }
 
-    public func requestDeviceCode(scopes: [String] = GitHubAuthClient.defaultRequestedScopes) async throws -> DeviceCodeChallenge {
+    package func requestDeviceCode(scopes: [String] = GitHubAuthClient.defaultRequestedScopes) async throws -> DeviceCodeChallenge {
         try await authClient.requestDeviceCode(scopes: scopes)
     }
 
-    public func pollDeviceTokenOnce(deviceCode: String) async throws -> DeviceTokenPollResult {
+    package func pollDeviceTokenOnce(deviceCode: String) async throws -> DeviceTokenPollResult {
         try await authClient.pollDeviceTokenOnce(deviceCode: deviceCode)
     }
 
-    public func fetchAuthenticatedUser(token: String) async throws -> AuthenticatedUserResult {
+    package func fetchAuthenticatedUser(token: String) async throws -> AuthenticatedUserResult {
         try await authClient.fetchAuthenticatedUser(token: token)
     }
 
-    public func fetchOrganizations(token: String) async throws -> [WorkspaceSummary] {
+    package func fetchOrganizations(token: String) async throws -> [WorkspaceSummary] {
         try await authClient.fetchOrganizations(token: token)
     }
 
-    public func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch {
+    package func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch {
         try await syncClient.fetchWorkspaceWork(scope: scope, currentUserLogin: currentUserLogin)
     }
 
-    public func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> {
+    package func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> {
         try await syncClient.fetchNotifications(validator: validator)
     }
 
-    public func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> {
+    package func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> {
         try await syncClient.fetchCopilotTasks(scope: scope, validator: validator)
     }
 
-    public func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws -> FocusedPRDetails {
+    package func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws -> FocusedPRDetails {
         try await syncClient.fetchFocusedPRDetails(owner: owner, repo: repo, number: number, headSHA: headSHA)
     }
 
-    public func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary] {
+    package func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary] {
         try await syncClient.fetchRecentComments(owner: owner, repo: repo, number: number)
     }
 
-    public func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability {
+    package func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability {
         try await syncClient.fetchRepoCopilotCapability(owner: owner, repo: repo)
     }
 
-    public func fetchWorkspaceRepositories(
+    package func fetchWorkspaceRepositories(
         scope: WorkspaceScope,
         validator: HTTPValidator?
     ) async throws -> ConditionalResponse<[RepositorySummary]> {
         try await syncClient.fetchWorkspaceRepositories(scope: scope, validator: validator)
     }
 
-    public func fetchRepoBranches(
+    package func fetchRepoBranches(
         owner: String,
         repo: String,
         validator: HTTPValidator?
@@ -83,31 +83,31 @@ public actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActio
         try await syncClient.fetchRepoBranches(owner: owner, repo: repo, validator: validator)
     }
 
-    public func postComment(owner: String, repo: String, number: Int, body: String) async throws {
+    package func postComment(owner: String, repo: String, number: Int, body: String) async throws {
         try await actionClient.postComment(owner: owner, repo: repo, number: number, body: body)
     }
 
-    public func updateIssueState(owner: String, repo: String, number: Int, state: IssueState, reason: IssueStateReason?) async throws {
+    package func updateIssueState(owner: String, repo: String, number: Int, state: IssueState, reason: IssueStateReason?) async throws {
         try await actionClient.updateIssueState(owner: owner, repo: repo, number: number, state: state, reason: reason)
     }
 
-    public func updatePullRequestState(owner: String, repo: String, number: Int, state: PRState) async throws {
+    package func updatePullRequestState(owner: String, repo: String, number: Int, state: PRState) async throws {
         try await actionClient.updatePullRequestState(owner: owner, repo: repo, number: number, state: state)
     }
 
-    public func submitPullRequestReview(owner: String, repo: String, number: Int, event: ReviewEvent, body: String?) async throws {
+    package func submitPullRequestReview(owner: String, repo: String, number: Int, event: ReviewEvent, body: String?) async throws {
         try await actionClient.submitPullRequestReview(owner: owner, repo: repo, number: number, event: event, body: body)
     }
 
-    public func markNotificationRead(threadID: String) async throws {
+    package func markNotificationRead(threadID: String) async throws {
         try await actionClient.markNotificationRead(threadID: threadID)
     }
 
-    public func assignIssueToCopilot(owner: String, repo: String, number: Int, assignment: CopilotIssueAssignment) async throws {
+    package func assignIssueToCopilot(owner: String, repo: String, number: Int, assignment: CopilotIssueAssignment) async throws {
         try await actionClient.assignIssueToCopilot(owner: owner, repo: repo, number: number, assignment: assignment)
     }
 
-    public func startCopilotTask(owner: String, repo: String, request: StartCopilotTaskRequest) async throws -> TaskItem {
+    package func startCopilotTask(owner: String, repo: String, request: StartCopilotTaskRequest) async throws -> TaskItem {
         try await actionClient.startCopilotTask(owner: owner, repo: repo, request: request)
     }
 }

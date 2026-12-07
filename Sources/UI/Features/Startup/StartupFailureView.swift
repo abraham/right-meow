@@ -1,14 +1,14 @@
-public import SwiftUI
+package import SwiftUI
 import AppKit
 
 /// Why the app couldn't start, in plain language, plus the folder holding the data that failed to open.
-public struct StartupFailureDisplay: Equatable, Sendable {
-    public let title: String
-    public let message: String
-    public let technicalDetail: String
-    public let dataFolderURL: URL?
+package struct StartupFailureDisplay: Equatable, Sendable {
+    package let title: String
+    package let message: String
+    package let technicalDetail: String
+    package let dataFolderURL: URL?
 
-    public init(title: String, message: String, technicalDetail: String, dataFolderURL: URL?) {
+    package init(title: String, message: String, technicalDetail: String, dataFolderURL: URL?) {
         self.title = title
         self.message = message
         self.technicalDetail = technicalDetail
@@ -18,18 +18,18 @@ public struct StartupFailureDisplay: Equatable, Sendable {
 
 /// Full-window recovery screen shown when local storage can't be opened. The app never runs on
 /// throwaway in-memory storage, so nothing the user does here can be silently lost.
-public struct StartupFailureView: View {
+package struct StartupFailureView: View {
     private let failure: StartupFailureDisplay
     private let isRetrying: Bool
     private let onRetry: () -> Void
 
-    public init(failure: StartupFailureDisplay, isRetrying: Bool, onRetry: @escaping () -> Void) {
+    package init(failure: StartupFailureDisplay, isRetrying: Bool, onRetry: @escaping () -> Void) {
         self.failure = failure
         self.isRetrying = isRetrying
         self.onRetry = onRetry
     }
 
-    public var body: some View {
+    package var body: some View {
         VStack(spacing: 16) {
             Image(systemName: "externaldrive.badge.exclamationmark")
                 .font(.system(size: 36))

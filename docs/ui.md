@@ -73,19 +73,19 @@ No screen may rely on ad-hoc booleans (`isLoading`, `hasError`, `items.isEmpty`)
 ### 3.1 Load Lifecycle: `AsyncState<Value, Failure>`
 
 ```swift
-public struct LoadMetadata: Equatable, Sendable {
-    public let isRefreshing: Bool
-    public let partialWarnings: [PartialWarning]
-    public let lastUpdated: Date?
-    public let isFromCache: Bool
+package struct LoadMetadata: Equatable, Sendable {
+    package let isRefreshing: Bool
+    package let partialWarnings: [PartialWarning]
+    package let lastUpdated: Date?
+    package let isFromCache: Bool
 }
 
-public struct RetryDescriptor: Equatable, Sendable {
-    public let label: String          // e.g. "Try Again", "Re-authenticate"
-    public let kind: RetryKind        // .refresh, .reauthenticate, .openSSO(URL)
+package struct RetryDescriptor: Equatable, Sendable {
+    package let label: String          // e.g. "Try Again", "Re-authenticate"
+    package let kind: RetryKind        // .refresh, .reauthenticate, .openSSO(URL)
 }
 
-public enum AsyncState<Value: Equatable & Sendable, Failure: Equatable & Sendable>: Equatable, Sendable {
+package enum AsyncState<Value: Equatable & Sendable, Failure: Equatable & Sendable>: Equatable, Sendable {
     /// Before the first fetch has started (distinct from loading and empty)
     case initial
     /// First load in flight with no prior snapshot to show
@@ -111,7 +111,7 @@ public enum AsyncState<Value: Equatable & Sendable, Failure: Equatable & Sendabl
 Every async feature composes its view through one standardized generic primitive so no state can ever be forgotten:
 
 ```swift
-public struct AsyncContentView<
+package struct AsyncContentView<
     Value: Equatable & Sendable,
     Failure: Equatable & Sendable,
     InitialContent: View,
@@ -134,7 +134,7 @@ public struct AsyncContentView<
 Every in-app GitHub action (Comment, Approve, Request Changes, Close/Reopen, Mark Read, Assign to Copilot, Snooze) is driven by an explicit `ActionState`:
 
 ```swift
-public enum ActionState: Equatable, Sendable {
+package enum ActionState: Equatable, Sendable {
     case idle
     case confirming(ConfirmationDescriptor)
     case submitting(label: String)
@@ -178,19 +178,19 @@ Animations are a signature part of Right Meow—expressive and tactile, yet cali
 All animations reference a single `Motion` enum (zero ad-hoc durations scattered across views):
 
 ```swift
-public enum Motion {
+package enum Motion {
     /// Micro-interactions: pill hover, toggle flip, button state morph (~140 ms)
-    public static let snap = Animation.spring(duration: 0.14, bounce: 0.16)
+    package static let snap = Animation.spring(duration: 0.14, bounce: 0.16)
     /// Focus card transitions on Complete / Skip / Snooze (~180 ms, interruptible)
-    public static let cardSwap = Animation.spring(duration: 0.18, bounce: 0.12)
+    package static let cardSwap = Animation.spring(duration: 0.18, bounce: 0.12)
     /// Structural panels: Activity Log sidebar & inline composer reveal (~190 ms)
-    public static let drawer = Animation.spring(duration: 0.19, bounce: 0.08)
+    package static let drawer = Animation.spring(duration: 0.19, bounce: 0.08)
     /// AsyncState lifecycle crossfades: loading -> success / failure (~130 ms)
-    public static let stateCrossfade = Animation.easeOut(duration: 0.13)
+    package static let stateCrossfade = Animation.easeOut(duration: 0.13)
     /// Celebratory flourish settle (non-blocking, interruptible, <= 240 ms)
-    public static let flourish = Animation.spring(duration: 0.24, bounce: 0.28)
+    package static let flourish = Animation.spring(duration: 0.24, bounce: 0.28)
     /// Reduce Motion fallback
-    public static let reduced = Animation.easeOut(duration: 0.10)
+    package static let reduced = Animation.easeOut(duration: 0.10)
 }
 ```
 

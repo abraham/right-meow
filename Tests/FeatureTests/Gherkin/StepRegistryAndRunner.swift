@@ -1,19 +1,19 @@
-public import Foundation
+package import Foundation
 
-public struct StepMatch: Sendable {
-    public let groups: [String]
-    public let step: GherkinStep
+package struct StepMatch: Sendable {
+    package let groups: [String]
+    package let step: GherkinStep
 
-    public subscript(_ index: Int) -> String {
+    package subscript(_ index: Int) -> String {
         groups[index]
     }
 }
 
-public enum StepError: Error, CustomStringConvertible, Sendable {
+package enum StepError: Error, CustomStringConvertible, Sendable {
     case undefinedStep(String)
     case assertionFailed(String)
 
-    public var description: String {
+    package var description: String {
         switch self {
         case .undefinedStep(let text): "Undefined Cucumber step: \(text)"
         case .assertionFailed(let message): message
@@ -22,8 +22,8 @@ public enum StepError: Error, CustomStringConvertible, Sendable {
 }
 
 /// Regex step definition registry dispatching Gherkin steps against an isolated `TestWorld`.
-public final class StepRegistry: @unchecked Sendable {
-    public typealias Handler = @Sendable (TestWorld, StepMatch) async throws -> Void
+package final class StepRegistry: @unchecked Sendable {
+    package typealias Handler = @Sendable (TestWorld, StepMatch) async throws -> Void
 
     private struct Definition {
         let pattern: String
@@ -33,15 +33,15 @@ public final class StepRegistry: @unchecked Sendable {
 
     private var definitions: [Definition] = []
 
-    public init() {}
+    package init() {}
 
-    public func register(_ pattern: String, handler: @escaping Handler) {
+    package func register(_ pattern: String, handler: @escaping Handler) {
         let anchored = pattern.hasPrefix("^") ? pattern : "^\(pattern)$"
         let regex = try! NSRegularExpression(pattern: anchored, options: [])
         definitions.append(Definition(pattern: anchored, regex: regex, handler: handler))
     }
 
-    public func match(step: GherkinStep) -> (Handler, StepMatch)? {
+    package func match(step: GherkinStep) -> (Handler, StepMatch)? {
         let range = NSRange(step.text.startIndex..<step.text.endIndex, in: step.text)
         for def in definitions {
             guard let match = def.regex.firstMatch(in: step.text, options: [], range: range) else {
@@ -63,15 +63,15 @@ public final class StepRegistry: @unchecked Sendable {
 
 // MARK: - Standard Cucumber JSON Report DTOs
 
-public struct CucumberFeatureReport: Encodable, Sendable {
-    public struct TagReport: Encodable, Sendable {
-        public let name: String
+package struct CucumberFeatureReport: Encodable, Sendable {
+    package struct TagReport: Encodable, Sendable {
+        package let name: String
     }
 
-    public struct StepResultReport: Encodable, Sendable {
-        public let status: String
-        public let duration: Int64
-        public let errorMessage: String?
+    package struct StepResultReport: Encodable, Sendable {
+        package let status: String
+        package let duration: Int64
+        package let errorMessage: String?
 
         enum CodingKeys: String, CodingKey {
             case status, duration
@@ -79,52 +79,52 @@ public struct CucumberFeatureReport: Encodable, Sendable {
         }
     }
 
-    public struct StepReport: Encodable, Sendable {
-        public let keyword: String
-        public let name: String
-        public let line: Int
-        public let result: StepResultReport
+    package struct StepReport: Encodable, Sendable {
+        package let keyword: String
+        package let name: String
+        package let line: Int
+        package let result: StepResultReport
     }
 
-    public struct ElementReport: Encodable, Sendable {
-        public let id: String
-        public let name: String
-        public let type: String
-        public let keyword: String
-        public let line: Int
-        public let tags: [TagReport]
-        public let steps: [StepReport]
+    package struct ElementReport: Encodable, Sendable {
+        package let id: String
+        package let name: String
+        package let type: String
+        package let keyword: String
+        package let line: Int
+        package let tags: [TagReport]
+        package let steps: [StepReport]
     }
 
-    public let uri: String
-    public let id: String
-    public let keyword: String
-    public let name: String
-    public let line: Int
-    public let tags: [TagReport]
-    public let elements: [ElementReport]
+    package let uri: String
+    package let id: String
+    package let keyword: String
+    package let name: String
+    package let line: Int
+    package let tags: [TagReport]
+    package let elements: [ElementReport]
 }
 
-public struct CucumberRunSummary: Sendable {
-    public let reports: [CucumberFeatureReport]
-    public let scenariosRun: Int
-    public let scenariosPassed: Int
-    public let failures: [String]
+package struct CucumberRunSummary: Sendable {
+    package let reports: [CucumberFeatureReport]
+    package let scenariosRun: Int
+    package let scenariosPassed: Int
+    package let failures: [String]
 
-    public var isAllPassed: Bool { failures.isEmpty }
+    package var isAllPassed: Bool { failures.isEmpty }
 }
 
 /// Executes parsed Gherkin features against fresh per-scenario `TestWorld` instances and exports Cucumber JSON.
-public struct CucumberRunner: Sendable {
+package struct CucumberRunner: Sendable {
     private let registry: StepRegistry
     private let excludeTags: Set<String>
 
-    public init(registry: StepRegistry, excludeTags: Set<String> = ["@wip"]) {
+    package init(registry: StepRegistry, excludeTags: Set<String> = ["@wip"]) {
         self.registry = registry
         self.excludeTags = excludeTags
     }
 
-    public func run(features: [GherkinFeature], reportOutputURL: URL? = nil) async throws -> CucumberRunSummary {
+    package func run(features: [GherkinFeature], reportOutputURL: URL? = nil) async throws -> CucumberRunSummary {
         var reports: [CucumberFeatureReport] = []
         var totalRun = 0
         var totalPassed = 0

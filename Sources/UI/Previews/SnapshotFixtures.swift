@@ -1,20 +1,20 @@
-public import SwiftUI
-public import Domain
+import SwiftUI
+package import Domain
 
 /// Deterministic snapshot fixtures covering every `AsyncState` and `ActionState` variant
 /// for Xcode previews and unit/UI verification (zero live network or storage dependencies).
-public enum SnapshotFixtures {
-    public static let sampleUser = AuthenticatedUser(login: "abraham", displayName: "Abraham Williams")
-    public static let personalScope = WorkspaceScope.personal(ownerLogin: "abraham")
-    public static let orgScope = WorkspaceScope.organization(login: "acme-org")
+package enum SnapshotFixtures {
+    package static let sampleUser = AuthenticatedUser(login: "abraham", displayName: "Abraham Williams")
+    package static let personalScope = WorkspaceScope.personal(ownerLogin: "abraham")
+    package static let orgScope = WorkspaceScope.organization(login: "acme-org")
 
-    public static let sampleWorkspaces: [WorkspaceSummary] = [
+    package static let sampleWorkspaces: [WorkspaceSummary] = [
         WorkspaceSummary(scope: personalScope, displayName: "Abraham Williams", queuedCount: 14),
         WorkspaceSummary(scope: orgScope, displayName: "acme-org", queuedCount: 9),
         WorkspaceSummary(scope: .organization(login: "corp-enterprise"), displayName: "corp-enterprise", queuedCount: 0, ssoStatus: .ssoRequired),
     ]
 
-    public static let samplePRBlockerCard = FocusCardSnapshot(
+    package static let samplePRBlockerCard = FocusCardSnapshot(
         id: TaskCanonicalID("pr:abraham/right-meow#418"),
         kind: .pullRequest,
         kindLabel: "PR #418",
@@ -41,7 +41,7 @@ public enum SnapshotFixtures {
         hasUnreadNotification: true
     )
 
-    public static let sampleCopilotSessionCard = FocusCardSnapshot(
+    package static let sampleCopilotSessionCard = FocusCardSnapshot(
         id: TaskCanonicalID("pr:acme-org/api-server#892"),
         kind: .pullRequest,
         kindLabel: "PR #892",
@@ -62,7 +62,7 @@ public enum SnapshotFixtures {
         hasUnreadNotification: false
     )
 
-    public static let sampleIssueCard = FocusCardSnapshot(
+    package static let sampleIssueCard = FocusCardSnapshot(
         id: TaskCanonicalID("issue:acme-org/payments#884"),
         kind: .issue,
         kindLabel: "ISSUE #884",
@@ -80,7 +80,7 @@ public enum SnapshotFixtures {
         hasUnreadNotification: true
     )
 
-    public static let sampleActivityLog = ActivityLogSnapshot(
+    package static let sampleActivityLog = ActivityLogSnapshot(
         isVisible: true,
         filter: .all,
         entries: [
@@ -106,7 +106,7 @@ public enum SnapshotFixtures {
         maxEntries: 500
     )
 
-    public static func snapshot(
+    package static func snapshot(
         auth: AuthState = .signedIn(sampleUser),
         workspaceState: AsyncState<FocusQueueSnapshot, UIErrorDisplay>,
         actionState: ActionState = .idle,
@@ -123,7 +123,7 @@ public enum SnapshotFixtures {
         )
     }
 
-    public static let allAsyncStateSnapshots: [String: AppDisplaySnapshot] = [
+    package static let allAsyncStateSnapshots: [String: AppDisplaySnapshot] = [
         "signedOut": snapshot(auth: .signedOut, workspaceState: .initial),
         "initial": snapshot(workspaceState: .initial),
         "loading": snapshot(workspaceState: .loading(statusMessage: "Fetching issues, PRs, notifications, reviews, and Copilot sessions...")),

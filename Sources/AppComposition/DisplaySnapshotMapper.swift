@@ -1,19 +1,19 @@
-public import Foundation
-public import AppCore
-public import UI
+package import Foundation
+package import AppCore
+package import UI
 import Domain
 import Storage
 
 /// Pure translation from AppCore's state into the pre-formatted snapshot the UI renders.
 /// Runs off the main actor so `AppUIStore.commit(_:)` only has to assign values.
-public struct DisplaySnapshotMapper: Sendable {
+package struct DisplaySnapshotMapper: Sendable {
     private let builder: DisplaySnapshotBuilder
 
-    public init(builder: DisplaySnapshotBuilder = DisplaySnapshotBuilder()) {
+    package init(builder: DisplaySnapshotBuilder = DisplaySnapshotBuilder()) {
         self.builder = builder
     }
 
-    public func displaySnapshot(from core: AppCoreSnapshot, now: Date) -> AppDisplaySnapshot {
+    package func displaySnapshot(from core: AppCoreSnapshot, now: Date) -> AppDisplaySnapshot {
         let detailInput = Self.focusedDetailInput(from: core.workspace.focusedDetail)
         let workspaceState: AsyncState<FocusQueueSnapshot, UIErrorDisplay> = switch core.workspace.loadState {
         case .initial:

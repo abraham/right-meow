@@ -1,21 +1,21 @@
-public import Foundation
-public import Domain
-public import Storage
+package import Foundation
+package import Domain
+package import Storage
 
 // In-memory stores for unit tests and `--uitesting` launches. Production always uses SQLite, Keychain, and disk stores;
 // caches and validators should use `GitHubCacheDatabase(inMemory:)` rather than a hand-written double.
 
-public actor InMemoryArtifactBlobStore: ArtifactBlobStore {
+package actor InMemoryArtifactBlobStore: ArtifactBlobStore {
     private var blobs: [String: Data] = [:]
 
-    public init() {}
+    package init() {}
 
-    public func readBlob(key: String, now: Date) async throws -> Data? {
+    package func readBlob(key: String, now: Date) async throws -> Data? {
         assertNotMainThread()
         return blobs[key]
     }
 
-    public func writeBlob(
+    package func writeBlob(
         _ data: Data,
         kind: ArtifactKind,
         contentType: String,
@@ -28,33 +28,33 @@ public actor InMemoryArtifactBlobStore: ArtifactBlobStore {
         return key
     }
 
-    public func enforceSizeLimit(maxBytes: Int) async throws {
+    package func enforceSizeLimit(maxBytes: Int) async throws {
         assertNotMainThread()
     }
 
-    public func purgeAll() async throws {
+    package func purgeAll() async throws {
         assertNotMainThread()
         blobs.removeAll()
     }
 }
 
-public actor InMemoryUserStateStore: UserStateStore {
+package actor InMemoryUserStateStore: UserStateStore {
     private var snoozes: [TaskCanonicalID: SnoozedTask] = [:]
     private var diagnostics: [String: Int] = [:]
 
-    public init() {}
+    package init() {}
 
-    public func activeSnoozes(scope: WorkspaceScope, now: Date) async throws -> [SnoozedTask] {
+    package func activeSnoozes(scope: WorkspaceScope, now: Date) async throws -> [SnoozedTask] {
         assertNotMainThread()
         return snoozes.values.filter { $0.scope == scope && $0.snoozedUntil > now }
     }
 
-    public func allActiveSnoozes(now: Date) async throws -> [SnoozedTask] {
+    package func allActiveSnoozes(now: Date) async throws -> [SnoozedTask] {
         assertNotMainThread()
         return snoozes.values.filter { $0.snoozedUntil > now }
     }
 
-    public func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date, now: Date) async throws {
+    package func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date, now: Date) async throws {
         assertNotMainThread()
         snoozes[canonicalID] = SnoozedTask(
             canonicalID: canonicalID,
@@ -65,26 +65,26 @@ public actor InMemoryUserStateStore: UserStateStore {
         )
     }
 
-    public func unsnooze(canonicalID: TaskCanonicalID) async throws {
+    package func unsnooze(canonicalID: TaskCanonicalID) async throws {
         assertNotMainThread()
         snoozes.removeValue(forKey: canonicalID)
     }
 
-    public func recordRankingDiagnostic(signalID: String, event: DiagnosticEvent, now: Date) async throws {
+    package func recordRankingDiagnostic(signalID: String, event: DiagnosticEvent, now: Date) async throws {
         assertNotMainThread()
         diagnostics["\(signalID):\(event.rawValue)", default: 0] += 1
     }
 }
 
-public actor InMemoryActivityLogStore: ActivityLogStore {
+package actor InMemoryActivityLogStore: ActivityLogStore {
     private var entries: [ActivityEntry] = []
     private let maxEntries: Int
 
-    public init(maxEntries: Int = 500) {
+    package init(maxEntries: Int = 500) {
         self.maxEntries = maxEntries
     }
 
-    public func append(_ entry: ActivityEntry) async {
+    package func append(_ entry: ActivityEntry) async {
         assertNotMainThread()
         let sanitized = ActivityEntry(
             id: entry.id,
@@ -103,7 +103,7 @@ public actor InMemoryActivityLogStore: ActivityLogStore {
         }
     }
 
-    public func recentEntries(filter: ActivityFilter, limit: Int) async throws -> [ActivityEntry] {
+    package func recentEntries(filter: ActivityFilter, limit: Int) async throws -> [ActivityEntry] {
         assertNotMainThread()
         let filtered: [ActivityEntry] = switch filter {
         case .all:
@@ -118,30 +118,30 @@ public actor InMemoryActivityLogStore: ActivityLogStore {
         return Array(filtered.prefix(limit))
     }
 
-    public func clearAll() async throws {
+    package func clearAll() async throws {
         assertNotMainThread()
         entries.removeAll()
     }
 }
 
-public actor InMemoryTokenStore: TokenStore {
+package actor InMemoryTokenStore: TokenStore {
     private var session: AuthSession?
 
-    public init(initialSession: AuthSession? = nil) {
+    package init(initialSession: AuthSession? = nil) {
         self.session = initialSession
     }
 
-    public func loadSession() async throws -> AuthSession? {
+    package func loadSession() async throws -> AuthSession? {
         assertNotMainThread()
         return session
     }
 
-    public func saveSession(_ session: AuthSession) async throws {
+    package func saveSession(_ session: AuthSession) async throws {
         assertNotMainThread()
         self.session = session
     }
 
-    public func clearSession() async throws {
+    package func clearSession() async throws {
         assertNotMainThread()
         self.session = nil
     }

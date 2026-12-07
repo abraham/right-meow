@@ -1,15 +1,15 @@
-public import SwiftUI
-public import Domain
+package import SwiftUI
+package import Domain
 
 /// Screen 10: Consequential Action Confirmation Sheet for Close / Reopen (`docs/design.md`).
-public struct CloseReopenConfirmationSheet: View {
+package struct CloseReopenConfirmationSheet: View {
     private let state: CloseReopenConfirmationState
     private let actionState: ActionState
     private let onReasonChange: @MainActor (CloseReasonOption) -> Void
     private let onConfirm: @MainActor () -> Void
     private let onCancel: @MainActor () -> Void
 
-    public init(
+    package init(
         state: CloseReopenConfirmationState,
         actionState: ActionState,
         onReasonChange: @escaping @MainActor (CloseReasonOption) -> Void,
@@ -31,7 +31,7 @@ public struct CloseReopenConfirmationSheet: View {
         }
     }
 
-    public var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(state.heading)
                 .font(.title3.weight(.semibold))
@@ -93,12 +93,12 @@ public struct CloseReopenConfirmationSheet: View {
 }
 
 /// Non-blocking 5-second toast allowing immediate Undo / Reopen after closing an Issue or PR.
-public struct UndoReopenToastView: View {
+package struct UndoReopenToastView: View {
     private let toast: UndoReopenToastState
     private let onUndoReopen: () -> Void
     private let onDismiss: () -> Void
 
-    public init(
+    package init(
         toast: UndoReopenToastState,
         onUndoReopen: @escaping () -> Void,
         onDismiss: @escaping () -> Void
@@ -108,7 +108,7 @@ public struct UndoReopenToastView: View {
         self.onDismiss = onDismiss
     }
 
-    public var body: some View {
+    package var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(Theme.success)

@@ -1,12 +1,12 @@
-public import Foundation
-public import Domain
-public import GitHubAPI
-public import Storage
-public import AI
+import Foundation
+package import Domain
+package import GitHubAPI
+package import Storage
+import AI
 
 /// Background actor coordinating Auth, Workspace, Action, SyncScheduler, and Activity subsystems.
-public actor AppContainer: AppCoreDriving {
-    public typealias StateObserver = @Sendable (AppCoreSnapshot) async -> Void
+package actor AppContainer: AppCoreDriving {
+    package typealias StateObserver = @Sendable (AppCoreSnapshot) async -> Void
 
     let configuration: AppConfiguration
     let authCoordinator: AuthCoordinator
@@ -28,7 +28,7 @@ public actor AppContainer: AppCoreDriving {
     var currentSignedInLogin: String?
     var lastClosedTask: TaskItem?
 
-    public init(
+    package init(
         configuration: AppConfiguration,
         authClient: any GitHubAuthProviding,
         syncClient: any GitHubSyncProviding,
@@ -134,16 +134,16 @@ public actor AppContainer: AppCoreDriving {
         self.onStateChange = onStateChange
     }
 
-    public func setStateObserver(_ observer: @escaping StateObserver) {
+    package func setStateObserver(_ observer: @escaping StateObserver) {
         self.onStateChange = observer
     }
 
-    public func snapshot() async -> AppCoreSnapshot {
+    package func snapshot() async -> AppCoreSnapshot {
         assertNotMainThread()
         return currentState
     }
 
-    public func start() async {
+    package func start() async {
         assertNotMainThread()
         await authCoordinator.setObserver { [weak self] outcome in
             await self?.applyAuthOutcome(outcome)
@@ -172,30 +172,30 @@ public actor AppContainer: AppCoreDriving {
         _ = await authCoordinator.bootstrap()
     }
 
-    public func recordAPITrace(_ trace: APITraceEvent) async {
+    package func recordAPITrace(_ trace: APITraceEvent) async {
         assertNotMainThread()
         await activityCoordinator.recordAPITrace(trace)
     }
 
-    public func handleUnauthorized(reason: AuthFailureReason = .tokenExpiredOrRevoked) async {
+    package func handleUnauthorized(reason: AuthFailureReason = .tokenExpiredOrRevoked) async {
         assertNotMainThread()
         await authCoordinator.handleUnauthorized(reason: reason)
     }
 
-    public func waitForAuthPolling() async {
+    package func waitForAuthPolling() async {
         await authCoordinator.waitForPollingCompletion()
     }
 
-    public func waitForWorkspaceSync() async {
+    package func waitForWorkspaceSync() async {
         await workspaceCoordinator.waitForActiveSync()
     }
 
-    public func prepareCopilotDelegation(owner: String, repo: String) async throws -> RepoCapability {
+    package func prepareCopilotDelegation(owner: String, repo: String) async throws -> RepoCapability {
         assertNotMainThread()
         return try await actionCoordinator.prepareCopilotDelegation(owner: owner, repo: repo)
     }
 
-    public func loadWorkspaceRepositories() async -> [String] {
+    package func loadWorkspaceRepositories() async -> [String] {
         assertNotMainThread()
         guard let scope = currentState.workspace.activeScope else { return [] }
         let taskRepos: [String]
@@ -207,7 +207,7 @@ public actor AppContainer: AppCoreDriving {
         return await actionCoordinator.loadWorkspaceRepositories(scope: scope, fallbackRepositories: taskRepos)
     }
 
-    public func handleLifecycle(_ event: AppLifecycleEvent) async {
+    package func handleLifecycle(_ event: AppLifecycleEvent) async {
         assertNotMainThread()
         await syncScheduler.handleLifecycle(event)
         if event == .willTerminate {
@@ -215,13 +215,13 @@ public actor AppContainer: AppCoreDriving {
         }
     }
 
-    public func shutdown() async {
+    package func shutdown() async {
         assertNotMainThread()
         await syncScheduler.stop()
         await workspaceCoordinator.cancelAllWork()
     }
 
-    public func handle(_ intent: AppIntent) async {
+    package func handle(_ intent: AppIntent) async {
         assertNotMainThread()
         switch intent {
         case .startDeviceSignIn, .cancelSignIn, .copyDeviceCode, .openDeviceVerificationPage, .signOut:

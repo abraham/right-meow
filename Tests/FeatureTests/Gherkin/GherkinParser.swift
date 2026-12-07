@@ -1,11 +1,11 @@
 import Foundation
 
-public enum GherkinParseError: Error, Equatable, CustomStringConvertible, Sendable {
+package enum GherkinParseError: Error, Equatable, CustomStringConvertible, Sendable {
     case missingFeatureHeader(file: String)
     case unexpectedLine(file: String, line: Int, content: String)
     case emptyExamplesTable(file: String, line: Int)
 
-    public var description: String {
+    package var description: String {
         switch self {
         case .missingFeatureHeader(let file):
             "\(file): Missing 'Feature:' declaration"
@@ -17,14 +17,14 @@ public enum GherkinParseError: Error, Equatable, CustomStringConvertible, Sendab
     }
 }
 
-public struct GherkinStep: Equatable, Sendable {
-    public let keyword: String
-    public let text: String
-    public let line: Int
-    public let docString: String?
-    public let dataTable: [[String]]
+package struct GherkinStep: Equatable, Sendable {
+    package let keyword: String
+    package let text: String
+    package let line: Int
+    package let docString: String?
+    package let dataTable: [[String]]
 
-    public init(
+    package init(
         keyword: String,
         text: String,
         line: Int,
@@ -39,28 +39,28 @@ public struct GherkinStep: Equatable, Sendable {
     }
 }
 
-public struct GherkinScenario: Equatable, Sendable {
-    public let name: String
-    public let tags: [String]
-    public let line: Int
-    public let steps: [GherkinStep]
+package struct GherkinScenario: Equatable, Sendable {
+    package let name: String
+    package let tags: [String]
+    package let line: Int
+    package let steps: [GherkinStep]
 }
 
-public struct GherkinFeature: Equatable, Sendable {
-    public let uri: String
-    public let name: String
-    public let tags: [String]
-    public let line: Int
-    public let backgroundSteps: [GherkinStep]
-    public let scenarios: [GherkinScenario]
+package struct GherkinFeature: Equatable, Sendable {
+    package let uri: String
+    package let name: String
+    package let tags: [String]
+    package let line: Int
+    package let backgroundSteps: [GherkinStep]
+    package let scenarios: [GherkinScenario]
 }
 
 /// Pure Swift Gherkin `.feature` parser supporting Feature, Background, Scenario, Scenario Outline + Examples,
 /// tags, data tables, and doc strings.
-public enum GherkinParser {
+package enum GherkinParser {
     private static let stepPrefixes = ["Given ", "When ", "Then ", "And ", "But "]
 
-    public static func parse(contents: String, uri: String) throws -> GherkinFeature {
+    package static func parse(contents: String, uri: String) throws -> GherkinFeature {
         let rawLines = contents.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
 
         var featureName: String?

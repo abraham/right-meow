@@ -2,7 +2,7 @@ import Foundation
 
 /// Pure, deterministic, explainable max-primary + bounded-additive prioritization engine
 /// implementing `docs/prioritization-engine.md`.
-public struct RuleBasedPrioritizer: TaskPrioritizing {
+package struct RuleBasedPrioritizer: TaskPrioritizing {
     private static let secondaryScale: Double = 0.35
     private static let secondaryCap: Double = 35.0
     private static let minTimeAdjustment: Double = -15.0
@@ -10,11 +10,11 @@ public struct RuleBasedPrioritizer: TaskPrioritizing {
 
     private let deduplicator: TaskDeduplicator
 
-    public init(deduplicator: TaskDeduplicator = TaskDeduplicator()) {
+    package init(deduplicator: TaskDeduplicator = TaskDeduplicator()) {
         self.deduplicator = deduplicator
     }
 
-    public func rank(
+    package func rank(
         items: [TaskItem],
         context: RankingContext,
         policy: RankingPolicy

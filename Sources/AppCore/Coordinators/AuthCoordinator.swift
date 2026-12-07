@@ -1,14 +1,14 @@
-public import Foundation
-public import Domain
-public import GitHubAPI
-public import Storage
+package import Foundation
+package import Domain
+package import GitHubAPI
+package import Storage
 
-public struct AuthOutcome: Equatable, Sendable {
-    public let state: AuthState
-    public let workspaces: [WorkspaceSummary]
-    public let didSwitchAccount: Bool
+package struct AuthOutcome: Equatable, Sendable {
+    package let state: AuthState
+    package let workspaces: [WorkspaceSummary]
+    package let didSwitchAccount: Bool
 
-    public init(state: AuthState, workspaces: [WorkspaceSummary] = [], didSwitchAccount: Bool = false) {
+    package init(state: AuthState, workspaces: [WorkspaceSummary] = [], didSwitchAccount: Bool = false) {
         self.state = state
         self.workspaces = workspaces
         self.didSwitchAccount = didSwitchAccount
@@ -16,24 +16,24 @@ public struct AuthOutcome: Equatable, Sendable {
 }
 
 /// Local data that must be removed for privacy (cached GitHub data, the Keychain token) couldn't be removed.
-public struct LocalDataRemovalError: LocalizedError, Equatable, Sendable {
-    public let message: String
+package struct LocalDataRemovalError: LocalizedError, Equatable, Sendable {
+    package let message: String
 
-    public init(_ message: String) {
+    package init(_ message: String) {
         self.message = message
     }
 
-    public var errorDescription: String? { message }
+    package var errorDescription: String? { message }
 }
 
 /// Manages GitHub OAuth Device Flow, Keychain session bootstrap, non-destructive `401` recovery,
 /// and strict cache purging on account switch or sign-out.
-public actor AuthCoordinator {
-    public typealias SleepFunction = @Sendable (TimeInterval) async throws -> Void
-    public typealias NowFunction = @Sendable () -> Date
-    public typealias Observer = @Sendable (AuthOutcome) async -> Void
+package actor AuthCoordinator {
+    package typealias SleepFunction = @Sendable (TimeInterval) async throws -> Void
+    package typealias NowFunction = @Sendable () -> Date
+    package typealias Observer = @Sendable (AuthOutcome) async -> Void
 
-    public static let requestedScopes: [(scope: String, description: String)] = [
+    package static let requestedScopes: [(scope: String, description: String)] = [
         ("repo", "Read/act on issues, PRs, reviews & Copilot"),
         ("notifications", "Read and mark notifications as read"),
         ("read:org", "List organizations for the workspace switcher"),
@@ -56,7 +56,7 @@ public actor AuthCoordinator {
     private var reauthReturnState: AuthState?
     private var pollingTask: Task<Void, Never>?
 
-    public init(
+    package init(
         authClient: any GitHubAuthProviding,
         tokenStore: any TokenStore,
         cacheStore: any GitHubCacheStore,
@@ -84,16 +84,16 @@ public actor AuthCoordinator {
         self.observer = observer
     }
 
-    public func setObserver(_ observer: @escaping Observer) {
+    package func setObserver(_ observer: @escaping Observer) {
         self.observer = observer
     }
 
-    public func currentState() -> AuthState {
+    package func currentState() -> AuthState {
         assertNotMainThread()
         return state
     }
 
-    public func bootstrap() async -> AuthOutcome {
+    package func bootstrap() async -> AuthOutcome {
         assertNotMainThread()
         do {
             if let session = try await tokenStore.loadSession() {
@@ -126,7 +126,7 @@ public actor AuthCoordinator {
     }
 
     /// Validates the stored token in the background; transitions non-destructively on `401` / SSO.
-    public func validateStoredSession() async {
+    package func validateStoredSession() async {
         assertNotMainThread()
         guard let session = try? await tokenStore.loadSession() else { return }
         do {
@@ -158,7 +158,7 @@ public actor AuthCoordinator {
         }
     }
 
-    public func startDeviceSignIn(scopes: [String] = GitHubAuthClient.defaultRequestedScopes) async {
+    package func startDeviceSignIn(scopes: [String] = GitHubAuthClient.defaultRequestedScopes) async {
         assertNotMainThread()
         pollingTask?.cancel()
         pollingTask = nil
@@ -211,11 +211,11 @@ public actor AuthCoordinator {
     }
 
     /// Awaits completion of any in-flight device polling loop (primarily useful in deterministic tests).
-    public func waitForPollingCompletion() async {
+    package func waitForPollingCompletion() async {
         await pollingTask?.value
     }
 
-    public func cancelSignIn() async {
+    package func cancelSignIn() async {
         assertNotMainThread()
         pollingTask?.cancel()
         pollingTask = nil
@@ -224,13 +224,13 @@ public actor AuthCoordinator {
         await observer(AuthOutcome(state: state, workspaces: currentWorkspaces))
     }
 
-    public func copyVerificationCode() async {
+    package func copyVerificationCode() async {
         assertNotMainThread()
         guard case .verifyingDevice(let challenge, _) = state else { return }
         await clipboardCopier.copyString(challenge.userCode)
     }
 
-    public func openVerificationPage() async {
+    package func openVerificationPage() async {
         assertNotMainThread()
         guard case .verifyingDevice(let challenge, _) = state else { return }
         // Auto-copy code per design.md Screen 2 before launching the browser.
@@ -239,7 +239,7 @@ public actor AuthCoordinator {
     }
 
     /// Non-destructive mid-session `401` / SSO recovery: preserves snoozes, preferences, and drafts.
-    public func handleUnauthorized(reason: AuthFailureReason) async {
+    package func handleUnauthorized(reason: AuthFailureReason) async {
         assertNotMainThread()
         pollingTask?.cancel()
         pollingTask = nil
@@ -274,7 +274,7 @@ public actor AuthCoordinator {
 
     /// Explicit sign-out: purges all cached GitHub data, validators, and blobs, then clears the Keychain token.
     /// Throws, leaving the user signed in, if either step fails, so a sign-out is never reported when data remains.
-    public func signOut() async throws(LocalDataRemovalError) {
+    package func signOut() async throws(LocalDataRemovalError) {
         assertNotMainThread()
         pollingTask?.cancel()
         pollingTask = nil

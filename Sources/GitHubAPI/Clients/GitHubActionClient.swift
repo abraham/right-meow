@@ -1,12 +1,12 @@
-public import Foundation
-public import Domain
+package import Foundation
+package import Domain
 
 /// Implements all v1 GitHub in-app write actions with strictly 0 automatic retries (`isIdempotentRead: false`).
-public actor GitHubActionClient: GitHubActionProviding {
+package actor GitHubActionClient: GitHubActionProviding {
     private let executor: GitHubRequestExecutor
     private let now: @Sendable () -> Date
 
-    public init(
+    package init(
         executor: GitHubRequestExecutor,
         now: @escaping @Sendable () -> Date = Date.init
     ) {
@@ -14,7 +14,7 @@ public actor GitHubActionClient: GitHubActionProviding {
         self.now = now
     }
 
-    public func postComment(owner: String, repo: String, number: Int, body: String) async throws {
+    package func postComment(owner: String, repo: String, number: Int, body: String) async throws {
         assertNotMainThread()
         let url = await executor.baseURL.appendingPathComponent("repos/\(owner)/\(repo)/issues/\(number)/comments")
         let payload = try JSONEncoder().encode(CommentBodyDTO(body: body))
@@ -27,7 +27,7 @@ public actor GitHubActionClient: GitHubActionProviding {
         )
     }
 
-    public func updateIssueState(
+    package func updateIssueState(
         owner: String,
         repo: String,
         number: Int,
@@ -51,7 +51,7 @@ public actor GitHubActionClient: GitHubActionProviding {
         )
     }
 
-    public func updatePullRequestState(
+    package func updatePullRequestState(
         owner: String,
         repo: String,
         number: Int,
@@ -69,7 +69,7 @@ public actor GitHubActionClient: GitHubActionProviding {
         )
     }
 
-    public func submitPullRequestReview(
+    package func submitPullRequestReview(
         owner: String,
         repo: String,
         number: Int,
@@ -90,7 +90,7 @@ public actor GitHubActionClient: GitHubActionProviding {
         )
     }
 
-    public func markNotificationRead(threadID: String) async throws {
+    package func markNotificationRead(threadID: String) async throws {
         assertNotMainThread()
         let url = await executor.baseURL.appendingPathComponent("notifications/threads/\(threadID)")
         _ = try await executor.execute(
@@ -101,7 +101,7 @@ public actor GitHubActionClient: GitHubActionProviding {
         )
     }
 
-    public func assignIssueToCopilot(
+    package func assignIssueToCopilot(
         owner: String,
         repo: String,
         number: Int,
@@ -129,7 +129,7 @@ public actor GitHubActionClient: GitHubActionProviding {
         )
     }
 
-    public func startCopilotTask(
+    package func startCopilotTask(
         owner: String,
         repo: String,
         request: StartCopilotTaskRequest

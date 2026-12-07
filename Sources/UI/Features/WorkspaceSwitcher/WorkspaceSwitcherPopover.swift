@@ -1,13 +1,13 @@
-public import SwiftUI
-public import Domain
+package import SwiftUI
+package import Domain
 
 /// Screen 8: Header Bar Workspace Switcher Popover (`⌘K`, `docs/design.md`).
-public struct WorkspaceSwitcherPopover: View {
+package struct WorkspaceSwitcherPopover: View {
     private let activeScope: WorkspaceScope?
     private let workspaces: [WorkspaceSummary]
     private let onSelect: (WorkspaceScope) -> Void
 
-    public init(
+    package init(
         activeScope: WorkspaceScope?,
         workspaces: [WorkspaceSummary],
         onSelect: @escaping (WorkspaceScope) -> Void
@@ -17,7 +17,7 @@ public struct WorkspaceSwitcherPopover: View {
         self.onSelect = onSelect
     }
 
-    public var body: some View {
+    package var body: some View {
         let personal = workspaces.filter {
             if case .personal = $0.scope { return true }
             return false

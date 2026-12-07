@@ -1,8 +1,8 @@
-public import SwiftUI
-public import Domain
+package import SwiftUI
+package import Domain
 
 /// Screen 11: Delegate to Copilot Cloud Agent Sheet (`docs/design.md`).
-public struct CopilotDelegationSheet: View {
+package struct CopilotDelegationSheet: View {
     private let state: CopilotDelegationSheetState
     private let actionState: ActionState
     private let onUpdate: ((inout CopilotDelegationSheetState) -> Void) -> Void
@@ -12,7 +12,7 @@ public struct CopilotDelegationSheet: View {
     private let onOpenSettingsURL: (URL) -> Void
     private let onDismiss: () -> Void
 
-    public init(
+    package init(
         state: CopilotDelegationSheetState,
         actionState: ActionState,
         onUpdate: @escaping ((inout CopilotDelegationSheetState) -> Void) -> Void,
@@ -40,7 +40,7 @@ public struct CopilotDelegationSheet: View {
         }
     }
 
-    public var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Label("Delegate to Copilot Cloud Agent", systemImage: "sparkles")

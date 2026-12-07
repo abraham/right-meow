@@ -1,11 +1,11 @@
-public import Foundation
-public import Domain
+package import Foundation
+package import Domain
 import GRDB
 
 // MARK: - GitHubCacheStore: task snapshots, per-source sync, and optimistic write-through patches
 
 extension GitHubCacheDatabase {
-    public func loadWorkspaceSnapshot(scope: WorkspaceScope) async throws -> WorkspaceCacheSnapshot {
+    package func loadWorkspaceSnapshot(scope: WorkspaceScope) async throws -> WorkspaceCacheSnapshot {
         assertNotMainThread()
         let owner = scope.ownerLogin
         let scopeKey = scope.scopeKey
@@ -72,7 +72,7 @@ extension GitHubCacheDatabase {
         }
     }
 
-    public func applySourceSync(
+    package func applySourceSync(
         accountLogin: String,
         scope: WorkspaceScope,
         sourceKind: SourceKind,
@@ -211,7 +211,7 @@ extension GitHubCacheDatabase {
         }
     }
 
-    public func applyOptimisticPatch(_ patch: CacheMutationPatch) async throws {
+    package func applyOptimisticPatch(_ patch: CacheMutationPatch) async throws {
         assertNotMainThread()
         try await writer.write { db in
             switch patch {
@@ -303,7 +303,7 @@ extension GitHubCacheDatabase {
         }
     }
 
-    public func recordSourceNotModified(scope: WorkspaceScope, sourceKind: SourceKind, at: Date) async throws {
+    package func recordSourceNotModified(scope: WorkspaceScope, sourceKind: SourceKind, at: Date) async throws {
         assertNotMainThread()
         let epoch = at.timeIntervalSince1970
         try await writer.write { db in
@@ -327,7 +327,7 @@ extension GitHubCacheDatabase {
         }
     }
 
-    public func recordSourceFailure(
+    package func recordSourceFailure(
         scope: WorkspaceScope,
         sourceKind: SourceKind,
         status: SourceSyncStatus,

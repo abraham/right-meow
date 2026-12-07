@@ -1,15 +1,15 @@
-public import Foundation
-public import Domain
+package import Foundation
+package import Domain
 
-public struct HTTPValidator: Equatable, Sendable {
-    public let cacheKey: String
-    public let etag: String?
-    public let lastModified: String?
-    public let pollIntervalSeconds: Int?
-    public let fetchedAt: Date
-    public let nextEligibleAt: Date
+package struct HTTPValidator: Equatable, Sendable {
+    package let cacheKey: String
+    package let etag: String?
+    package let lastModified: String?
+    package let pollIntervalSeconds: Int?
+    package let fetchedAt: Date
+    package let nextEligibleAt: Date
 
-    public init(
+    package init(
         cacheKey: String,
         etag: String? = nil,
         lastModified: String? = nil,
@@ -26,21 +26,21 @@ public struct HTTPValidator: Equatable, Sendable {
     }
 }
 
-public enum ConditionalResponse<Value: Sendable>: Sendable {
+package enum ConditionalResponse<Value: Sendable>: Sendable {
     case notModified
     case modified(Value, validator: HTTPValidator?)
 }
 
-public struct APITraceEvent: Equatable, Sendable {
-    public let timestamp: Date
-    public let method: String
-    public let operation: String
-    public let statusCode: Int?
-    public let wasNotModified: Bool
-    public let durationMilliseconds: Int
-    public let errorSummary: String?
+package struct APITraceEvent: Equatable, Sendable {
+    package let timestamp: Date
+    package let method: String
+    package let operation: String
+    package let statusCode: Int?
+    package let wasNotModified: Bool
+    package let durationMilliseconds: Int
+    package let errorSummary: String?
 
-    public init(
+    package init(
         timestamp: Date = Date(),
         method: String,
         operation: String,
@@ -59,17 +59,17 @@ public struct APITraceEvent: Equatable, Sendable {
     }
 }
 
-public enum IssueState: String, Sendable {
+package enum IssueState: String, Sendable {
     case open
     case closed
 }
 
-public enum PRState: String, Sendable {
+package enum PRState: String, Sendable {
     case open
     case closed
 }
 
-public enum DeviceTokenPollResult: Equatable, Sendable {
+package enum DeviceTokenPollResult: Equatable, Sendable {
     case authorized(accessToken: String, scopes: [String])
     case authorizationPending
     case slowDown(additionalSeconds: TimeInterval)
@@ -77,51 +77,51 @@ public enum DeviceTokenPollResult: Equatable, Sendable {
     case accessDenied
 }
 
-public struct AuthenticatedUserResult: Equatable, Sendable {
-    public let user: AuthenticatedUser
-    public let grantedScopes: [String]
+package struct AuthenticatedUserResult: Equatable, Sendable {
+    package let user: AuthenticatedUser
+    package let grantedScopes: [String]
 
-    public init(user: AuthenticatedUser, grantedScopes: [String]) {
+    package init(user: AuthenticatedUser, grantedScopes: [String]) {
         self.user = user
         self.grantedScopes = grantedScopes
     }
 }
 
-public protocol GitHubAuthProviding: Sendable {
+package protocol GitHubAuthProviding: Sendable {
     func requestDeviceCode(scopes: [String]) async throws -> DeviceCodeChallenge
     func pollDeviceTokenOnce(deviceCode: String) async throws -> DeviceTokenPollResult
     func fetchAuthenticatedUser(token: String) async throws -> AuthenticatedUserResult
     func fetchOrganizations(token: String) async throws -> [WorkspaceSummary]
 }
 
-public struct PaginatedItems<Value: Sendable>: Sendable {
-    public let items: [Value]
-    public let pagesFetched: Int
-    public let isTruncated: Bool
+package struct PaginatedItems<Value: Sendable>: Sendable {
+    package let items: [Value]
+    package let pagesFetched: Int
+    package let isTruncated: Bool
 
-    public init(items: [Value], pagesFetched: Int = 1, isTruncated: Bool = false) {
+    package init(items: [Value], pagesFetched: Int = 1, isTruncated: Bool = false) {
         self.items = items
         self.pagesFetched = pagesFetched
         self.isTruncated = isTruncated
     }
 }
 
-public struct WorkspaceWorkBatch: Equatable, Sendable {
-    public let authoredPRs: [TaskItem]
-    public let assignedPRs: [TaskItem]
-    public let reviewRequestedPRs: [TaskItem]
-    public let assignedIssues: [TaskItem]
-    public let mentionedItems: [TaskItem]
-    public let isTruncatedBySource: [String: Bool]
-    public let partialErrors: [GitHubAPIError]
-    public let rateLimitCost: Int?
-    public let rateLimitRemaining: Int?
+package struct WorkspaceWorkBatch: Equatable, Sendable {
+    package let authoredPRs: [TaskItem]
+    package let assignedPRs: [TaskItem]
+    package let reviewRequestedPRs: [TaskItem]
+    package let assignedIssues: [TaskItem]
+    package let mentionedItems: [TaskItem]
+    package let isTruncatedBySource: [String: Bool]
+    package let partialErrors: [GitHubAPIError]
+    package let rateLimitCost: Int?
+    package let rateLimitRemaining: Int?
 
-    public var allItems: [TaskItem] {
+    package var allItems: [TaskItem] {
         authoredPRs + assignedPRs + reviewRequestedPRs + assignedIssues + mentionedItems
     }
 
-    public init(
+    package init(
         authoredPRs: [TaskItem] = [],
         assignedPRs: [TaskItem] = [],
         reviewRequestedPRs: [TaskItem] = [],
@@ -144,13 +144,13 @@ public struct WorkspaceWorkBatch: Equatable, Sendable {
     }
 }
 
-public struct CheckRunDetail: Equatable, Sendable {
-    public let name: String
-    public let status: String
-    public let conclusion: String?
-    public let detailsURL: URL?
+package struct CheckRunDetail: Equatable, Sendable {
+    package let name: String
+    package let status: String
+    package let conclusion: String?
+    package let detailsURL: URL?
 
-    public init(name: String, status: String, conclusion: String? = nil, detailsURL: URL? = nil) {
+    package init(name: String, status: String, conclusion: String? = nil, detailsURL: URL? = nil) {
         self.name = name
         self.status = status
         self.conclusion = conclusion
@@ -158,15 +158,15 @@ public struct CheckRunDetail: Equatable, Sendable {
     }
 }
 
-public struct TaskCommentSummary: Identifiable, Equatable, Sendable {
-    public let id: Int
-    public let authorLogin: String
-    public let isAuthorBot: Bool
-    public let body: String
-    public let updatedAt: Date
-    public let url: URL?
+package struct TaskCommentSummary: Identifiable, Equatable, Sendable {
+    package let id: Int
+    package let authorLogin: String
+    package let isAuthorBot: Bool
+    package let body: String
+    package let updatedAt: Date
+    package let url: URL?
 
-    public init(
+    package init(
         id: Int,
         authorLogin: String,
         isAuthorBot: Bool = false,
@@ -183,16 +183,16 @@ public struct TaskCommentSummary: Identifiable, Equatable, Sendable {
     }
 }
 
-public struct FocusedPRDetails: Equatable, Sendable {
-    public let headRefName: String?
-    public let baseRefName: String?
-    public let headSHA: String?
-    public let mergeableState: SignalAvailability<MergeableState>
-    public let failingChecks: [CheckRunDetail]
-    public let recentComments: [TaskCommentSummary]
-    public let body: String?
+package struct FocusedPRDetails: Equatable, Sendable {
+    package let headRefName: String?
+    package let baseRefName: String?
+    package let headSHA: String?
+    package let mergeableState: SignalAvailability<MergeableState>
+    package let failingChecks: [CheckRunDetail]
+    package let recentComments: [TaskCommentSummary]
+    package let body: String?
 
-    public init(
+    package init(
         headRefName: String? = nil,
         baseRefName: String? = nil,
         headSHA: String? = nil,
@@ -211,7 +211,7 @@ public struct FocusedPRDetails: Equatable, Sendable {
     }
 }
 
-public protocol GitHubSyncProviding: Sendable {
+package protocol GitHubSyncProviding: Sendable {
     func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
     func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
     func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
@@ -222,7 +222,7 @@ public protocol GitHubSyncProviding: Sendable {
     func fetchRepoBranches(owner: String, repo: String, validator: HTTPValidator?) async throws -> ConditionalResponse<[String]>
 }
 
-public protocol GitHubActionProviding: Sendable {
+package protocol GitHubActionProviding: Sendable {
     func postComment(owner: String, repo: String, number: Int, body: String) async throws
     func updateIssueState(owner: String, repo: String, number: Int, state: IssueState, reason: IssueStateReason?) async throws
     func updatePullRequestState(owner: String, repo: String, number: Int, state: PRState) async throws

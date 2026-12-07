@@ -1,8 +1,8 @@
-public import SwiftUI
-public import Domain
+package import SwiftUI
+package import Domain
 
 /// Screen 2: OAuth Device Flow Verification (`docs/design.md`).
-public struct DeviceVerificationView: View {
+package struct DeviceVerificationView: View {
     private let challenge: DeviceCodeChallenge
     private let pollStatus: DevicePollStatus
     private let didCopyCode: Bool
@@ -11,7 +11,7 @@ public struct DeviceVerificationView: View {
     private let onRequestNewCode: () -> Void
     private let onCancel: () -> Void
 
-    public init(
+    package init(
         challenge: DeviceCodeChallenge,
         pollStatus: DevicePollStatus,
         didCopyCode: Bool,
@@ -29,7 +29,7 @@ public struct DeviceVerificationView: View {
         self.onCancel = onCancel
     }
 
-    public var body: some View {
+    package var body: some View {
         VStack(spacing: 22) {
             Text("Connect your GitHub account")
                 .font(.title2.weight(.semibold))
@@ -138,13 +138,13 @@ public struct DeviceVerificationView: View {
 }
 
 /// Non-destructive mid-session 401 / SAML SSO re-authentication view preserving snoozes & drafts.
-public struct ReauthenticationView: View {
+package struct ReauthenticationView: View {
     private let previousUser: AuthenticatedUser
     private let reason: AuthFailureReason
     private let onReauthenticate: () -> Void
     private let onSignOut: () -> Void
 
-    public init(
+    package init(
         previousUser: AuthenticatedUser,
         reason: AuthFailureReason,
         onReauthenticate: @escaping () -> Void,
@@ -156,7 +156,7 @@ public struct ReauthenticationView: View {
         self.onSignOut = onSignOut
     }
 
-    public var body: some View {
+    package var body: some View {
         let explanation: String = switch reason {
         case .tokenExpiredOrRevoked:
             "Your GitHub OAuth session expired or was revoked. Your local snoozes and drafts are preserved."

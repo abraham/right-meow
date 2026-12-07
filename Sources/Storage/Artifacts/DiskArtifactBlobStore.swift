@@ -1,14 +1,14 @@
-public import Foundation
+package import Foundation
 import CryptoKit
 import Domain
 import GRDB
 
 /// Content-addressed SHA-256 disk blob store indexed in `github-cache.sqlite` with LRU eviction.
-public actor DiskArtifactBlobStore: ArtifactBlobStore {
+package actor DiskArtifactBlobStore: ArtifactBlobStore {
     private let blobsDirectoryURL: URL
     private let cacheDatabase: GitHubCacheDatabase
 
-    public init(blobsDirectoryURL: URL, cacheDatabase: GitHubCacheDatabase) throws {
+    package init(blobsDirectoryURL: URL, cacheDatabase: GitHubCacheDatabase) throws {
         assertNotMainThread()
         self.blobsDirectoryURL = blobsDirectoryURL
         self.cacheDatabase = cacheDatabase
@@ -16,7 +16,7 @@ public actor DiskArtifactBlobStore: ArtifactBlobStore {
         try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: blobsDirectoryURL.path)
     }
 
-    public func readBlob(key: String, now: Date) async throws -> Data? {
+    package func readBlob(key: String, now: Date) async throws -> Data? {
         assertNotMainThread()
         let fileURL = blobsDirectoryURL.appendingPathComponent(key)
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
@@ -55,7 +55,7 @@ public actor DiskArtifactBlobStore: ArtifactBlobStore {
         return data
     }
 
-    public func writeBlob(
+    package func writeBlob(
         _ data: Data,
         kind: ArtifactKind,
         contentType: String,
@@ -86,7 +86,7 @@ public actor DiskArtifactBlobStore: ArtifactBlobStore {
         return key
     }
 
-    public func enforceSizeLimit(maxBytes: Int) async throws {
+    package func enforceSizeLimit(maxBytes: Int) async throws {
         assertNotMainThread()
         let entriesToEvict: [String] = try await cacheDatabase.writer.write { db in
             let rows = try Row.fetchAll(
@@ -114,7 +114,7 @@ public actor DiskArtifactBlobStore: ArtifactBlobStore {
         }
     }
 
-    public func purgeAll() async throws {
+    package func purgeAll() async throws {
         assertNotMainThread()
         try await cacheDatabase.writer.write { db in
             try db.execute(sql: "DELETE FROM artifact_index")

@@ -1,12 +1,12 @@
 import Foundation
-public import Domain
-public import GitHubAPI
-public import Storage
+package import Domain
+package import GitHubAPI
+package import Storage
 
 /// Centralizes operational telemetry into the bounded redacted `ActivityLogStore`
 /// and drives the toggleable Activity Log sidebar with lazy emission when collapsed.
-public actor ActivityCoordinator {
-    public typealias Observer = @Sendable (ActivityLogCoreState) async -> Void
+package actor ActivityCoordinator {
+    package typealias Observer = @Sendable (ActivityLogCoreState) async -> Void
 
     private let activityLogStore: any ActivityLogStore
     private let preferencesStore: any PreferencesStore
@@ -19,7 +19,7 @@ public actor ActivityCoordinator {
     private var totalEntryCount: Int = 0
     private var warningOrErrorCount: Int = 0
 
-    public init(
+    package init(
         activityLogStore: any ActivityLogStore,
         preferencesStore: any PreferencesStore,
         clipboardCopier: any ClipboardCopying,
@@ -33,11 +33,11 @@ public actor ActivityCoordinator {
         self.observer = observer
     }
 
-    public func setObserver(_ observer: @escaping Observer) {
+    package func setObserver(_ observer: @escaping Observer) {
         self.observer = observer
     }
 
-    public func bootstrap(isVisible: Bool) async -> ActivityLogCoreState {
+    package func bootstrap(isVisible: Bool) async -> ActivityLogCoreState {
         assertNotMainThread()
         self.isVisible = isVisible
         let allEntries = (try? await activityLogStore.recentEntries(filter: .all, limit: maxEntries)) ?? []
@@ -69,7 +69,7 @@ public actor ActivityCoordinator {
         return state
     }
 
-    public func record(_ entry: ActivityEntry) async {
+    package func record(_ entry: ActivityEntry) async {
         assertNotMainThread()
         await activityLogStore.append(entry)
         totalEntryCount = min(totalEntryCount + 1, maxEntries)
@@ -98,7 +98,7 @@ public actor ActivityCoordinator {
         await emitVisibleSnapshot()
     }
 
-    public func recordAPITrace(_ trace: APITraceEvent) async {
+    package func recordAPITrace(_ trace: APITraceEvent) async {
         assertNotMainThread()
         let outcome: ActivityOutcome
         if let code = trace.statusCode {
@@ -137,12 +137,12 @@ public actor ActivityCoordinator {
         )
     }
 
-    public func toggleSidebar() async {
+    package func toggleSidebar() async {
         assertNotMainThread()
         await setVisible(!isVisible)
     }
 
-    public func setVisible(_ visible: Bool) async {
+    package func setVisible(_ visible: Bool) async {
         assertNotMainThread()
         isVisible = visible
         _ = await preferencesStore.update { $0.sidebarVisible = visible }
@@ -162,7 +162,7 @@ public actor ActivityCoordinator {
         }
     }
 
-    public func selectFilter(_ newFilter: ActivityFilter) async {
+    package func selectFilter(_ newFilter: ActivityFilter) async {
         assertNotMainThread()
         filter = newFilter
         if isVisible {
@@ -181,7 +181,7 @@ public actor ActivityCoordinator {
         }
     }
 
-    public func copyRedactedLog() async {
+    package func copyRedactedLog() async {
         assertNotMainThread()
         let entries = (try? await activityLogStore.recentEntries(filter: filter, limit: maxEntries)) ?? []
         let formatter = DateFormatter()
@@ -197,7 +197,7 @@ public actor ActivityCoordinator {
         await clipboardCopier.copyString(redactedText)
     }
 
-    public func clearAll() async throws {
+    package func clearAll() async throws {
         assertNotMainThread()
         try await activityLogStore.clearAll()
         totalEntryCount = 0

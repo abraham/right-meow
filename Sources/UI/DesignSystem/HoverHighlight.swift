@@ -1,15 +1,15 @@
-public import SwiftUI
+package import SwiftUI
 import AppKit
 
 /// Subtle macOS `<kbd>`-style shortcut keycap badge for action buttons and shortcut references.
-public struct KeycapHint: View {
+package struct KeycapHint: View {
     private let keys: String
 
-    public init(_ keys: String) {
+    package init(_ keys: String) {
         self.keys = keys
     }
 
-    public var body: some View {
+    package var body: some View {
         Text(keys)
             .font(.system(size: 10, weight: .medium, design: .rounded))
             .foregroundStyle(.secondary)
@@ -26,16 +26,16 @@ public struct KeycapHint: View {
 
 /// Native macOS hover & press row button style for popovers and sidebar lists.
 /// Uses an AppKit `NSTrackingArea` background so hover highlighting does not trigger SwiftUI body invalidations.
-public struct MacOSRowButtonStyle: ButtonStyle {
+package struct MacOSRowButtonStyle: ButtonStyle {
     private let isSelected: Bool
     private let cornerRadius: CGFloat
 
-    public init(isSelected: Bool = false, cornerRadius: CGFloat = 6) {
+    package init(isSelected: Bool = false, cornerRadius: CGFloat = 6) {
         self.isSelected = isSelected
         self.cornerRadius = cornerRadius
     }
 
-    public func makeBody(configuration: Configuration) -> some View {
+    package func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(
                 ZStack {
@@ -54,28 +54,28 @@ public struct MacOSRowButtonStyle: ButtonStyle {
 }
 
 /// Lightweight AppKit tracking view that paints a subtle macOS hover fill on `mouseEntered`/`mouseExited`.
-public struct HoverHighlightBackground: NSViewRepresentable {
+package struct HoverHighlightBackground: NSViewRepresentable {
     private let cornerRadius: CGFloat
     private let isActive: Bool
 
-    public init(cornerRadius: CGFloat = 6, isActive: Bool = true) {
+    package init(cornerRadius: CGFloat = 6, isActive: Bool = true) {
         self.cornerRadius = cornerRadius
         self.isActive = isActive
     }
 
-    public func makeNSView(context: Context) -> HoverTrackingNSView {
+    package func makeNSView(context: Context) -> HoverTrackingNSView {
         let view = HoverTrackingNSView()
         view.cornerRadius = cornerRadius
         view.isHighlightEnabled = isActive
         return view
     }
 
-    public func updateNSView(_ nsView: HoverTrackingNSView, context: Context) {
+    package func updateNSView(_ nsView: HoverTrackingNSView, context: Context) {
         nsView.cornerRadius = cornerRadius
         nsView.isHighlightEnabled = isActive
     }
 
-    public final class HoverTrackingNSView: NSView {
+    package final class HoverTrackingNSView: NSView {
         var cornerRadius: CGFloat = 6 {
             didSet { layer?.cornerRadius = cornerRadius }
         }
@@ -97,7 +97,7 @@ public struct HoverHighlightBackground: NSViewRepresentable {
             layer?.masksToBounds = true
         }
 
-        public override func updateTrackingAreas() {
+        package override func updateTrackingAreas() {
             super.updateTrackingAreas()
             if let trackingArea {
                 removeTrackingArea(trackingArea)
@@ -112,17 +112,17 @@ public struct HoverHighlightBackground: NSViewRepresentable {
             trackingArea = area
         }
 
-        public override func mouseEntered(with event: NSEvent) {
+        package override func mouseEntered(with event: NSEvent) {
             isHovered = true
             updateFill()
         }
 
-        public override func mouseExited(with event: NSEvent) {
+        package override func mouseExited(with event: NSEvent) {
             isHovered = false
             updateFill()
         }
 
-        public override func viewDidChangeEffectiveAppearance() {
+        package override func viewDidChangeEffectiveAppearance() {
             super.viewDidChangeEffectiveAppearance()
             updateFill()
         }

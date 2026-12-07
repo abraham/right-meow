@@ -1,11 +1,11 @@
-public import SwiftUI
+package import SwiftUI
 import Domain
 
-public struct RootView: View {
+package struct RootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let store: AppUIStore
 
-    public init(store: AppUIStore) {
+    package init(store: AppUIStore) {
         self.store = store
     }
 
@@ -16,7 +16,7 @@ public struct RootView: View {
         )
     }
 
-    public var body: some View {
+    package var body: some View {
         Group {
             if let failure = store.startupFailure {
                 StartupFailureView(

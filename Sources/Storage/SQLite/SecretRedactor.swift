@@ -1,7 +1,7 @@
 import Foundation
 
 /// Deterministic redactor stripping tokens, credentials, and private keys before persistence or logging.
-public enum SecretRedactor {
+package enum SecretRedactor {
     private static let patterns: [String] = [
         // PEM private key blocks
         #"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"#,
@@ -20,7 +20,7 @@ public enum SecretRedactor {
         #"\bxox[baprs]-[A-Za-z0-9\-]{10,}\b"#,
     ]
 
-    public static func redact(_ input: String) -> String {
+    package static func redact(_ input: String) -> String {
         var result = input
         for pattern in patterns {
             guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else {

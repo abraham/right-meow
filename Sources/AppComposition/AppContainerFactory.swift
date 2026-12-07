@@ -1,10 +1,10 @@
-public import GitHubAPI
-public import AppCore
+package import GitHubAPI
+package import AppCore
 
 /// Single place that builds the GitHub clients and `AppContainer` from `AppDependencies`,
 /// so production and `--uitesting` launches share identical wiring.
-public enum AppContainerFactory {
-    public static func makeContainer(
+package enum AppContainerFactory {
+    package static func makeContainer(
         dependencies: AppDependencies,
         traceHandler: @escaping @Sendable (APITraceEvent) async -> Void = { _ in }
     ) -> AppContainer {

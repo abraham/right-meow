@@ -1,16 +1,16 @@
-public import Foundation
+package import Foundation
 
-public struct GraphQLErrorItem: Equatable, Sendable {
-    public let type: String?
-    public let message: String
+package struct GraphQLErrorItem: Equatable, Sendable {
+    package let type: String?
+    package let message: String
 
-    public init(type: String? = nil, message: String) {
+    package init(type: String? = nil, message: String) {
         self.type = type
         self.message = message
     }
 }
 
-public enum GitHubAPIError: Error, LocalizedError, Equatable, Sendable {
+package enum GitHubAPIError: Error, LocalizedError, Equatable, Sendable {
     case unauthorized(message: String)
     case ssoRequired(organization: String?, authorizationURL: URL?)
     case rateLimited(resource: String, resetAt: Date?, isSecondary: Bool)
@@ -23,7 +23,7 @@ public enum GitHubAPIError: Error, LocalizedError, Equatable, Sendable {
     case decoding(endpoint: String, message: String)
     case notImplemented(String)
 
-    public var errorDescription: String? {
+    package var errorDescription: String? {
         switch self {
         case .unauthorized(let message):
             return message
@@ -57,7 +57,7 @@ public enum GitHubAPIError: Error, LocalizedError, Equatable, Sendable {
         }
     }
 
-    public static func describeDecodingError(_ error: any Error) -> String {
+    package static func describeDecodingError(_ error: any Error) -> String {
         guard let decodingError = error as? DecodingError else {
             return error.localizedDescription
         }

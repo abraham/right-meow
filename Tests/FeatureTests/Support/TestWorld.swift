@@ -1,32 +1,32 @@
 import Foundation
 import Domain
-public import GitHubAPI
-public import Storage
-public import TestSupport
+package import GitHubAPI
+package import Storage
+package import TestSupport
 import AI
-public import AppCore
+package import AppCore
 
-public actor SnapshotHistory {
-    public private(set) var snapshots: [AppCoreSnapshot] = []
-    public func append(_ snapshot: AppCoreSnapshot) {
+package actor SnapshotHistory {
+    package private(set) var snapshots: [AppCoreSnapshot] = []
+    package func append(_ snapshot: AppCoreSnapshot) {
         snapshots.append(snapshot)
     }
 }
 
 /// Fresh, isolated full-stack vertical slice (`AppContainer` + `:memory:` GRDB `Storage` + `ScenarioHTTPTransport` + `TestClock`)
 /// instantiated per Cucumber scenario.
-public final class TestWorld: Sendable {
-    public let clock: TestClock
-    public let transport: ScenarioHTTPTransport
-    public let cacheDB: GitHubCacheDatabase
-    public let userDB: UserStateDatabase
-    public let blobStore: InMemoryArtifactBlobStore
-    public let preferencesStore: UserDefaultsPreferencesStore
-    public let tokenStore: InMemoryTokenStore
-    public let systemIO: RecordingSystemIO
-    public let githubClient: GitHubClient
-    public let container: AppContainer
-    public let history: SnapshotHistory
+package final class TestWorld: Sendable {
+    package let clock: TestClock
+    package let transport: ScenarioHTTPTransport
+    package let cacheDB: GitHubCacheDatabase
+    package let userDB: UserStateDatabase
+    package let blobStore: InMemoryArtifactBlobStore
+    package let preferencesStore: UserDefaultsPreferencesStore
+    package let tokenStore: InMemoryTokenStore
+    package let systemIO: RecordingSystemIO
+    package let githubClient: GitHubClient
+    package let container: AppContainer
+    package let history: SnapshotHistory
 
     private init(
         clock: TestClock,
@@ -54,7 +54,7 @@ public final class TestWorld: Sendable {
         self.history = history
     }
 
-    public static func create() async throws -> TestWorld {
+    package static func create() async throws -> TestWorld {
         let clock = TestClock()
         let transport = ScenarioHTTPTransport()
         let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
@@ -126,7 +126,7 @@ public final class TestWorld: Sendable {
         )
     }
 
-    public func tearDown() async {
+    package func tearDown() async {
         await container.shutdown()
         await preferencesStore.resetToDefaults()
     }

@@ -1,14 +1,14 @@
-public import SwiftUI
+package import SwiftUI
 
 /// Geometry-matched loading skeleton mirroring the Focus Card anatomy to eliminate layout jump on arrival.
-public struct FocusCardSkeletonView: View {
+package struct FocusCardSkeletonView: View {
     private let statusMessage: String?
 
-    public init(statusMessage: String? = nil) {
+    package init(statusMessage: String? = nil) {
         self.statusMessage = statusMessage
     }
 
-    public var body: some View {
+    package var body: some View {
         VStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 16) {
                 // Meta row

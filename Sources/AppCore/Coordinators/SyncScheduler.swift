@@ -1,12 +1,12 @@
-public import Foundation
+package import Foundation
 import Domain
-public import Storage
+package import Storage
 
 /// Clock-driven background sync scheduler honoring macOS foreground/wake debounce,
 /// offline/inactive pausing, active Copilot fast-polling, and local snooze expiration wakeups.
-public actor SyncScheduler {
-    public typealias SleepFunction = @Sendable (TimeInterval) async throws -> Void
-    public typealias NowFunction = @Sendable () -> Date
+package actor SyncScheduler {
+    package typealias SleepFunction = @Sendable (TimeInterval) async throws -> Void
+    package typealias NowFunction = @Sendable () -> Date
 
     private static let activeCopilotIntervalSeconds: TimeInterval = 15
     private static let foregroundDebounceSeconds: TimeInterval = 10
@@ -25,7 +25,7 @@ public actor SyncScheduler {
     private var lastRefreshTriggeredAt: Date?
     private var loopTask: Task<Void, Never>?
 
-    public init(
+    package init(
         preferencesStore: any PreferencesStore,
         onBackgroundRefresh: @escaping @Sendable () async -> Void,
         onSnoozeWake: @escaping @Sendable () async -> Void,
@@ -45,13 +45,13 @@ public actor SyncScheduler {
         self.now = now
     }
 
-    public func setAuthenticated(_ authenticated: Bool) {
+    package func setAuthenticated(_ authenticated: Bool) {
         assertNotMainThread()
         isAuthenticated = authenticated
         updateLoopState()
     }
 
-    public func handleLifecycle(_ event: AppLifecycleEvent) async {
+    package func handleLifecycle(_ event: AppLifecycleEvent) async {
         assertNotMainThread()
         switch event {
         case .didBecomeActive, .didWakeFromSleep:
@@ -76,14 +76,14 @@ public actor SyncScheduler {
         }
     }
 
-    public func stop() {
+    package func stop() {
         assertNotMainThread()
         loopTask?.cancel()
         loopTask = nil
     }
 
     /// Computes the next wait duration and action (exposed for deterministic unit testing and used by the loop).
-    public func nextTickPlan() async -> (delaySeconds: TimeInterval, isSnoozeWakeOnly: Bool) {
+    package func nextTickPlan() async -> (delaySeconds: TimeInterval, isSnoozeWakeOnly: Bool) {
         assertNotMainThread()
         let prefs = await preferencesStore.load()
         let baseInterval = min(max(prefs.autoRefreshSeconds, 30), 600)
@@ -100,7 +100,7 @@ public actor SyncScheduler {
     }
 
     /// Executes a single scheduler tick cleanly (useful for deterministic step testing).
-    public func runSingleTick() async {
+    package func runSingleTick() async {
         assertNotMainThread()
         guard canPoll else { return }
         let plan = await nextTickPlan()

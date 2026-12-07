@@ -1,13 +1,13 @@
-public import Foundation
-public import Domain
+package import Foundation
+package import Domain
 import GRDB
 
 /// Durable SQLite WAL database (`user-state.sqlite`) for snoozes, bounded redacted activity log, and diagnostics.
-public final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendable {
+package final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendable {
     private let writer: any DatabaseWriter
     private let maxActivityEntries: Int
 
-    public init(databaseURL: URL, maxActivityEntries: Int = 500) throws {
+    package init(databaseURL: URL, maxActivityEntries: Int = 500) throws {
         assertNotMainThread()
         let fm = FileManager.default
         let dir = databaseURL.deletingLastPathComponent()
@@ -32,7 +32,7 @@ public final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendable
         self.maxActivityEntries = maxActivityEntries
     }
 
-    public init(inMemory: Bool = true, maxActivityEntries: Int = 500) throws {
+    package init(inMemory: Bool = true, maxActivityEntries: Int = 500) throws {
         assertNotMainThread()
         precondition(inMemory, "Use init(databaseURL:) for on-disk databases.")
         var config = Configuration()
@@ -88,7 +88,7 @@ public final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendable
 
     // MARK: - UserStateStore
 
-    public func activeSnoozes(scope: WorkspaceScope, now: Date) async throws -> [SnoozedTask] {
+    package func activeSnoozes(scope: WorkspaceScope, now: Date) async throws -> [SnoozedTask] {
         assertNotMainThread()
         let scopeKey = scope.scopeKey
         let nowEpoch = now.timeIntervalSince1970
@@ -107,7 +107,7 @@ public final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendable
         }
     }
 
-    public func allActiveSnoozes(now: Date) async throws -> [SnoozedTask] {
+    package func allActiveSnoozes(now: Date) async throws -> [SnoozedTask] {
         assertNotMainThread()
         let nowEpoch = now.timeIntervalSince1970
         return try await writer.read { db in
@@ -125,7 +125,7 @@ public final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendable
         }
     }
 
-    public func snooze(
+    package func snooze(
         canonicalID: TaskCanonicalID,
         scope: WorkspaceScope,
         title: String,
@@ -156,7 +156,7 @@ public final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendable
         }
     }
 
-    public func unsnooze(canonicalID: TaskCanonicalID) async throws {
+    package func unsnooze(canonicalID: TaskCanonicalID) async throws {
         assertNotMainThread()
         try await writer.write { db in
             try db.execute(
@@ -166,7 +166,7 @@ public final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendable
         }
     }
 
-    public func recordRankingDiagnostic(signalID: String, event: DiagnosticEvent, now: Date) async throws {
+    package func recordRankingDiagnostic(signalID: String, event: DiagnosticEvent, now: Date) async throws {
         assertNotMainThread()
         let column: String = switch event {
         case .shownAsTop: "shown_as_top"
@@ -190,7 +190,7 @@ public final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendable
 
     // MARK: - ActivityLogStore
 
-    public func append(_ entry: ActivityEntry) async {
+    package func append(_ entry: ActivityEntry) async {
         assertNotMainThread()
         let redactedSummary = SecretRedactor.redact(entry.summary)
         let redactedEndpoint = SecretRedactor.redact(entry.endpointOrAction)
@@ -231,7 +231,7 @@ public final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendable
         }
     }
 
-    public func recentEntries(filter: ActivityFilter, limit: Int) async throws -> [ActivityEntry] {
+    package func recentEntries(filter: ActivityFilter, limit: Int) async throws -> [ActivityEntry] {
         assertNotMainThread()
         return try await writer.read { db in
             let whereClause: String
@@ -267,7 +267,7 @@ public final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendable
         }
     }
 
-    public func clearAll() async throws {
+    package func clearAll() async throws {
         assertNotMainThread()
         try await writer.write { db in
             try db.execute(sql: "DELETE FROM activity_log")

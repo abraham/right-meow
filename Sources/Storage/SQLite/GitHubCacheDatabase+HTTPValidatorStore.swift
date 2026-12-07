@@ -1,9 +1,9 @@
 import Foundation
-public import Domain
+package import Domain
 import GRDB
 
 extension GitHubCacheDatabase {
-    public func validator(for cacheKey: String) async throws -> HTTPValidatorRecord? {
+    package func validator(for cacheKey: String) async throws -> HTTPValidatorRecord? {
         assertNotMainThread()
         return try await writer.read { db in
             guard let row = try Row.fetchOne(
@@ -32,7 +32,7 @@ extension GitHubCacheDatabase {
         }
     }
 
-    public func upsert(_ validator: HTTPValidatorRecord) async throws {
+    package func upsert(_ validator: HTTPValidatorRecord) async throws {
         assertNotMainThread()
         try await writer.write { db in
             try db.execute(
@@ -60,7 +60,7 @@ extension GitHubCacheDatabase {
         }
     }
 
-    public func invalidate(scope: WorkspaceScope, sourceKind: SourceKind) async throws {
+    package func invalidate(scope: WorkspaceScope, sourceKind: SourceKind) async throws {
         assertNotMainThread()
         try await writer.write { db in
             try db.execute(
@@ -70,7 +70,7 @@ extension GitHubCacheDatabase {
         }
     }
 
-    public func purgeAll() async throws {
+    package func purgeAll() async throws {
         assertNotMainThread()
         try await writer.write { db in
             try db.execute(sql: "DELETE FROM http_validators")

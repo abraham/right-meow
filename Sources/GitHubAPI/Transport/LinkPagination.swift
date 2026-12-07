@@ -1,8 +1,8 @@
-public import Foundation
+package import Foundation
 
-public enum LinkPagination {
+package enum LinkPagination {
     /// Parses an RFC 8288 `Link` header and returns the URL for `rel="next"`, if present.
-    public static func nextURL(from linkHeader: String?) -> URL? {
+    package static func nextURL(from linkHeader: String?) -> URL? {
         guard let linkHeader, !linkHeader.isEmpty else { return nil }
         let parts = linkHeader.split(separator: ",")
         for part in parts {

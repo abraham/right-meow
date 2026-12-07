@@ -1,12 +1,12 @@
-public import SwiftUI
+package import SwiftUI
 
-public enum CatMascotMood: Equatable, Sendable {
+package enum CatMascotMood: Equatable, Sendable {
     case curious
     case happy
 }
 
 /// Minimal geometric `/\_/\` cat mark with phase-driven micro-expressions that stay static under Reduce Motion.
-public struct CatMascotView: View {
+package struct CatMascotView: View {
     private enum ExpressionPhase: CaseIterable {
         case idle
         case earTwitch
@@ -40,7 +40,7 @@ public struct CatMascotView: View {
 
     private let mood: CatMascotMood
 
-    public init(mood: CatMascotMood = .curious) {
+    package init(mood: CatMascotMood = .curious) {
         self.mood = mood
     }
 
@@ -48,7 +48,7 @@ public struct CatMascotView: View {
         Motion.isReduced(systemReduceMotion: reduceMotion, animationsEnabled: animationsEnabled)
     }
 
-    public var body: some View {
+    package var body: some View {
         if effectiveReduceMotion {
             mascotLines(isBlinking: false, earOffset: 0)
         } else {

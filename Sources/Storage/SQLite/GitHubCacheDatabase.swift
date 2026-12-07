@@ -1,13 +1,13 @@
-public import Foundation
+package import Foundation
 import Domain
 import GRDB
 
 /// Rebuildable SQLite WAL cache (`github-cache.sqlite`) with self-healing corruption recovery.
-public final class GitHubCacheDatabase: GitHubCacheStore, HTTPValidatorStore, Sendable {
+package final class GitHubCacheDatabase: GitHubCacheStore, HTTPValidatorStore, Sendable {
     internal let writer: any DatabaseWriter
-    public let didSelfHealOnOpen: Bool
+    package let didSelfHealOnOpen: Bool
 
-    public init(databaseURL: URL, blobsDirectoryURL: URL? = nil) throws {
+    package init(databaseURL: URL, blobsDirectoryURL: URL? = nil) throws {
         assertNotMainThread()
         let fm = FileManager.default
         let dir = databaseURL.deletingLastPathComponent()
@@ -29,7 +29,7 @@ public final class GitHubCacheDatabase: GitHubCacheStore, HTTPValidatorStore, Se
         }
     }
 
-    public init(inMemory: Bool = true) throws {
+    package init(inMemory: Bool = true) throws {
         assertNotMainThread()
         precondition(inMemory, "Use init(databaseURL:) for on-disk cache databases.")
         var config = Configuration()

@@ -1,8 +1,8 @@
-public import Foundation
-public import Observation
-public import Domain
+package import Foundation
+package import Observation
+package import Domain
 
-public enum UIIntent: Equatable, Sendable {
+package enum UIIntent: Equatable, Sendable {
     case retryStartup
     case startDeviceSignIn
     case cancelSignIn
@@ -34,7 +34,7 @@ public enum UIIntent: Equatable, Sendable {
     case resetActionState
 }
 
-public enum ActiveActionOverlay: Equatable, Sendable {
+package enum ActiveActionOverlay: Equatable, Sendable {
     case inlineComposer
     case closeReopen
     case copilotDelegation
@@ -44,51 +44,51 @@ public enum ActiveActionOverlay: Equatable, Sendable {
 /// Thin @MainActor store holding fine-grained immutable pre-formatted slices and lightweight UI overlay state.
 @MainActor
 @Observable
-public final class AppUIStore {
-    public private(set) var auth: AuthState = .unknown
-    public private(set) var activeScope: WorkspaceScope?
-    public private(set) var workspaces: [WorkspaceSummary] = []
-    public private(set) var workspaceState: AsyncState<FocusQueueSnapshot, UIErrorDisplay> = .initial
-    public private(set) var actionState: ActionState = .idle
-    public private(set) var activityLog: ActivityLogSnapshot = ActivityLogSnapshot()
-    public private(set) var isActivitySidebarVisible: Bool = false
-    public private(set) var preferences: AppPreferences = .default
-    public private(set) var activeActionOverlay: ActiveActionOverlay?
-    public private(set) var startupFailure: StartupFailureDisplay?
-    public private(set) var isRetryingStartup: Bool = false
+package final class AppUIStore {
+    package private(set) var auth: AuthState = .unknown
+    package private(set) var activeScope: WorkspaceScope?
+    package private(set) var workspaces: [WorkspaceSummary] = []
+    package private(set) var workspaceState: AsyncState<FocusQueueSnapshot, UIErrorDisplay> = .initial
+    package private(set) var actionState: ActionState = .idle
+    package private(set) var activityLog: ActivityLogSnapshot = ActivityLogSnapshot()
+    package private(set) var isActivitySidebarVisible: Bool = false
+    package private(set) var preferences: AppPreferences = .default
+    package private(set) var activeActionOverlay: ActiveActionOverlay?
+    package private(set) var startupFailure: StartupFailureDisplay?
+    package private(set) var isRetryingStartup: Bool = false
 
-    public var dismissedWarningSignature: String?
-    public var isWorkspaceSwitcherPresented: Bool = false
-    public var didRecentlyCopyDeviceCode: Bool = false
+    package var dismissedWarningSignature: String?
+    package var isWorkspaceSwitcherPresented: Bool = false
+    package var didRecentlyCopyDeviceCode: Bool = false
 
     // Screens 9–12 transient overlay state
-    public var inlineComposer: InlineComposerState?
-    public var closeReopenConfirmation: CloseReopenConfirmationState?
-    public var undoReopenToast: UndoReopenToastState?
-    public var copilotDelegation: CopilotDelegationSheetState?
-    public var isSnoozePopoverPresented: Bool = false
-    public var isManageSnoozedPresented: Bool = false
-    public var snoozedItems: [SnoozedItemDisplay] = []
-    public var expandedActivityEntryIDs: Set<UUID> = []
-    public var didRecentlyCopyActivityLog: Bool = false
+    package var inlineComposer: InlineComposerState?
+    package var closeReopenConfirmation: CloseReopenConfirmationState?
+    package var undoReopenToast: UndoReopenToastState?
+    package var copilotDelegation: CopilotDelegationSheetState?
+    package var isSnoozePopoverPresented: Bool = false
+    package var isManageSnoozedPresented: Bool = false
+    package var snoozedItems: [SnoozedItemDisplay] = []
+    package var expandedActivityEntryIDs: Set<UUID> = []
+    package var didRecentlyCopyActivityLog: Bool = false
 
     private let dispatchHandler: @Sendable (UIIntent) -> Void
     private var copyResetTask: Task<Void, Never>?
     private var activityCopyResetTask: Task<Void, Never>?
     private var toastDismissTask: Task<Void, Never>?
 
-    public init(dispatchHandler: @escaping @Sendable (UIIntent) -> Void) {
+    package init(dispatchHandler: @escaping @Sendable (UIIntent) -> Void) {
         self.dispatchHandler = dispatchHandler
     }
 
-    public var isSignedIn: Bool {
+    package var isSignedIn: Bool {
         if case .signedIn = auth {
             return true
         }
         return false
     }
 
-    public var snapshot: AppDisplaySnapshot {
+    package var snapshot: AppDisplaySnapshot {
         AppDisplaySnapshot(
             auth: auth,
             activeScope: activeScope,
@@ -101,7 +101,7 @@ public final class AppUIStore {
         )
     }
 
-    public func actionState(for overlay: ActiveActionOverlay) -> ActionState {
+    package func actionState(for overlay: ActiveActionOverlay) -> ActionState {
         if activeActionOverlay == overlay || activeActionOverlay == nil {
             return actionState
         }
@@ -109,7 +109,7 @@ public final class AppUIStore {
     }
 
     /// A failed action that no open overlay renders (snooze, mark read, sign out, clear cache, ...), shown as a banner.
-    public var unhandledActionFailure: ActionErrorDisplay? {
+    package var unhandledActionFailure: ActionErrorDisplay? {
         guard case .failed(let error, _) = actionState else { return nil }
         switch activeActionOverlay {
         case nil, .cardInlineAction:
@@ -119,14 +119,14 @@ public final class AppUIStore {
         }
     }
 
-    public var isSubmittingAction: Bool {
+    package var isSubmittingAction: Bool {
         if case .submitting = actionState {
             return true
         }
         return false
     }
 
-    public func commit(_ newSnapshot: AppDisplaySnapshot) {
+    package func commit(_ newSnapshot: AppDisplaySnapshot) {
         let transitionedToSucceeded: Bool
         if case .succeeded = newSnapshot.actionState, actionState != newSnapshot.actionState {
             transitionedToSucceeded = true
@@ -195,28 +195,28 @@ public final class AppUIStore {
     }
 
     /// Shows (or clears, when `nil`) the full-window storage recovery screen.
-    public func presentStartupFailure(_ failure: StartupFailureDisplay?) {
+    package func presentStartupFailure(_ failure: StartupFailureDisplay?) {
         startupFailure = failure
         isRetryingStartup = false
     }
 
     /// Opens the Activity Log sidebar filtered to errors and warnings.
-    public func openActivityLogErrors() {
+    package func openActivityLogErrors() {
         send(.selectActivityFilter(.errors))
         if !isActivitySidebarVisible {
             send(.toggleSidebar)
         }
     }
 
-    public func dismissWarnings(signature: String) {
+    package func dismissWarnings(signature: String) {
         dismissedWarningSignature = signature
     }
 
-    public func toggleWorkspaceSwitcher() {
+    package func toggleWorkspaceSwitcher() {
         isWorkspaceSwitcherPresented.toggle()
     }
 
-    public func openInlineComposer(for card: FocusCardSnapshot, mode: InlineComposerMode) {
+    package func openInlineComposer(for card: FocusCardSnapshot, mode: InlineComposerMode) {
         let header = card.kind == .pullRequest
             ? "PR REVIEW · \(card.kindLabel)"
             : "COMMENT · \(card.kindLabel)"
@@ -235,13 +235,13 @@ public final class AppUIStore {
         }
     }
 
-    public func closeInlineComposer() {
+    package func closeInlineComposer() {
         guard !(activeActionOverlay == .inlineComposer && isSubmittingAction) else { return }
         inlineComposer = nil
         resetStaleActionStateIfNeeded(for: .inlineComposer)
     }
 
-    public func openCloseReopenConfirmation(for card: FocusCardSnapshot) {
+    package func openCloseReopenConfirmation(for card: FocusCardSnapshot) {
         resetStaleActionStateIfNeeded(for: .closeReopen)
         closeReopenConfirmation = CloseReopenConfirmationState(
             taskID: card.id,
@@ -253,13 +253,13 @@ public final class AppUIStore {
         )
     }
 
-    public func closeCloseReopenConfirmation() {
+    package func closeCloseReopenConfirmation() {
         guard !(activeActionOverlay == .closeReopen && isSubmittingAction) else { return }
         closeReopenConfirmation = nil
         resetStaleActionStateIfNeeded(for: .closeReopen)
     }
 
-    public func showUndoReopenToast(for taskID: TaskCanonicalID, label: String, duration: Duration = .seconds(5)) {
+    package func showUndoReopenToast(for taskID: TaskCanonicalID, label: String, duration: Duration = .seconds(5)) {
         undoReopenToast = UndoReopenToastState(taskID: taskID, message: "Closed \(label)")
         toastDismissTask?.cancel()
         toastDismissTask = Task { @MainActor [weak self] in
@@ -269,12 +269,12 @@ public final class AppUIStore {
         }
     }
 
-    public func dismissUndoReopenToast() {
+    package func dismissUndoReopenToast() {
         toastDismissTask?.cancel()
         undoReopenToast = nil
     }
 
-    public func openCopilotDelegation(
+    package func openCopilotDelegation(
         for card: FocusCardSnapshot? = nil,
         availability: CopilotDelegationAvailability = .checking,
         availableRepositories: [String] = [],
@@ -306,13 +306,13 @@ public final class AppUIStore {
         }
     }
 
-    public func closeCopilotDelegation() {
+    package func closeCopilotDelegation() {
         guard !(activeActionOverlay == .copilotDelegation && isSubmittingAction) else { return }
         copilotDelegation = nil
         resetStaleActionStateIfNeeded(for: .copilotDelegation)
     }
 
-    public func selectCopilotRepository(_ repoFullName: String) {
+    package func selectCopilotRepository(_ repoFullName: String) {
         guard var current = copilotDelegation else { return }
         let trimmed = repoFullName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard current.targetRepository.caseInsensitiveCompare(trimmed) != .orderedSame else { return }
@@ -330,7 +330,7 @@ public final class AppUIStore {
         }
     }
 
-    public func retryCopilotCapabilityCheck() {
+    package func retryCopilotCapabilityCheck() {
         guard var current = copilotDelegation else { return }
         let repo = current.targetRepository.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !repo.isEmpty else { return }
@@ -339,7 +339,7 @@ public final class AppUIStore {
         probeCopilotCapability(for: repo)
     }
 
-    public func applyCopilotRepositories(_ repositories: [String]) {
+    package func applyCopilotRepositories(_ repositories: [String]) {
         guard var current = copilotDelegation else { return }
         current.isLoadingRepositories = false
         var seen: Set<String> = []
@@ -364,7 +364,7 @@ public final class AppUIStore {
         copilotDelegation = current
     }
 
-    public func applyCopilotCapability(_ capability: RepoCapability) {
+    package func applyCopilotCapability(_ capability: RepoCapability) {
         guard var current = copilotDelegation else { return }
         guard current.targetRepository.caseInsensitiveCompare(capability.repoFullName) == .orderedSame else {
             return
@@ -392,7 +392,7 @@ public final class AppUIStore {
         copilotDelegation = current
     }
 
-    public func applyCopilotCapabilityError(repoFullName: String, message: String) {
+    package func applyCopilotCapabilityError(repoFullName: String, message: String) {
         guard var current = copilotDelegation else { return }
         guard current.targetRepository.caseInsensitiveCompare(repoFullName) == .orderedSame else {
             return
@@ -420,7 +420,7 @@ public final class AppUIStore {
         }
     }
 
-    public func markDeviceCodeCopied() {
+    package func markDeviceCodeCopied() {
         didRecentlyCopyDeviceCode = true
         copyResetTask?.cancel()
         copyResetTask = Task { @MainActor [weak self] in
@@ -430,7 +430,7 @@ public final class AppUIStore {
         }
     }
 
-    public func toggleExpandedActivityEntry(_ id: UUID) {
+    package func toggleExpandedActivityEntry(_ id: UUID) {
         if expandedActivityEntryIDs.contains(id) {
             expandedActivityEntryIDs.remove(id)
         } else {
@@ -438,7 +438,7 @@ public final class AppUIStore {
         }
     }
 
-    public func markActivityLogCopied() {
+    package func markActivityLogCopied() {
         didRecentlyCopyActivityLog = true
         activityCopyResetTask?.cancel()
         activityCopyResetTask = Task { @MainActor [weak self] in
@@ -448,7 +448,7 @@ public final class AppUIStore {
         }
     }
 
-    public func send(_ intent: UIIntent) {
+    package func send(_ intent: UIIntent) {
         switch intent {
         case .retryStartup:
             isRetryingStartup = true

@@ -1,14 +1,14 @@
-public import SwiftUI
-public import Domain
+package import SwiftUI
+package import Domain
 
 /// Screen 12a: Snooze / Skip Popover (`S`, `docs/design.md`).
-public struct SnoozePopoverView: View {
+package struct SnoozePopoverView: View {
     private let snoozedCount: Int
     private let onSelectPreset: (SnoozePreset) -> Void
     private let onSkipSession: () -> Void
     private let onManageSnoozed: () -> Void
 
-    public init(
+    package init(
         snoozedCount: Int,
         onSelectPreset: @escaping (SnoozePreset) -> Void,
         onSkipSession: @escaping () -> Void,
@@ -20,7 +20,7 @@ public struct SnoozePopoverView: View {
         self.onManageSnoozed = onManageSnoozed
     }
 
-    public var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(SnoozePreset.allCases, id: \.self) { preset in
                 popoverButton(preset.title, systemImage: "clock") {
@@ -68,12 +68,12 @@ public struct SnoozePopoverView: View {
 }
 
 /// Screen 12b: Manage Locally Snoozed Items Sheet (`docs/design.md`).
-public struct ManageSnoozedSheet: View {
+package struct ManageSnoozedSheet: View {
     private let items: [SnoozedItemDisplay]
     private let onWakeItem: (TaskCanonicalID) -> Void
     private let onDismiss: () -> Void
 
-    public init(
+    package init(
         items: [SnoozedItemDisplay],
         onWakeItem: @escaping (TaskCanonicalID) -> Void,
         onDismiss: @escaping () -> Void
@@ -83,7 +83,7 @@ public struct ManageSnoozedSheet: View {
         self.onDismiss = onDismiss
     }
 
-    public var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("Snoozed Tasks")

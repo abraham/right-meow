@@ -1,39 +1,39 @@
-public import Foundation
-public import Domain
-public import GitHubAPI
-public import Storage
-public import AI
-public import AppCore
+package import Foundation
+package import Domain
+package import GitHubAPI
+package import Storage
+import AI
+package import AppCore
 
 /// Everything that differs between a production launch and a `--uitesting` launch.
 /// `AppContainerFactory` turns this into a fully wired `AppContainer`.
-public struct AppDependencies: Sendable {
-    public typealias NowFunction = @Sendable () -> Date
-    public typealias SleepFunction = @Sendable (TimeInterval) async throws -> Void
+package struct AppDependencies: Sendable {
+    package typealias NowFunction = @Sendable () -> Date
+    package typealias SleepFunction = @Sendable (TimeInterval) async throws -> Void
 
-    public static let defaultSleep: SleepFunction = { seconds in
+    package static let defaultSleep: SleepFunction = { seconds in
         try await Task.sleep(for: .seconds(seconds))
     }
 
-    public let configuration: AppConfiguration
-    public let transport: any HTTPTransport
-    public let cacheStore: any GitHubCacheStore
-    public let validatorStore: any HTTPValidatorStore
-    public let blobStore: any ArtifactBlobStore
-    public let userStateStore: any UserStateStore
-    public let activityLogStore: any ActivityLogStore
-    public let tokenStore: any TokenStore
-    public let preferencesStore: any PreferencesStore
-    public let urlOpener: any URLOpening
-    public let clipboardCopier: any ClipboardCopying
-    public let aiPipeline: any AIPipelineExecuting
-    public let now: NowFunction
+    package let configuration: AppConfiguration
+    package let transport: any HTTPTransport
+    package let cacheStore: any GitHubCacheStore
+    package let validatorStore: any HTTPValidatorStore
+    package let blobStore: any ArtifactBlobStore
+    package let userStateStore: any UserStateStore
+    package let activityLogStore: any ActivityLogStore
+    package let tokenStore: any TokenStore
+    package let preferencesStore: any PreferencesStore
+    package let urlOpener: any URLOpening
+    package let clipboardCopier: any ClipboardCopying
+    package let aiPipeline: any AIPipelineExecuting
+    package let now: NowFunction
     /// Delay used by the GitHub request executor between bounded read retries.
-    public let requestRetrySleep: SleepFunction
+    package let requestRetrySleep: SleepFunction
     /// Delay used by coordinators for device-flow polling and background sync scheduling.
-    public let coordinatorSleep: SleepFunction
+    package let coordinatorSleep: SleepFunction
 
-    public init(
+    package init(
         configuration: AppConfiguration,
         transport: any HTTPTransport,
         cacheStore: any GitHubCacheStore,
@@ -69,13 +69,13 @@ public struct AppDependencies: Sendable {
 }
 
 extension AppDependencies {
-    public static let preferencesSuiteName = "com.abraham.right-meow"
-    public static let clientIDEnvironmentKey = "RIGHT_MEOW_GITHUB_CLIENT_ID"
-    public static let clientIDInfoPlistKey = "RightMeowGitHubClientID"
+    package static let preferencesSuiteName = "com.abraham.right-meow"
+    package static let clientIDEnvironmentKey = "RIGHT_MEOW_GITHUB_CLIENT_ID"
+    package static let clientIDInfoPlistKey = "RightMeowGitHubClientID"
 
     /// Production wiring: Keychain, on-disk SQLite stores, and real macOS I/O.
     /// Throws instead of falling back to in-memory storage, which would silently lose sign-in and history.
-    public static func production(
+    package static func production(
         paths: StoragePaths? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         bundleClientID: String? = Bundle.main.object(forInfoDictionaryKey: AppDependencies.clientIDInfoPlistKey) as? String
@@ -140,7 +140,7 @@ extension AppDependencies {
     }
 
     /// Environment override wins over the Info.plist value, which wins over the built-in public client ID.
-    public static func resolveOAuthClientID(environmentValue: String?, bundleValue: String?) -> String {
+    package static func resolveOAuthClientID(environmentValue: String?, bundleValue: String?) -> String {
         for candidate in [environmentValue, bundleValue] {
             let trimmed = candidate?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if !trimmed.isEmpty {

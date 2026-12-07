@@ -1,28 +1,28 @@
-public import Foundation
-public import Domain
-public import Storage
+package import Foundation
+package import Domain
+package import Storage
 
-public struct WorkspaceErrorDisplay: Equatable, Sendable {
-    public let title: String
-    public let message: String
+package struct WorkspaceErrorDisplay: Equatable, Sendable {
+    package let title: String
+    package let message: String
 
-    public init(title: String, message: String) {
+    package init(title: String, message: String) {
         self.title = title
         self.message = message
     }
 }
 
-public struct FocusedTaskDetailCore: Equatable, Sendable {
-    public let taskID: TaskCanonicalID
-    public let headRefName: String?
-    public let baseRefName: String?
-    public let failingCheckNames: [String]
-    public let latestCommentAuthor: String?
-    public let latestCommentBody: String?
-    public let latestCommentUpdatedAt: Date?
-    public let bodyMarkdown: String?
+package struct FocusedTaskDetailCore: Equatable, Sendable {
+    package let taskID: TaskCanonicalID
+    package let headRefName: String?
+    package let baseRefName: String?
+    package let failingCheckNames: [String]
+    package let latestCommentAuthor: String?
+    package let latestCommentBody: String?
+    package let latestCommentUpdatedAt: Date?
+    package let bodyMarkdown: String?
 
-    public init(
+    package init(
         taskID: TaskCanonicalID,
         headRefName: String? = nil,
         baseRefName: String? = nil,
@@ -43,28 +43,28 @@ public struct FocusedTaskDetailCore: Equatable, Sendable {
     }
 }
 
-public struct FocusQueueState: Equatable, Sendable {
-    public let scope: WorkspaceScope
-    public let rankedTasks: [RankedTask]
-    public let snoozedCount: Int
+package struct FocusQueueState: Equatable, Sendable {
+    package let scope: WorkspaceScope
+    package let rankedTasks: [RankedTask]
+    package let snoozedCount: Int
 
-    public var focusedTask: RankedTask? { rankedTasks.first }
-    public var nextUpTask: RankedTask? { rankedTasks.dropFirst().first }
+    package var focusedTask: RankedTask? { rankedTasks.first }
+    package var nextUpTask: RankedTask? { rankedTasks.dropFirst().first }
 
-    public init(scope: WorkspaceScope, rankedTasks: [RankedTask] = [], snoozedCount: Int = 0) {
+    package init(scope: WorkspaceScope, rankedTasks: [RankedTask] = [], snoozedCount: Int = 0) {
         self.scope = scope
         self.rankedTasks = rankedTasks
         self.snoozedCount = snoozedCount
     }
 }
 
-public struct WorkspaceCoreState: Equatable, Sendable {
-    public let activeScope: WorkspaceScope?
-    public let workspaces: [WorkspaceSummary]
-    public let loadState: AsyncState<FocusQueueState, WorkspaceErrorDisplay>
-    public let focusedDetail: FocusedTaskDetailCore?
+package struct WorkspaceCoreState: Equatable, Sendable {
+    package let activeScope: WorkspaceScope?
+    package let workspaces: [WorkspaceSummary]
+    package let loadState: AsyncState<FocusQueueState, WorkspaceErrorDisplay>
+    package let focusedDetail: FocusedTaskDetailCore?
 
-    public init(
+    package init(
         activeScope: WorkspaceScope? = nil,
         workspaces: [WorkspaceSummary] = [],
         loadState: AsyncState<FocusQueueState, WorkspaceErrorDisplay> = .initial,
@@ -77,15 +77,15 @@ public struct WorkspaceCoreState: Equatable, Sendable {
     }
 }
 
-public struct ActivityLogCoreState: Equatable, Sendable {
-    public let isVisible: Bool
-    public let filter: ActivityFilter
-    public let entries: [ActivityEntry]
-    public let totalEntryCount: Int
-    public let warningOrErrorCount: Int
-    public let maxEntries: Int
+package struct ActivityLogCoreState: Equatable, Sendable {
+    package let isVisible: Bool
+    package let filter: ActivityFilter
+    package let entries: [ActivityEntry]
+    package let totalEntryCount: Int
+    package let warningOrErrorCount: Int
+    package let maxEntries: Int
 
-    public init(
+    package init(
         isVisible: Bool = false,
         filter: ActivityFilter = .all,
         entries: [ActivityEntry] = [],
@@ -102,15 +102,15 @@ public struct ActivityLogCoreState: Equatable, Sendable {
     }
 }
 
-public struct AppCoreSnapshot: Equatable, Sendable {
-    public let auth: AuthState
-    public let workspace: WorkspaceCoreState
-    public let action: ActionState
-    public let activity: ActivityLogCoreState
-    public let preferences: AppPreferences
-    public let snoozedTasks: [SnoozedTask]
+package struct AppCoreSnapshot: Equatable, Sendable {
+    package let auth: AuthState
+    package let workspace: WorkspaceCoreState
+    package let action: ActionState
+    package let activity: ActivityLogCoreState
+    package let preferences: AppPreferences
+    package let snoozedTasks: [SnoozedTask]
 
-    public init(
+    package init(
         auth: AuthState = .unknown,
         workspace: WorkspaceCoreState = WorkspaceCoreState(),
         action: ActionState = .idle,
@@ -127,7 +127,7 @@ public struct AppCoreSnapshot: Equatable, Sendable {
     }
 }
 
-public protocol AppCoreDriving: Sendable {
+package protocol AppCoreDriving: Sendable {
     func snapshot() async -> AppCoreSnapshot
     func start() async
     func handle(_ intent: AppIntent) async

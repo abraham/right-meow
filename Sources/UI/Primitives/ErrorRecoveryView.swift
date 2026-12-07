@@ -1,14 +1,14 @@
-public import SwiftUI
-public import Domain
+package import SwiftUI
+package import Domain
 
 /// Calm fatal-error recovery card shown when `AsyncState.failure` has no cached fallback snapshot.
-public struct ErrorRecoveryView: View {
+package struct ErrorRecoveryView: View {
     private let error: UIErrorDisplay
     private let retry: RetryDescriptor
     private let onRetry: () -> Void
     private let onOpenActivityLog: () -> Void
 
-    public init(
+    package init(
         error: UIErrorDisplay,
         retry: RetryDescriptor,
         onRetry: @escaping () -> Void,
@@ -20,7 +20,7 @@ public struct ErrorRecoveryView: View {
         self.onOpenActivityLog = onOpenActivityLog
     }
 
-    public var body: some View {
+    package var body: some View {
         VStack(spacing: 16) {
             Image(systemName: "exclamationmark.octagon.fill")
                 .font(.system(size: 36))

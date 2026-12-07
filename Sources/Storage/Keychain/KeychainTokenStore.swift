@@ -1,18 +1,18 @@
-public import Foundation
-public import Domain
+package import Foundation
+package import Domain
 import Security
 
-public enum KeychainError: Error, Equatable, Sendable {
+package enum KeychainError: Error, Equatable, Sendable {
     case unexpectedStatus(OSStatus)
     case decodingFailed
 }
 
 /// Device-only macOS Keychain implementation of `TokenStore` (never synced to iCloud Keychain).
-public actor KeychainTokenStore: TokenStore {
+package actor KeychainTokenStore: TokenStore {
     private let service: String
     private let account: String
 
-    public init(
+    package init(
         service: String = "com.abraham.right-meow.auth",
         account: String = "github-oauth-session"
     ) {
@@ -20,7 +20,7 @@ public actor KeychainTokenStore: TokenStore {
         self.account = account
     }
 
-    public func loadSession() async throws -> AuthSession? {
+    package func loadSession() async throws -> AuthSession? {
         assertNotMainThread()
         let query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
@@ -46,7 +46,7 @@ public actor KeychainTokenStore: TokenStore {
         return session
     }
 
-    public func saveSession(_ session: AuthSession) async throws {
+    package func saveSession(_ session: AuthSession) async throws {
         assertNotMainThread()
         let data = try JSONEncoder().encode(session)
         let matchQuery: [CFString: Any] = [
@@ -76,7 +76,7 @@ public actor KeychainTokenStore: TokenStore {
         }
     }
 
-    public func clearSession() async throws {
+    package func clearSession() async throws {
         assertNotMainThread()
         let query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,

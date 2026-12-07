@@ -13,13 +13,8 @@ let package = Package(
         .macOS(.v26),
     ],
     products: [
+        // Only the app is a product. Library targets use `package` access and are not importable outside this package.
         .executable(name: "RightMeow", targets: ["RightMeowApp"]),
-        .library(name: "Domain", targets: ["Domain"]),
-        .library(name: "GitHubAPI", targets: ["GitHubAPI"]),
-        .library(name: "Storage", targets: ["Storage"]),
-        .library(name: "AI", targets: ["AI"]),
-        .library(name: "AppCore", targets: ["AppCore"]),
-        .library(name: "UI", targets: ["UI"]),
     ],
     traits: [
         .trait(

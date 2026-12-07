@@ -1,11 +1,11 @@
-public import Foundation
+package import Foundation
 
-public struct StoragePaths: Equatable, Sendable {
-    public let userStateDatabaseURL: URL
-    public let githubCacheDatabaseURL: URL
-    public let artifactBlobsDirectoryURL: URL
+package struct StoragePaths: Equatable, Sendable {
+    package let userStateDatabaseURL: URL
+    package let githubCacheDatabaseURL: URL
+    package let artifactBlobsDirectoryURL: URL
 
-    public init(
+    package init(
         userStateDatabaseURL: URL,
         githubCacheDatabaseURL: URL,
         artifactBlobsDirectoryURL: URL
@@ -15,7 +15,7 @@ public struct StoragePaths: Equatable, Sendable {
         self.artifactBlobsDirectoryURL = artifactBlobsDirectoryURL
     }
 
-    public static func macOSDefault(fileManager: FileManager = .default) throws -> StoragePaths {
+    package static func macOSDefault(fileManager: FileManager = .default) throws -> StoragePaths {
         let appSupport = try fileManager.url(
             for: .applicationSupportDirectory,
             in: .userDomainMask,
@@ -38,7 +38,7 @@ public struct StoragePaths: Equatable, Sendable {
         )
     }
 
-    public static func temporary(root: URL) -> StoragePaths {
+    package static func temporary(root: URL) -> StoragePaths {
         let appSupport = root.appendingPathComponent("ApplicationSupport", isDirectory: true)
         let caches = root.appendingPathComponent("Caches", isDirectory: true)
         let blobs = caches.appendingPathComponent("blobs", isDirectory: true)
@@ -49,7 +49,7 @@ public struct StoragePaths: Equatable, Sendable {
         )
     }
 
-    public func ensureDirectoriesExist(fileManager: FileManager = .default) throws {
+    package func ensureDirectoriesExist(fileManager: FileManager = .default) throws {
         let dirs = [
             userStateDatabaseURL.deletingLastPathComponent(),
             githubCacheDatabaseURL.deletingLastPathComponent(),
@@ -61,7 +61,7 @@ public struct StoragePaths: Equatable, Sendable {
         }
     }
 
-    public static func applyOwnerOnlyPermissions(to url: URL, fileManager: FileManager = .default) {
+    package static func applyOwnerOnlyPermissions(to url: URL, fileManager: FileManager = .default) {
         guard fileManager.fileExists(atPath: url.path) else { return }
         try? fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }

@@ -200,4 +200,226 @@ struct ActionFlowsUITests {
             Issue.record("Expected .unavailable fallback state")
         }
     }
+
+    @Test("Close/Reopen confirmation stays open through submitting/failed and shows Undo toast only on .succeeded")
+    @MainActor
+    func closeReopenConfirmationLifecycle() {
+        final class IntentBox: @unchecked Sendable {
+            var intents: [UIIntent] = []
+        }
+        let box = IntentBox()
+        let store = AppUIStore { box.intents.append($0) }
+        let issueCard = makeCard(kind: .issue, number: 884, isOpen: true)
+
+        store.openCloseReopenConfirmation(for: issueCard)
+        #expect(store.closeReopenConfirmation != nil)
+        #expect(store.undoReopenToast == nil)
+
+        store.send(.confirmCloseOrReopen(taskID: issueCard.id, isClosing: true, reason: .completed))
+        #expect(store.closeReopenConfirmation != nil)
+        #expect(store.undoReopenToast == nil)
+
+        let submitting = AppDisplaySnapshot(
+            auth: .signedIn(AuthenticatedUser(login: "abraham")),
+            activeScope: .organization(login: "acme-org"),
+            workspaces: [],
+            workspaceState: .initial,
+            actionState: .submitting(label: "Closing #884..."),
+            activityLog: ActivityLogSnapshot()
+        )
+        store.commit(submitting)
+        #expect(store.closeReopenConfirmation != nil)
+        #expect(store.undoReopenToast == nil)
+        // Dismissal is guarded while submitting.
+        store.closeCloseReopenConfirmation()
+        #expect(store.closeReopenConfirmation != nil)
+
+        let failed = AppDisplaySnapshot(
+            auth: .signedIn(AuthenticatedUser(login: "abraham")),
+            activeScope: .organization(login: "acme-org"),
+            workspaces: [],
+            workspaceState: .initial,
+            actionState: .failed(ActionErrorDisplay(message: "HTTP 403: Forbidden"), preservedDraft: nil),
+            activityLog: ActivityLogSnapshot()
+        )
+        store.commit(failed)
+        #expect(store.closeReopenConfirmation != nil)
+        #expect(store.undoReopenToast == nil)
+        #expect(store.actionState(for: .closeReopen) == failed.actionState)
+        // Unrelated overlays do not receive Close/Reopen errors.
+        #expect(store.actionState(for: .inlineComposer) == .idle)
+
+        let succeeded = AppDisplaySnapshot(
+            auth: .signedIn(AuthenticatedUser(login: "abraham")),
+            activeScope: .organization(login: "acme-org"),
+            workspaces: [],
+            workspaceState: .initial,
+            actionState: .succeeded(SuccessFeedback(message: "Closed #884", undoLabel: "Undo / Reopen")),
+            activityLog: ActivityLogSnapshot()
+        )
+        store.commit(succeeded)
+        #expect(store.closeReopenConfirmation == nil)
+        #expect(store.undoReopenToast?.taskID == issueCard.id)
+        #expect(store.undoReopenToast?.message == "Closed #884")
+    }
+
+    @Test("Cancelling a failed composer resets ActionState, and card-level Mark Read does not dismiss open overlays")
+    @MainActor
+    func staleActionStateResetAndOverlayIsolation() {
+        final class IntentBox: @unchecked Sendable {
+            var intents: [UIIntent] = []
+        }
+        let box = IntentBox()
+        let store = AppUIStore { box.intents.append($0) }
+        let prCard = makeCard(kind: .pullRequest, number: 418)
+
+        store.openInlineComposer(for: prCard, mode: .commentOnly)
+        store.send(.submitComment(taskID: prCard.id, body: "Draft"))
+        store.commit(
+            AppDisplaySnapshot(
+                auth: .signedIn(AuthenticatedUser(login: "abraham")),
+                activeScope: .organization(login: "acme-org"),
+                workspaces: [],
+                workspaceState: .initial,
+                actionState: .failed(ActionErrorDisplay(message: "HTTP 422"), preservedDraft: "Draft"),
+                activityLog: ActivityLogSnapshot()
+            )
+        )
+
+        store.closeInlineComposer()
+        #expect(store.inlineComposer == nil)
+        #expect(box.intents.last == .resetActionState)
+
+        // Reset to idle, open composer, then simulate card-level Mark Read succeeding: composer must stay open.
+        store.commit(
+            AppDisplaySnapshot(
+                auth: .signedIn(AuthenticatedUser(login: "abraham")),
+                activeScope: .organization(login: "acme-org"),
+                workspaces: [],
+                workspaceState: .initial,
+                actionState: .idle,
+                activityLog: ActivityLogSnapshot()
+            )
+        )
+        store.openInlineComposer(for: prCard, mode: .commentOnly)
+        store.inlineComposer?.draftText = "In-progress comment"
+        store.send(.markNotificationRead(taskID: prCard.id))
+        store.commit(
+            AppDisplaySnapshot(
+                auth: .signedIn(AuthenticatedUser(login: "abraham")),
+                activeScope: .organization(login: "acme-org"),
+                workspaces: [],
+                workspaceState: .initial,
+                actionState: .succeeded(SuccessFeedback(message: "Marked read")),
+                activityLog: ActivityLogSnapshot()
+            )
+        )
+        #expect(store.inlineComposer?.draftText == "In-progress comment")
+    }
+
+    @Test("Copilot delegation handles probe errors, retry, repo switches, standalone repo loading, and branches")
+    @MainActor
+    func copilotErrorRetryRepoSwitchAndStandalone() {
+        final class IntentBox: @unchecked Sendable {
+            var intents: [UIIntent] = []
+        }
+        let box = IntentBox()
+        let store = AppUIStore { box.intents.append($0) }
+
+        // Standalone open with no card requests workspace repositories.
+        store.openCopilotDelegation(for: nil)
+        #expect(store.copilotDelegation?.isLoadingRepositories == true)
+        #expect(box.intents == [.loadCopilotRepositories])
+
+        // Applying workspace repositories selects first repo and probes capability.
+        store.applyCopilotRepositories(["acme-org/payments", "acme-org/api"])
+        #expect(store.copilotDelegation?.isLoadingRepositories == false)
+        #expect(store.copilotDelegation?.targetRepository == "acme-org/payments")
+        #expect(store.copilotDelegation?.availability == .checking)
+        #expect(box.intents.last == .prepareCopilotDelegation(owner: "acme-org", repo: "payments"))
+
+        // Probe error transitions cleanly out of .checking and supports retry.
+        store.applyCopilotCapabilityError(repoFullName: "acme-org/payments", message: "HTTP 503: Unavailable")
+        #expect(store.copilotDelegation?.availability == .failed(repoFullName: "acme-org/payments", message: "HTTP 503: Unavailable"))
+
+        store.retryCopilotCapabilityCheck()
+        #expect(store.copilotDelegation?.availability == .checking)
+        #expect(box.intents.last == .prepareCopilotDelegation(owner: "acme-org", repo: "payments"))
+
+        // Capability with branches populates availableBranches with defaultBranch first.
+        store.applyCopilotCapability(
+            RepoCapability(
+                repoFullName: "acme-org/payments",
+                copilotAvailable: true,
+                defaultBranch: "main",
+                customAgents: ["reviewer"],
+                branches: ["develop", "main", "release"]
+            )
+        )
+        #expect(store.copilotDelegation?.availability == .available)
+        #expect(store.copilotDelegation?.availableBranches == ["main", "develop", "release"])
+
+        // Switching target repository re-probes capability and clears stale custom agents.
+        store.selectCopilotRepository("acme-org/api")
+        #expect(store.copilotDelegation?.targetRepository == "acme-org/api")
+        #expect(store.copilotDelegation?.customAgent.isEmpty == true)
+        #expect(store.copilotDelegation?.availableCustomAgents.isEmpty == true)
+        #expect(store.copilotDelegation?.availability == .checking)
+        #expect(box.intents.last == .prepareCopilotDelegation(owner: "acme-org", repo: "api"))
+    }
+
+    @Test("Snoozed items build off-main, sync into AppUIStore, and animationsEnabled maps into Motion.isReduced")
+    @MainActor
+    func snoozedItemsAndAnimationsEnabledPreference() async {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let inputs = [
+            SnoozedTaskInput(
+                id: TaskCanonicalID("issue:acme-org/api#2"),
+                title: "Later task",
+                scopeTitle: "acme-org",
+                snoozedUntil: now.addingTimeInterval(7_500)
+            ),
+            SnoozedTaskInput(
+                id: TaskCanonicalID("issue:acme-org/api#1"),
+                title: "Sooner task",
+                scopeTitle: "acme-org",
+                snoozedUntil: now.addingTimeInterval(1_800)
+            ),
+        ]
+        let built = await Task.detached {
+            DisplaySnapshotBuilder().buildSnoozedItems(inputs, now: now)
+        }.value
+
+        #expect(built.map(\.title) == ["Sooner task", "Later task"])
+        #expect(built[0].remainingText == "30m")
+        #expect(built[1].remainingText == "2h 5m")
+
+        let store = AppUIStore { _ in }
+        store.commit(
+            AppDisplaySnapshot(
+                auth: .signedIn(AuthenticatedUser(login: "abraham")),
+                activeScope: .organization(login: "acme-org"),
+                workspaces: [],
+                workspaceState: .initial,
+                actionState: .idle,
+                activityLog: ActivityLogSnapshot(),
+                preferences: AppPreferences(animationsEnabled: false),
+                snoozedItems: built
+            )
+        )
+        #expect(store.snoozedItems == built)
+        #expect(Motion.isReduced(systemReduceMotion: false, animationsEnabled: store.snapshot.preferences.animationsEnabled))
+        #expect(!Motion.isReduced(systemReduceMotion: false, animationsEnabled: true))
+        #expect(Motion.isReduced(systemReduceMotion: true, animationsEnabled: true))
+
+        // PartialWarningBanner supports optional inline failure retry action.
+        _ = PartialWarningBanner(
+            title: "Sync failed",
+            warnings: [PartialWarning(id: "f1", source: "sync", message: "Offline")],
+            retryLabel: "Try Again",
+            onRetry: {},
+            onDetails: {},
+            onDismiss: {}
+        )
+    }
 }

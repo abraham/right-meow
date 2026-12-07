@@ -10,6 +10,11 @@ public enum ActionButtonPhase: Equatable, Sendable {
 /// Morphing button representing `.idle`, `.submitting`, and `.succeeded` states while blocking double-submit.
 public struct ActionStateButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.animationsEnabled) private var animationsEnabled
+
+    private var effectiveReduceMotion: Bool {
+        Motion.isReduced(systemReduceMotion: reduceMotion, animationsEnabled: animationsEnabled)
+    }
 
     private let title: String
     private let systemImage: String?
@@ -42,7 +47,7 @@ public struct ActionStateButton: View {
             }
         }
         .disabled(phase != .idle)
-        .animation(Motion.resolve(Motion.snap, reduceMotion: reduceMotion), value: phase)
+        .animation(Motion.resolve(Motion.snap, reduceMotion: effectiveReduceMotion), value: phase)
     }
 
     private func triggerIfIdle() {

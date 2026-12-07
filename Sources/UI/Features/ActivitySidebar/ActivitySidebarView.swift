@@ -4,6 +4,11 @@ public import Domain
 /// Screen 13: Toggleable right-hand Activity Log Sidebar (`⌘L`, `docs/design.md`).
 public struct ActivitySidebarView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.animationsEnabled) private var animationsEnabled
+
+    private var effectiveReduceMotion: Bool {
+        Motion.isReduced(systemReduceMotion: reduceMotion, animationsEnabled: animationsEnabled)
+    }
 
     private let snapshot: ActivityLogSnapshot
     private let expandedEntryIDs: Set<UUID>
@@ -175,7 +180,7 @@ public struct ActivitySidebarView: View {
         .contentShape(Rectangle())
         .onTapGesture {
             guard hasDetails else { return }
-            withAnimation(Motion.resolve(Motion.snap, reduceMotion: reduceMotion)) {
+            withAnimation(Motion.resolve(Motion.snap, reduceMotion: effectiveReduceMotion)) {
                 onToggleExpand(entry.id)
             }
         }

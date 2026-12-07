@@ -4,6 +4,11 @@ public import Domain
 /// Screens 3a, 3b, 3c: Focus Task Card for PR blockers/reviews, Copilot cloud agent sessions, and Issues/mentions.
 public struct FocusCardView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.animationsEnabled) private var animationsEnabled
+
+    private var effectiveReduceMotion: Bool {
+        Motion.isReduced(systemReduceMotion: reduceMotion, animationsEnabled: animationsEnabled)
+    }
 
     private let card: FocusCardSnapshot
     private let snoozedCount: Int
@@ -83,7 +88,7 @@ public struct FocusCardView: View {
                     onSubmit: onSubmitComposer,
                     onCancel: onCloseComposer
                 )
-                .transition(Motion.drawerTransition(edge: .bottom, reduceMotion: reduceMotion))
+                .transition(Motion.drawerTransition(edge: .bottom, reduceMotion: effectiveReduceMotion))
             }
         }
         .padding(24)
@@ -94,7 +99,7 @@ public struct FocusCardView: View {
                 .stroke(borderTint, lineWidth: 1)
         )
         .accessibilityIdentifier(UIAccessibilityID.focusCardRoot)
-        .animation(Motion.resolve(Motion.drawer, reduceMotion: reduceMotion), value: inlineComposer?.taskID)
+        .animation(Motion.resolve(Motion.drawer, reduceMotion: effectiveReduceMotion), value: inlineComposer?.taskID)
     }
 
     private var borderTint: Color {
@@ -120,7 +125,7 @@ public struct FocusCardView: View {
                 Image(systemName: "sparkles")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Theme.copilot)
-                    .symbolEffect(.pulse, isActive: !reduceMotion && card.copilotState == .waitingForUser)
+                    .symbolEffect(.pulse, isActive: !effectiveReduceMotion && card.copilotState == .waitingForUser)
             }
 
             Text("\(card.kindLabel) · \(card.repositoryFullName)")

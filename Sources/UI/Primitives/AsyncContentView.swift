@@ -10,6 +10,11 @@ public struct AsyncContentView<
     FailureContent: View
 >: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.animationsEnabled) private var animationsEnabled
+
+    private var effectiveReduceMotion: Bool {
+        Motion.isReduced(systemReduceMotion: reduceMotion, animationsEnabled: animationsEnabled)
+    }
 
     private let state: AsyncState<Value, Failure>
     private let initial: () -> InitialContent
@@ -48,7 +53,7 @@ public struct AsyncContentView<
                     .transition(.opacity)
             }
         }
-        .animation(Motion.resolve(Motion.stateCrossfade, reduceMotion: reduceMotion), value: stateKey)
+        .animation(Motion.resolve(Motion.stateCrossfade, reduceMotion: effectiveReduceMotion), value: stateKey)
     }
 
     private var stateKey: Int {

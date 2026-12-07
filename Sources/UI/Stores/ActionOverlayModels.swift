@@ -96,6 +96,7 @@ public enum CopilotDelegationAvailability: Equatable, Sendable {
     case checking
     case available
     case unavailable(repoFullName: String, settingsURL: URL)
+    case failed(repoFullName: String, message: String)
 }
 
 public struct CopilotDelegationSubmission: Equatable, Sendable {
@@ -148,6 +149,7 @@ public struct CopilotDelegationSheetState: Equatable, Sendable {
     public var instructionsOrPrompt: String
     public var isConfirmed: Bool
     public var availability: CopilotDelegationAvailability
+    public var isLoadingRepositories: Bool
 
     public init(
         taskID: TaskCanonicalID? = nil,
@@ -162,7 +164,8 @@ public struct CopilotDelegationSheetState: Equatable, Sendable {
         availableCustomAgents: [String] = [],
         instructionsOrPrompt: String = "",
         isConfirmed: Bool = false,
-        availability: CopilotDelegationAvailability = .available
+        availability: CopilotDelegationAvailability = .available,
+        isLoadingRepositories: Bool = false
     ) {
         self.taskID = taskID
         self.issueNumber = issueNumber
@@ -177,11 +180,19 @@ public struct CopilotDelegationSheetState: Equatable, Sendable {
         self.instructionsOrPrompt = instructionsOrPrompt
         self.isConfirmed = isConfirmed
         self.availability = availability
+        self.isLoadingRepositories = isLoadingRepositories
+    }
+
+    public var hasValidRepositoryFormat: Bool {
+        let parts = targetRepository
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: "/", maxSplits: 1)
+        return parts.count == 2 && !parts[0].isEmpty && !parts[1].isEmpty
     }
 
     public var canSubmit: Bool {
         guard availability == .available, isConfirmed else { return false }
-        guard !targetRepository.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        guard hasValidRepositoryFormat else { return false }
         switch mode {
         case .assignIssue:
             return true

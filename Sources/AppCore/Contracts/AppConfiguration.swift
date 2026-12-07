@@ -60,4 +60,5 @@ public enum AppIntent: Equatable, Sendable {
     case startStandaloneCopilotTask(owner: String, repo: String, request: StartCopilotTaskRequest)
     case snoozeTask(taskID: TaskCanonicalID, until: Date)
     case unsnoozeTask(TaskCanonicalID)
+    case resetActionState
 }

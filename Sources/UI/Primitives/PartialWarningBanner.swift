@@ -1,18 +1,27 @@
 public import SwiftUI
 public import Domain
 
-/// Dismissible amber banner surfacing partial API failures, rate limits, or SAML SSO notices without blocking focus.
+/// Dismissible amber banner surfacing partial API failures, rate limits, SAML SSO notices, or stale-cache retry actions without blocking focus.
 public struct PartialWarningBanner: View {
+    private let title: String
     private let warnings: [PartialWarning]
+    private let retryLabel: String?
+    private let onRetry: (() -> Void)?
     private let onDetails: () -> Void
     private let onDismiss: () -> Void
 
     public init(
+        title: String = "Partial results",
         warnings: [PartialWarning],
+        retryLabel: String? = nil,
+        onRetry: (() -> Void)? = nil,
         onDetails: @escaping () -> Void,
         onDismiss: @escaping () -> Void
     ) {
+        self.title = title
         self.warnings = warnings
+        self.retryLabel = retryLabel
+        self.onRetry = onRetry
         self.onDetails = onDetails
         self.onDismiss = onDismiss
     }
@@ -24,7 +33,7 @@ public struct PartialWarningBanner: View {
                 .padding(.top, 2)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("Partial results")
+                Text(title)
                     .font(Typography.badgeLabel.weight(.semibold))
                 Text(warnings.map(\.message).joined(separator: "; "))
                     .font(.caption)
@@ -35,6 +44,12 @@ public struct PartialWarningBanner: View {
             Spacer(minLength: 8)
 
             HStack(spacing: 6) {
+                if let retryLabel, let onRetry {
+                    Button(retryLabel, action: onRetry)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                }
+
                 Button("Details", action: onDetails)
                     .buttonStyle(.bordered)
                     .controlSize(.small)

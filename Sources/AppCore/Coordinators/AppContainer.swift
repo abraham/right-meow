@@ -21,6 +21,7 @@ public actor AppContainer: AppCoreDriving {
     private let urlOpener: any URLOpening
     private let clipboardCopier: any ClipboardCopying
     private let aiPipeline: any AIPipelineExecuting
+    private let now: AuthCoordinator.NowFunction
     private var onStateChange: StateObserver
 
     private var currentState = AppCoreSnapshot()
@@ -129,6 +130,7 @@ public actor AppContainer: AppCoreDriving {
         self.urlOpener = urlOpener
         self.clipboardCopier = clipboardCopier
         self.aiPipeline = aiPipeline
+        self.now = now
         self.onStateChange = onStateChange
     }
 
@@ -235,6 +237,18 @@ public actor AppContainer: AppCoreDriving {
         return try await actionCoordinator.prepareCopilotDelegation(owner: owner, repo: repo)
     }
 
+    public func loadWorkspaceRepositories() async -> [String] {
+        assertNotMainThread()
+        guard let scope = currentState.workspace.activeScope else { return [] }
+        let taskRepos: [String]
+        if case .success(let queue, _) = currentState.workspace.loadState {
+            taskRepos = queue.rankedTasks.map { "\($0.item.repoOwner)/\($0.item.repoName)" }
+        } else {
+            taskRepos = []
+        }
+        return await actionCoordinator.loadWorkspaceRepositories(scope: scope, fallbackRepositories: taskRepos)
+    }
+
     private func applyWorkspaceState(_ workspaceState: WorkspaceCoreState) async {
         let entries = (try? await activityLogStore.recentEntries(
             filter: currentState.activity.filter,
@@ -287,7 +301,8 @@ public actor AppContainer: AppCoreDriving {
                     filter: currentState.activity.filter,
                     entries: entries,
                     maxEntries: currentState.activity.maxEntries
-                )
+                ),
+                preferences: prefs
             )
             await publishState()
             if configuration.enableBackgroundPolling {
@@ -400,7 +415,7 @@ public actor AppContainer: AppCoreDriving {
             await workspaceCoordinator.refresh(trigger: .manual)
 
         case .unsnoozeAll:
-            let all = (try? await userStateStore.allActiveSnoozes(now: Date())) ?? []
+            let all = (try? await userStateStore.allActiveSnoozes(now: now())) ?? []
             for item in all {
                 try? await userStateStore.unsnooze(canonicalID: item.canonicalID)
             }
@@ -513,6 +528,9 @@ public actor AppContainer: AppCoreDriving {
 
         case .unsnoozeTask(let taskID):
             await actionCoordinator.unsnooze(canonicalID: taskID)
+
+        case .resetActionState:
+            await actionCoordinator.resetToIdle()
         }
     }
 
@@ -531,6 +549,16 @@ public actor AppContainer: AppCoreDriving {
     }
 
     private func publishState() async {
-        await onStateChange(currentState)
+        let snoozes = (try? await userStateStore.allActiveSnoozes(now: now())) ?? []
+        let snapshotWithSnoozes = AppCoreSnapshot(
+            auth: currentState.auth,
+            workspace: currentState.workspace,
+            action: currentState.action,
+            activity: currentState.activity,
+            preferences: currentState.preferences,
+            snoozedTasks: snoozes
+        )
+        currentState = snapshotWithSnoozes
+        await onStateChange(snapshotWithSnoozes)
     }
 }

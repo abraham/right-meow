@@ -8,6 +8,7 @@ public enum CatMascotMood: Equatable, Sendable {
 /// Minimal geometric `/\_/\` cat mark with subtle GPU-only micro-expressions that stay static under Reduce Motion.
 public struct CatMascotView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.animationsEnabled) private var animationsEnabled
 
     private let mood: CatMascotMood
 
@@ -15,8 +16,12 @@ public struct CatMascotView: View {
         self.mood = mood
     }
 
+    private var effectiveReduceMotion: Bool {
+        Motion.isReduced(systemReduceMotion: reduceMotion, animationsEnabled: animationsEnabled)
+    }
+
     public var body: some View {
-        if reduceMotion {
+        if effectiveReduceMotion {
             mascotLines(isBlinking: false, earOffset: 0)
         } else {
             TimelineView(.periodic(from: .now, by: 0.15)) { context in

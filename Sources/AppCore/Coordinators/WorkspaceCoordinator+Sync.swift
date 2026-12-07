@@ -97,13 +97,16 @@ extension WorkspaceCoordinator {
         do {
             let batch = try await syncClient.fetchWorkspaceWork(scope: scope, currentUserLogin: currentUserLogin)
             let timestamp = now()
-            let slices: [(kind: SourceKind, items: [TaskItem])] = [
+            var slices: [(kind: SourceKind, items: [TaskItem])] = [
                 (.authoredPR, batch.authoredPRs),
                 (.assignedPR, batch.assignedPRs),
                 (.reviewRequested, batch.reviewRequestedPRs),
                 (.assignedIssue, batch.assignedIssues),
                 (.mention, batch.mentionedItems),
             ]
+            if case .personal = scope {
+                slices.append((.ownedRepo, batch.namespaceItems))
+            }
             for slice in slices {
                 let truncated = batch.isTruncatedBySource[slice.kind.rawValue] ?? false
                 try await cacheStore.applySourceSync(

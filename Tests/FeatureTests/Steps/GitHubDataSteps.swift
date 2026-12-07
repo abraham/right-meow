@@ -6,6 +6,25 @@ import Storage
 
 enum GitHubDataSteps {
     static func register(into registry: StepRegistry) {
+        registry.register(#""([^"]+)" contains an open repository issue #(\d+) "([^"]+)" opened by "([^"]+)""#) {
+            world, match in
+            let (owner, repo) = AuthSteps.defaultRepo(for: match[0])
+            let num = Int(match[1])!
+            await world.transport.addNamespaceItemNode(
+                FixtureBuilder.graphQLIssueNode(
+                    owner: owner, repo: repo, number: num, title: match[2], author: match[3])
+            )
+        }
+
+        registry.register(#""([^"]+)" contains an open repository PR #(\d+) "([^"]+)" opened by "([^"]+)""#) {
+            world, match in
+            let (owner, repo) = AuthSteps.defaultRepo(for: match[0])
+            let num = Int(match[1])!
+            await world.transport.addNamespaceItemNode(
+                FixtureBuilder.graphQLPRNode(owner: owner, repo: repo, number: num, title: match[2], author: match[3])
+            )
+        }
+
         registry.register(#""([^"]+)" contains an open assigned issue #(\d+) "([^"]+)""#) { world, match in
             let (owner, repo) = AuthSteps.defaultRepo(for: match[0])
             let num = Int(match[1])!

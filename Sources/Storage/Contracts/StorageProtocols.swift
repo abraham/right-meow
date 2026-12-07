@@ -42,6 +42,7 @@ package enum SourceKind: String, CaseIterable, Equatable, Sendable {
     case reviewRequested = "review_requested"
     case assignedIssue = "assigned_issue"
     case mention
+    case ownedRepo = "owned_repo"
     case graphQLWork = "graphql_work"
     case graphQLPartial = "graphql_partial"
     case notifications

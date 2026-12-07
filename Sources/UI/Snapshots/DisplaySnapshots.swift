@@ -554,6 +554,7 @@ package struct DisplaySnapshotBuilder: Sendable {
         case .directMention: "Direct Mention"
         case .unreadNotification: "Unread Notification"
         case .copilotAgentTask: "Copilot Session"
+        case .ownedRepository: "Owned Repo"
         }
     }
 }

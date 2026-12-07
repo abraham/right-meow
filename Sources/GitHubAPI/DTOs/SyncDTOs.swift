@@ -35,6 +35,7 @@ struct WorkspaceWorkGraphQLResponseDTO: Decodable {
         let reviewRequestedPRs: SearchConnectionDTO?
         let assignedIssues: SearchConnectionDTO?
         let mentionedItems: SearchConnectionDTO?
+        let namespaceItems: SearchConnectionDTO?
         let rateLimit: GraphQLRateLimitDTO?
     }
 

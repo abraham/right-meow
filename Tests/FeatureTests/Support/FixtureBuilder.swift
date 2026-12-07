@@ -115,6 +115,7 @@ package enum FixtureBuilder {
         reviewRequestedPRs: [String] = [],
         assignedIssues: [String] = [],
         mentionedItems: [String] = [],
+        namespaceItems: [String] = [],
         errors: [String] = []
     ) -> String {
         let errorsFragment = errors.isEmpty ? "" : ", \"errors\": [\(errors.joined(separator: ","))]"
@@ -126,7 +127,8 @@ package enum FixtureBuilder {
                 "assignedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(assignedPRs.joined(separator: ","))] },
                 "reviewRequestedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(reviewRequestedPRs.joined(separator: ","))] },
                 "assignedIssues": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(assignedIssues.joined(separator: ","))] },
-                "mentionedItems": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(mentionedItems.joined(separator: ","))] }
+                "mentionedItems": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(mentionedItems.joined(separator: ","))] },
+                "namespaceItems": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [\(namespaceItems.joined(separator: ","))] }
               }\(errorsFragment)
             }
             """

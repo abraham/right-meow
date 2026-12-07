@@ -111,6 +111,44 @@ enum GitHubGraphQLQueries {
         \(workNodeFragment)
         """
 
+    static let batchedPersonalWorkspaceWork = """
+        query WorkspaceWorkQuery(
+          $authoredPRsQuery: String!,
+          $assignedPRsQuery: String!,
+          $reviewRequestedPRsQuery: String!,
+          $assignedIssuesQuery: String!,
+          $mentionedItemsQuery: String!,
+          $namespaceItemsQuery: String!
+        ) {
+          rateLimit { cost remaining resetAt }
+          authoredPRs: search(query: $authoredPRsQuery, type: ISSUE, first: 50) {
+            pageInfo { hasNextPage endCursor }
+            nodes { ...WorkNodeFields }
+          }
+          assignedPRs: search(query: $assignedPRsQuery, type: ISSUE, first: 50) {
+            pageInfo { hasNextPage endCursor }
+            nodes { ...WorkNodeFields }
+          }
+          reviewRequestedPRs: search(query: $reviewRequestedPRsQuery, type: ISSUE, first: 50) {
+            pageInfo { hasNextPage endCursor }
+            nodes { ...WorkNodeFields }
+          }
+          assignedIssues: search(query: $assignedIssuesQuery, type: ISSUE, first: 50) {
+            pageInfo { hasNextPage endCursor }
+            nodes { ...WorkNodeFields }
+          }
+          mentionedItems: search(query: $mentionedItemsQuery, type: ISSUE, first: 50) {
+            pageInfo { hasNextPage endCursor }
+            nodes { ...WorkNodeFields }
+          }
+          namespaceItems: search(query: $namespaceItemsQuery, type: ISSUE, first: 50) {
+            pageInfo { hasNextPage endCursor }
+            nodes { ...WorkNodeFields }
+          }
+        }
+        \(workNodeFragment)
+        """
+
     static let singleAliasPage = """
         query WorkspaceWorkPage($searchQuery: String!, $afterCursor: String!) {
           rateLimit { cost remaining resetAt }

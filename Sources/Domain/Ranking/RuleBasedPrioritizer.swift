@@ -298,6 +298,35 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
                 ))
         }
 
+        // 5b. Open PRs & issues in repositories owned by the user (Personal workspace namespace)
+        if item.isOpen && item.sources.contains(.ownedRepository) {
+            if item.kind == .pullRequest,
+                !matchedPRBlocker,
+                !matchedReadyToMerge,
+                !hasDirectReview,
+                !hasTeamReview,
+                !item.sources.contains(.assignedPR)
+            {
+                signals.append(
+                    SignalMatch(
+                        signalID: "repo.open_pr",
+                        weight: 40,
+                        badgeText: "Open PR",
+                        severity: .normal,
+                        category: .repository
+                    ))
+            } else if item.kind == .issue, !item.sources.contains(.assignedIssue) {
+                signals.append(
+                    SignalMatch(
+                        signalID: "repo.open_issue",
+                        weight: 30,
+                        badgeText: "Open issue",
+                        severity: .normal,
+                        category: .repository
+                    ))
+            }
+        }
+
         // 6. Unread notifications (highest-value notification reason)
         let notifReasons: [NotificationReason] = item.sources.compactMap { source in
             if case .unreadNotification(let reason) = source { return reason }
@@ -672,6 +701,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             case .directMention: channels.insert("mention")
             case .unreadNotification: channels.insert("notification")
             case .copilotAgentTask: channels.insert("copilot")
+            case .ownedRepository: break
             }
         }
         return channels.count

@@ -157,6 +157,7 @@ enum FocusQueueSteps {
                     case .directMention: "directMention"
                     case .unreadNotification: "unreadNotification"
                     case .copilotAgentTask: "copilotAgentTask"
+                    case .ownedRepository: "ownedRepository"
                     }
                 })
             for required in [match[0], match[1], match[2]] where !labels.contains(required) {

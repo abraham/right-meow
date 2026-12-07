@@ -26,13 +26,19 @@ package actor GitHubSyncClient: GitHubSyncProviding {
         self.now = now
     }
 
-    // MARK: - Batched 5-Alias GraphQL Work Query
+    // MARK: - Batched GraphQL Work Query (5 aliases for orgs; +namespaceItems for personal repos)
 
     package func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
     {
         assertNotMainThread()
         let qualifier = Self.scopeSearchQualifier(for: scope)
-        let queries: [String: String] = [
+        let isPersonal: Bool =
+            switch scope {
+            case .personal: true
+            case .organization: false
+            }
+
+        var queries: [String: String] = [
             "authoredPRsQuery": "is:pr is:open archived:false author:@me \(qualifier) sort:updated-desc",
             "assignedPRsQuery": "is:pr is:open archived:false assignee:@me \(qualifier) sort:updated-desc",
             "reviewRequestedPRsQuery":
@@ -40,8 +46,13 @@ package actor GitHubSyncClient: GitHubSyncProviding {
             "assignedIssuesQuery": "is:issue is:open archived:false assignee:@me \(qualifier) sort:updated-desc",
             "mentionedItemsQuery": "is:open archived:false mentions:@me \(qualifier) sort:updated-desc",
         ]
+        if isPersonal {
+            queries["namespaceItemsQuery"] = "is:open archived:false \(qualifier) sort:updated-desc"
+        }
 
-        let payload = GraphQLRequestPayload(query: GitHubGraphQLQueries.batchedWorkspaceWork, variables: queries)
+        let queryDocument =
+            isPersonal ? GitHubGraphQLQueries.batchedPersonalWorkspaceWork : GitHubGraphQLQueries.batchedWorkspaceWork
+        let payload = GraphQLRequestPayload(query: queryDocument, variables: queries)
         let body = try JSONEncoder().encode(payload)
         let graphqlURL = await executor.baseURL.appendingPathComponent("graphql")
 
@@ -84,17 +95,22 @@ package actor GitHubSyncClient: GitHubSyncProviding {
         var reviewRequested = mapConnection(data.reviewRequestedPRs, alias: .reviewRequestedPR, user: currentUserLogin)
         var assignedIssues = mapConnection(data.assignedIssues, alias: .assignedIssue, user: currentUserLogin)
         var mentioned = mapConnection(data.mentionedItems, alias: .mentioned, user: currentUserLogin)
+        var namespaceItems =
+            isPersonal ? mapConnection(data.namespaceItems, alias: .namespaceItem, user: currentUserLogin) : []
 
         var truncated: [String: Bool] = [:]
 
         // Follow cursor pagination only for aliases that reported hasNextPage == true (up to maxGraphQLPages).
-        let followUps: [(key: String, query: String, alias: WorkAliasKind, connection: SearchConnectionDTO?)] = [
+        var followUps: [(key: String, query: String, alias: WorkAliasKind, connection: SearchConnectionDTO?)] = [
             ("authored_pr", queries["authoredPRsQuery"]!, .authoredPR, data.authoredPRs),
             ("assigned_pr", queries["assignedPRsQuery"]!, .assignedPR, data.assignedPRs),
             ("review_requested", queries["reviewRequestedPRsQuery"]!, .reviewRequestedPR, data.reviewRequestedPRs),
             ("assigned_issue", queries["assignedIssuesQuery"]!, .assignedIssue, data.assignedIssues),
             ("mention", queries["mentionedItemsQuery"]!, .mentioned, data.mentionedItems),
         ]
+        if isPersonal, let namespaceQuery = queries["namespaceItemsQuery"] {
+            followUps.append(("owned_repo", namespaceQuery, .namespaceItem, data.namespaceItems))
+        }
 
         for entry in followUps {
             guard let conn = entry.connection, conn.pageInfo.hasNextPage, let cursor = conn.pageInfo.endCursor else {
@@ -116,6 +132,7 @@ package actor GitHubSyncClient: GitHubSyncProviding {
             case .reviewRequestedPR: reviewRequested.append(contentsOf: extra.items)
             case .assignedIssue: assignedIssues.append(contentsOf: extra.items)
             case .mentioned: mentioned.append(contentsOf: extra.items)
+            case .namespaceItem: namespaceItems.append(contentsOf: extra.items)
             }
         }
 
@@ -125,6 +142,7 @@ package actor GitHubSyncClient: GitHubSyncProviding {
             reviewRequestedPRs: reviewRequested,
             assignedIssues: assignedIssues,
             mentionedItems: mentioned,
+            namespaceItems: namespaceItems,
             isTruncatedBySource: truncated,
             partialErrors: partialErrors,
             rateLimitCost: data.rateLimit?.cost,

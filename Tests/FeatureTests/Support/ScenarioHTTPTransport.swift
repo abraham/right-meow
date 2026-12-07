@@ -15,6 +15,7 @@ package actor ScenarioHTTPTransport: HTTPTransport {
     private var reviewPRNodes: [String] = []
     private var assignedIssueNodes: [String] = []
     private var mentionedNodes: [String] = []
+    private var namespaceItemNodes: [String] = []
     private var graphQLErrors: [String] = []
     private var notificationsResponse: HTTPResponse = HTTPResponse(statusCode: 200, body: Data("[]".utf8))
     private var copilotTasksResponse: HTTPResponse = HTTPResponse(statusCode: 200, body: Data(#"{"tasks":[]}"#.utf8))
@@ -34,6 +35,7 @@ package actor ScenarioHTTPTransport: HTTPTransport {
     package func addReviewPRNode(_ json: String) { reviewPRNodes.append(json) }
     package func addAssignedIssueNode(_ json: String) { assignedIssueNodes.append(json) }
     package func addMentionedNode(_ json: String) { mentionedNodes.append(json) }
+    package func addNamespaceItemNode(_ json: String) { namespaceItemNodes.append(json) }
     package func addGraphQLError(_ json: String) { graphQLErrors.append(json) }
     package func setNotificationsResponse(_ response: HTTPResponse) { notificationsResponse = response }
     package func setCopilotTasksResponse(_ response: HTTPResponse) { copilotTasksResponse = response }
@@ -55,6 +57,7 @@ package actor ScenarioHTTPTransport: HTTPTransport {
         reviewPRNodes.removeAll()
         assignedIssueNodes.removeAll()
         mentionedNodes.removeAll()
+        namespaceItemNodes.removeAll()
         graphQLErrors.removeAll()
     }
 
@@ -117,6 +120,7 @@ package actor ScenarioHTTPTransport: HTTPTransport {
                 reviewRequestedPRs: reviewPRNodes,
                 assignedIssues: assignedIssueNodes,
                 mentionedItems: mentionedNodes,
+                namespaceItems: bodyText.contains("namespaceItemsQuery") ? namespaceItemNodes : [],
                 errors: graphQLErrors
             )
             return HTTPResponse(statusCode: 200, body: Data(json.utf8))

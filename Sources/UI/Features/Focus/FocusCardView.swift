@@ -226,6 +226,7 @@ package struct FocusCardView: View {
         if reason.signalID.contains("review_requested") { return "eye.fill" }
         if reason.signalID.contains("mention") { return "at" }
         if reason.signalID.contains("epic_sub_issue") { return "list.bullet.indent" }
+        if reason.signalID == "repo.open_pr" { return "arrow.triangle.branch" }
         return "circle.fill"
     }
 

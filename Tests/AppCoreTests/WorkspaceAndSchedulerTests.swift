@@ -309,6 +309,73 @@ struct WorkspaceAndSchedulerTests {
         await prefs.resetToDefaults()
     }
 
+    @Test("A failed local read keeps the previous queue behind a retryable failure instead of showing an empty queue")
+    func localReadFailureIsNotAnEmptyQueue() async throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let scope = WorkspaceScope.personal(ownerLogin: "abraham")
+        let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.read-fail.\(UUID().uuidString)")
+        await prefs.resetToDefaults()
+
+        actor FailableUserStateStore: UserStateStore {
+            private let base = InMemoryUserStateStore()
+            private var failReads = false
+            func setFailReads(_ fail: Bool) { failReads = fail }
+            func activeSnoozes(scope: WorkspaceScope, now: Date) async throws -> [SnoozedTask] {
+                if failReads { throw CocoaError(.fileReadCorruptFile) }
+                return try await base.activeSnoozes(scope: scope, now: now)
+            }
+            func allActiveSnoozes(now: Date) async throws -> [SnoozedTask] {
+                try await base.allActiveSnoozes(now: now)
+            }
+            func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date, now: Date)
+                async throws
+            {
+                try await base.snooze(canonicalID: canonicalID, scope: scope, title: title, until: until, now: now)
+            }
+            func unsnooze(canonicalID: TaskCanonicalID) async throws {
+                try await base.unsnooze(canonicalID: canonicalID)
+            }
+            func recordRankingDiagnostic(signalID: String, event: DiagnosticEvent, now: Date) async throws {
+                try await base.recordRankingDiagnostic(signalID: signalID, event: event, now: now)
+            }
+        }
+        actor ActivityCollector {
+            private(set) var entries: [ActivityEntry] = []
+            func append(_ entry: ActivityEntry) { entries.append(entry) }
+        }
+        let userStore = FailableUserStateStore()
+        let collector = ActivityCollector()
+        let issue = makeTask(number: 42, title: "Cached issue", now: now)
+        let coordinator = WorkspaceCoordinator(
+            syncClient: StubGitHubSyncClient(workHandler: { _, _ in WorkspaceWorkBatch(assignedIssues: [issue]) }),
+            cacheStore: cacheDB,
+            validatorStore: cacheDB,
+            userStateStore: userStore,
+            preferencesStore: prefs,
+            onActivityEntry: { await collector.append($0) },
+            now: { now }
+        )
+        await coordinator.selectWorkspace(scope, currentUserLogin: "abraham")
+        await coordinator.waitForActiveSync()
+
+        await userStore.setFailReads(true)
+        await coordinator.rerankLocally()
+
+        let state = await coordinator.currentState()
+        guard case .failure(let display, let previous, let retry) = state.loadState else {
+            Issue.record("Expected .failure, got \(state.loadState)")
+            return
+        }
+        #expect(display.title == "Couldn't read cached tasks")
+        #expect(previous?.focusedTask?.item.number == 42)
+        #expect(retry.kind == .refresh)
+        let entry = try #require(await collector.entries.first { $0.endpointOrAction == "Read local task cache" })
+        #expect(entry.outcome == .error)
+
+        await prefs.resetToDefaults()
+    }
+
     @Test("Cold fatal SAML SSO failure across all sources emits .failure with .openSSO retry descriptor")
     func coldFatalSSOFailure() async throws {
         let now = Date(timeIntervalSince1970: 1_700_000_000)

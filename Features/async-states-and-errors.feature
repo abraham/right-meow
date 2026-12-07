@@ -1,4 +1,4 @@
-@async @resilience
+@smoke @async @resilience
 Feature: First-Class Async States and Partial-Failure Resilience
   As a developer using Right Meow across spotty networks and org rate limits
   I want cached content to render immediately and partial errors to degrade gracefully

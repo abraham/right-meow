@@ -1,4 +1,4 @@
-@activity
+@smoke @activity
 Feature: Activity Log Sidebar and Secret Redaction
   As a developer debugging API requests and actions
   I want a toggleable sidebar logging activity with strict token redaction

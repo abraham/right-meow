@@ -165,6 +165,7 @@ public enum ActionState: Equatable, Sendable {
     - **Rate Limit / SSO / Stale Warning:** Warm Amber
     - **Neutral Surface / Secondary Metadata:** Native macOS semantic fills & secondary labels
 - **Keyboard-first ergonomics:** Every primary focus action has a single-key or `⌘`-key shortcut (suppressed automatically while any text field has focus) with subtle hover/keycap hints.
+- The authenticated shell remains focusable for shortcut routing, but disables its container focus effect to avoid a window-sized ring over content. Interactive controls retain their native focus indicators.
 
 ---
 

@@ -672,6 +672,71 @@ struct GitHubSyncClientTests {
         #expect(await transport.requests.count == 3)
     }
 
+    @Test("GET /agents/tasks decodes numeric repository.owner without login and reports specific DecodingError details on malformed payloads")
+    func copilotTasksOwnerIDOnlyAndDecodingErrorDetails() async throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let realShapePayload = """
+        {
+          "tasks": [
+            {
+              "id": "task-id-only-owner",
+              "name": "Completed cloud task",
+              "state": "completed",
+              "archived_at": null,
+              "repository": {
+                "id": 1296269,
+                "owner": { "id": 1 }
+              },
+              "artifacts": [
+                { "provider": "github", "type": "pull", "data": { "id": 42, "global_id": "PR_kwDOAA" } }
+              ],
+              "created_at": "2026-12-06T13:00:00Z",
+              "updated_at": "2026-12-06T14:00:00Z"
+            },
+            {
+              "id": "task-archived",
+              "name": "Archived task",
+              "state": "completed",
+              "archived_at": "2026-12-06T14:05:00Z",
+              "html_url": "https://github.com/abraham/right-meow/copilot/tasks/task-archived",
+              "updated_at": "2026-12-06T14:05:00Z"
+            }
+          ]
+        }
+        """
+        let malformedPayload = """
+        {
+          "tasks": [
+            { "name": "Missing required id field" }
+          ]
+        }
+        """
+
+        let transport = SyncMockTransport(responses: [
+            HTTPResponse(statusCode: 200, body: Data(realShapePayload.utf8)),
+            HTTPResponse(statusCode: 200, body: Data(malformedPayload.utf8)),
+        ])
+        let client = GitHubSyncClient(executor: makeExecutor(transport: transport, now: now), now: { now })
+        let scope = WorkspaceScope.personal(ownerLogin: "abraham")
+
+        let okResponse = try await client.fetchCopilotTasks(scope: scope, validator: nil)
+        guard case .modified(let page, _) = okResponse else {
+            Issue.record("Expected .modified for valid real-shape payload")
+            return
+        }
+        // Numeric-only repo/owner without URL or login and archived tasks are skipped cleanly rather than failing sync.
+        #expect(page.items.isEmpty)
+
+        do {
+            _ = try await client.fetchCopilotTasks(scope: scope, validator: nil)
+            Issue.record("Expected GitHubAPIError.decoding for malformed payload")
+        } catch GitHubAPIError.decoding(let endpoint, let message) {
+            #expect(endpoint == "GET /agents/tasks")
+            #expect(message.contains("Missing key 'id'"))
+            #expect(message.contains("tasks[0]"))
+        }
+    }
+
     @Test("GitHubRequestExecutor rejects missing token without sending HTTP and never retries non-idempotent writes")
     func executorAuthAndNoWriteRetry() async throws {
         let transport = SyncMockTransport(responses: [HTTPResponse(statusCode: 503)])

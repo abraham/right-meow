@@ -243,6 +243,60 @@ struct WorkspaceAndSchedulerTests {
         await prefs.resetToDefaults()
     }
 
+    @Test("Copilot task decoding failure includes details in partial warning and records an Activity Log error entry")
+    func copilotDecodingFailureLogsDetails() async throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let scope = WorkspaceScope.personal(ownerLogin: "abraham")
+        let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.copilot-decode.\(UUID().uuidString)")
+        await prefs.resetToDefaults()
+
+        actor ActivityCollector {
+            private(set) var entries: [ActivityEntry] = []
+            func append(_ entry: ActivityEntry) { entries.append(entry) }
+        }
+        let collector = ActivityCollector()
+
+        let issue = makeTask(owner: "abraham", repo: "right-meow", number: 42, title: "Healthy PR", now: now)
+        let syncClient = ControllableSyncClient(
+            workHandler: { _, _ in WorkspaceWorkBatch(assignedIssues: [issue]) },
+            copilotHandler: { _, _ in
+                throw GitHubAPIError.decoding(
+                    endpoint: "GET /agents/tasks",
+                    message: "Missing key 'login' at tasks[0].repository.owner"
+                )
+            }
+        )
+
+        let coordinator = WorkspaceCoordinator(
+            syncClient: syncClient,
+            cacheStore: cacheDB,
+            validatorStore: cacheDB,
+            userStateStore: userDB,
+            preferencesStore: prefs,
+            onActivityEntry: { await collector.append($0) },
+            now: { now }
+        )
+        await coordinator.selectWorkspace(scope, currentUserLogin: "abraham")
+        await coordinator.waitForActiveSync()
+
+        let finalState = await coordinator.currentState()
+        guard case .success(_, let meta) = finalState.loadState else {
+            Issue.record("Expected degraded .success, got \(finalState.loadState)")
+            return
+        }
+        let warning = try #require(meta.partialWarnings.first { $0.source == "copilot_tasks" })
+        #expect(warning.message.contains("Missing key 'login'"))
+
+        let entries = await collector.entries
+        let errorEntry = try #require(entries.first { $0.endpointOrAction == "GET /agents/tasks" })
+        #expect(errorEntry.outcome == .error)
+        #expect(errorEntry.redactedDetails?.contains("Missing key 'login'") == true)
+
+        await prefs.resetToDefaults()
+    }
+
     @Test("Cold fatal SAML SSO failure across all sources emits .failure with .openSSO retry descriptor")
     func coldFatalSSOFailure() async throws {
         let now = Date(timeIntervalSince1970: 1_700_000_000)

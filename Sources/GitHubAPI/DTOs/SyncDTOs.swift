@@ -219,7 +219,8 @@ struct CopilotTaskDTO: Decodable {
         let owner: OwnerDTO?
 
         struct OwnerDTO: Decodable {
-            let login: String
+            let id: Int?
+            let login: String?
         }
 
         enum CodingKeys: String, CodingKey {
@@ -231,11 +232,13 @@ struct CopilotTaskDTO: Decodable {
     struct ArtifactDTO: Decodable {
         struct ArtifactDataDTO: Decodable {
             let id: Int?
+            let globalID: String?
             let number: Int?
             let htmlURL: String?
 
             enum CodingKeys: String, CodingKey {
                 case id, number
+                case globalID = "global_id"
                 case htmlURL = "html_url"
             }
         }
@@ -252,12 +255,14 @@ struct CopilotTaskDTO: Decodable {
     let htmlURL: String?
     let repository: RepoInfoDTO?
     let artifacts: [ArtifactDTO]?
+    let archivedAt: String?
     let createdAt: String?
     let updatedAt: String?
 
     enum CodingKeys: String, CodingKey {
         case id, name, prompt, state, url, repository, artifacts
         case htmlURL = "html_url"
+        case archivedAt = "archived_at"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
     }

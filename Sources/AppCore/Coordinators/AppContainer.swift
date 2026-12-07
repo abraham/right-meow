@@ -64,6 +64,13 @@ public actor AppContainer: AppCoreDriving {
         )
         self.authCoordinator = authCoord
 
+        let activityCoord = ActivityCoordinator(
+            activityLogStore: activityLogStore,
+            preferencesStore: preferencesStore,
+            clipboardCopier: clipboardCopier
+        )
+        self.activityCoordinator = activityCoord
+
         let workspaceCoord = WorkspaceCoordinator(
             syncClient: syncClient,
             cacheStore: cacheStore,
@@ -73,6 +80,9 @@ public actor AppContainer: AppCoreDriving {
             prioritizer: prioritizer,
             onUnauthorized: { reason in
                 await authCoord.handleUnauthorized(reason: reason)
+            },
+            onActivityEntry: { entry in
+                await activityCoord.record(entry)
             },
             now: now
         )
@@ -92,12 +102,6 @@ public actor AppContainer: AppCoreDriving {
                 await authCoord.handleUnauthorized(reason: reason)
             },
             now: now
-        )
-
-        self.activityCoordinator = ActivityCoordinator(
-            activityLogStore: activityLogStore,
-            preferencesStore: preferencesStore,
-            clipboardCopier: clipboardCopier
         )
 
         self.syncScheduler = SyncScheduler(

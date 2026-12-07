@@ -52,7 +52,10 @@ public actor GitHubSyncClient: GitHubSyncProviding {
         do {
             decoded = try JSONDecoder().decode(WorkspaceWorkGraphQLResponseDTO.self, from: response.body)
         } catch {
-            throw GitHubAPIError.decoding(endpoint: "POST /graphql", message: error.localizedDescription)
+            throw GitHubAPIError.decoding(
+                endpoint: "POST /graphql",
+                message: GitHubAPIError.describeDecodingError(error)
+            )
         }
 
         var partialErrors = SyncMappers.mapGraphQLErrors(decoded.errors ?? [])
@@ -247,7 +250,10 @@ public actor GitHubSyncClient: GitHubSyncProviding {
             do {
                 dtos = try JSONDecoder().decode([NotificationDTO].self, from: response.body)
             } catch {
-                throw GitHubAPIError.decoding(endpoint: "GET /notifications", message: error.localizedDescription)
+                throw GitHubAPIError.decoding(
+                    endpoint: "GET /notifications",
+                    message: GitHubAPIError.describeDecodingError(error)
+                )
             }
             items.append(contentsOf: dtos.compactMap(SyncMappers.mapNotification))
             pagesFetched += 1
@@ -287,12 +293,20 @@ public actor GitHubSyncClient: GitHubSyncProviding {
 
         let decoder = JSONDecoder()
         let rawTasks: [CopilotTaskDTO]
-        if let envelope = try? decoder.decode(CopilotTasksEnvelopeDTO.self, from: response.body) {
-            rawTasks = envelope.tasks
-        } else if let array = try? decoder.decode([CopilotTaskDTO].self, from: response.body) {
-            rawTasks = array
-        } else {
-            throw GitHubAPIError.decoding(endpoint: "GET /agents/tasks", message: "Unexpected Copilot tasks payload")
+        let firstNonWhitespace = response.body.first { byte in
+            byte != 0x20 && byte != 0x09 && byte != 0x0A && byte != 0x0D
+        }
+        do {
+            if firstNonWhitespace == UInt8(ascii: "[") {
+                rawTasks = try decoder.decode([CopilotTaskDTO].self, from: response.body)
+            } else {
+                rawTasks = try decoder.decode(CopilotTasksEnvelopeDTO.self, from: response.body).tasks
+            }
+        } catch {
+            throw GitHubAPIError.decoding(
+                endpoint: "GET /agents/tasks",
+                message: GitHubAPIError.describeDecodingError(error)
+            )
         }
 
         let mapped = rawTasks.compactMap { SyncMappers.mapCopilotTask($0, scope: scope) }

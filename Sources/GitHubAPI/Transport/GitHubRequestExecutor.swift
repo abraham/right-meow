@@ -100,12 +100,15 @@ public actor GitHubRequestExecutor {
                     continue
                 }
 
+                let httpErrorSummary: String? = response.statusCode >= 400
+                    ? Self.httpErrorSummary(for: response)
+                    : nil
                 await emitTrace(
                     method: method,
                     operation: operation,
                     statusCode: response.statusCode,
                     elapsedMs: elapsedMs,
-                    errorSummary: response.statusCode >= 400 ? "HTTP \(response.statusCode)" : nil
+                    errorSummary: httpErrorSummary
                 )
 
                 if response.statusCode == 304 {
@@ -172,6 +175,16 @@ public actor GitHubRequestExecutor {
 
     public static func headerValue(_ name: String, in headers: [String: String]) -> String? {
         headers.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
+    }
+
+    private static func httpErrorSummary(for response: HTTPResponse) -> String {
+        if let rawMessage = (try? JSONDecoder().decode(RESTErrorBodyDTO.self, from: response.body))?.message {
+            let trimmed = rawMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                return "HTTP \(response.statusCode): \(trimmed)"
+            }
+        }
+        return "HTTP \(response.statusCode)"
     }
 
     private static func throwIfHTTPFailure(_ response: HTTPResponse, path: String, now: Date) throws {

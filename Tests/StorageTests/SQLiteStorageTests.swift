@@ -284,6 +284,9 @@ struct SQLiteStorageTests {
             fg=\(fineGrained)
             \(authHeader)
             access_token=raw_access_token_xyz
+            client_secret=raw_client_secret_xyz
+            {"password":"raw_json_password", "access_token": "raw_json_access_token"}
+            https://octocat:raw_url_password@example.com/path
             jwt=\(jwt)
             \(pemHeader)
             MIIEowIBAAKCAQEA
@@ -296,6 +299,11 @@ struct SQLiteStorageTests {
         #expect(!redacted.contains(fineGrained))
         #expect(!redacted.contains(bearerValue))
         #expect(!redacted.contains("raw_access_token_xyz"))
+        #expect(!redacted.contains("raw_client_secret_xyz"))
+        #expect(!redacted.contains("raw_json_password"))
+        #expect(!redacted.contains("raw_json_access_token"))
+        #expect(!redacted.contains("raw_url_password"))
+        #expect(redacted.contains("https://octocat:[REDACTED]@example.com/path"))
         #expect(!redacted.contains(jwt))
         #expect(!redacted.contains("MIIEowIBAAKCAQEA"))
         #expect(redacted.contains("[REDACTED]"))

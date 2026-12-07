@@ -2,6 +2,7 @@
 public enum UIAccessibilityID {
     public static let startupFailureRoot = "startupFailure.root"
     public static let startupFailureRetryButton = "startupFailure.retryButton"
+    public static let actionFailureBanner = "actionFailure.banner"
 
     public static let onboardingRoot = "onboarding.root"
     public static let onboardingSignInButton = "onboarding.signInButton"

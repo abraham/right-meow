@@ -15,6 +15,17 @@ public struct AuthOutcome: Equatable, Sendable {
     }
 }
 
+/// Local data that must be removed for privacy (cached GitHub data, the Keychain token) couldn't be removed.
+public struct LocalDataRemovalError: LocalizedError, Equatable, Sendable {
+    public let message: String
+
+    public init(_ message: String) {
+        self.message = message
+    }
+
+    public var errorDescription: String? { message }
+}
+
 /// Manages GitHub OAuth Device Flow, Keychain session bootstrap, non-destructive `401` recovery,
 /// and strict cache purging on account switch or sign-out.
 public actor AuthCoordinator {
@@ -261,15 +272,28 @@ public actor AuthCoordinator {
         await observer(AuthOutcome(state: state, workspaces: currentWorkspaces))
     }
 
-    /// Explicit sign-out: clears Keychain and purges all cached GitHub data, validators, and blobs.
-    public func signOut() async {
+    /// Explicit sign-out: purges all cached GitHub data, validators, and blobs, then clears the Keychain token.
+    /// Throws, leaving the user signed in, if either step fails, so a sign-out is never reported when data remains.
+    public func signOut() async throws(LocalDataRemovalError) {
         assertNotMainThread()
         pollingTask?.cancel()
         pollingTask = nil
         reauthReturnState = nil
 
-        try? await tokenStore.clearSession()
-        await purgeAllGitHubCaches()
+        do {
+            try await purgeAllGitHubCaches()
+        } catch {
+            throw LocalDataRemovalError(
+                "Couldn't clear cached GitHub data, so you're still signed in. Try signing out again. (\(error.localizedDescription))"
+            )
+        }
+        do {
+            try await tokenStore.clearSession()
+        } catch {
+            throw LocalDataRemovalError(
+                "Couldn't remove your GitHub token from the Keychain, so you're still signed in. Try signing out again. (\(error.localizedDescription))"
+            )
+        }
 
         await activityLogStore.append(
             ActivityEntry(
@@ -345,7 +369,24 @@ public actor AuthCoordinator {
         let didSwitchAccount: Bool
         if let previousLogin,
            previousLogin.caseInsensitiveCompare(userResult.user.login) != .orderedSame {
-            await purgeAllGitHubCaches()
+            do {
+                try await purgeAllGitHubCaches()
+            } catch {
+                // Never show one account's cached data to another: stop before the new token is saved.
+                await activityLogStore.append(
+                    ActivityEntry(
+                        timestamp: now(),
+                        category: .auth,
+                        summary: "Couldn't purge @\(previousLogin)'s cache; sign-in as @\(userResult.user.login) stopped",
+                        endpointOrAction: "AuthCoordinator.accountSwitch",
+                        outcome: .error,
+                        redactedDetails: error.localizedDescription
+                    )
+                )
+                throw LocalDataRemovalError(
+                    "Couldn't clear the previous account's cached data, so sign-in was stopped to keep it private. Try again."
+                )
+            }
             didSwitchAccount = true
             await activityLogStore.append(
                 ActivityEntry(
@@ -401,10 +442,15 @@ public actor AuthCoordinator {
         return nil
     }
 
-    private func purgeAllGitHubCaches() async {
-        try? await cacheStore.purgeAllCachedData()
-        try? await validatorStore.purgeAll()
-        try? await blobStore.purgeAll()
+    /// Attempts every purge even if one fails, so as much data as possible is removed, then rethrows the first failure.
+    private func purgeAllGitHubCaches() async throws {
+        var firstError: (any Error)?
+        do { try await cacheStore.purgeAllCachedData() } catch { firstError = firstError ?? error }
+        do { try await validatorStore.purgeAll() } catch { firstError = firstError ?? error }
+        do { try await blobStore.purgeAll() } catch { firstError = firstError ?? error }
+        if let firstError {
+            throw firstError
+        }
     }
 
     private static func buildWorkspaces(user: AuthenticatedUser, organizations: [WorkspaceSummary]) -> [WorkspaceSummary] {

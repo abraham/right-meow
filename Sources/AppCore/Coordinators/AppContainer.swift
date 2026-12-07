@@ -377,7 +377,15 @@ public actor AppContainer: AppCoreDriving {
             await activityCoordinator.copyRedactedLog()
 
         case .clearActivityLog:
-            await activityCoordinator.clearAll()
+            do {
+                try await activityCoordinator.clearAll()
+            } catch {
+                await actionCoordinator.reportLocalFailure(
+                    summary: "Clearing the Activity Log failed",
+                    message: "Couldn't clear the Activity Log: \(error.localizedDescription)",
+                    action: "Local.clearActivityLog"
+                )
+            }
 
         case .selectWorkspace(let scope):
             guard let login = currentSignedInLogin else { return }
@@ -411,24 +419,45 @@ public actor AppContainer: AppCoreDriving {
             await publishState()
 
         case .clearLocalCache:
-            try? await cacheStore.purgeAllCachedData()
+            do {
+                try await cacheStore.purgeAllCachedData()
+            } catch {
+                await actionCoordinator.reportLocalFailure(
+                    summary: "Clearing the local cache failed",
+                    message: "Couldn't clear the local GitHub cache: \(error.localizedDescription)",
+                    action: "Local.clearCache"
+                )
+            }
             await workspaceCoordinator.refresh(trigger: .manual)
 
         case .unsnoozeAll:
-            let all = (try? await userStateStore.allActiveSnoozes(now: now())) ?? []
-            for item in all {
-                try? await userStateStore.unsnooze(canonicalID: item.canonicalID)
-            }
-            await workspaceCoordinator.rerankLocally(trigger: .postAction)
+            await actionCoordinator.unsnoozeAll()
 
         case .openExternalURL(let url):
-            try? await urlOpener.openExternalURL(url)
+            do {
+                try await urlOpener.openExternalURL(url)
+            } catch {
+                await actionCoordinator.reportLocalFailure(
+                    summary: "Opening a link failed",
+                    message: "Couldn't open \(url.host() ?? url.absoluteString) in your browser.",
+                    action: "Local.openURL"
+                )
+            }
 
         case .copyText(let text):
             await clipboardCopier.copyString(text)
 
         case .signOut:
-            await authCoordinator.signOut()
+            do {
+                try await authCoordinator.signOut()
+            } catch {
+                await actionCoordinator.reportLocalFailure(
+                    summary: "Sign out failed",
+                    message: error.message,
+                    action: "AuthCoordinator.signOut",
+                    category: .auth
+                )
+            }
 
         case .startDeviceSignIn:
             await authCoordinator.startDeviceSignIn()

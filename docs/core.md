@@ -55,13 +55,14 @@ Owns the authentication lifecycle, OAuth `client_id` configuration, account-swit
 2. **OAuth Device Flow:**
    - Uses public `AppConfiguration.oauthClientID` (injected from `Info.plist` / build configuration; Device Flow requires no client secret).
    - Calls `requestDeviceCode()`, emits `.verifyingDevice`, exposes `copyVerificationCode()` (`ClipboardCopying`) and `openVerificationPage()` (`URLOpening`), and runs a cancellable polling task respecting `interval` and `slow_down` (`+5 s`).
-   - On approval, calls `fetchAuthenticatedUser` and `fetchOrganizations`, saves to `TokenStore`, and checks for **account switch**: if `newUser.login != previousCachedAccountLogin`, atomically purges `GitHubCacheStore`, `HTTPValidatorStore`, `ArtifactBlobStore`, and session skips before entering `.signedIn`.
+   - On approval, calls `fetchAuthenticatedUser` and `fetchOrganizations`, saves to `TokenStore`, and checks for **account switch**: if `newUser.login != previousCachedAccountLogin`, atomically purges `GitHubCacheStore`, `HTTPValidatorStore`, `ArtifactBlobStore`, and session skips before entering `.signedIn`. If any purge fails, sign-in stops (`DevicePollStatus.failed`) **before** the new token is saved, so one account's cached data is never shown to another.
 3. **Mid-Session `401 Unauthorized` Recovery (Non-Destructive):**
    - If any background sync or in-app action receives `GitHubAPIError.unauthorized`:
      - Suspends `SyncScheduler`.
      - Transitions to `.reauthenticationRequired(previousUser, reason)` **without** wiping `user-state.sqlite` snoozes, preferences, or an open inline composer draft.
      - Once the user completes Device Flow again: if the **same** account authenticates, resumes syncing immediately (and lets the user click `[ ↻ Retry Submit ]` on any preserved draft); if a **different** account authenticates, performs the full account-switch cache wipe.
-4. **Explicit Sign-Out:** Cancels `SyncScheduler` and all in-flight sync tasks, calls `TokenStore.clearSession()`, wipes `github-cache.sqlite` + `blobs/` + HTTP validators, clears session skips, and transitions to `.signedOut`.
+4. **Explicit Sign-Out:** Cancels `SyncScheduler` and all in-flight sync tasks, wipes `github-cache.sqlite` + `blobs/` + HTTP validators, calls `TokenStore.clearSession()`, clears session skips, and transitions to `.signedOut`. If the wipe or Keychain removal fails, `signOut()` throws `LocalDataRemovalError`, the user stays signed in, and the failure is shown (never reported as a successful sign-out).
+5. **Local write failures are never silent:** Writes that affect correctness, privacy, or what the user sees (snooze/unsnooze, Wake All, Clear Cache, Clear Activity Log, opening links, sign-out) go through `ActionCoordinator.reportLocalFailure`, which logs an Activity Log error and emits `ActionState.failed` (rendered by `ActionFailureBanner` when no sheet owns it). `try?` is reserved for best-effort cache writes (optimistic patches, validators, diagnostics).
 
 ---
 

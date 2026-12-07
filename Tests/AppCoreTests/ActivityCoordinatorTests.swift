@@ -130,7 +130,7 @@ struct ActivityCoordinatorTests {
         #expect(copiedText.contains("[REDACTED]"))
         #expect(!copiedText.contains(syntheticToken))
 
-        await coordinator.clearAll()
+        try await coordinator.clearAll()
         let cleared = try #require(await recorder.snapshots.last)
         #expect(cleared.entries.isEmpty)
         #expect(cleared.totalEntryCount == 0)

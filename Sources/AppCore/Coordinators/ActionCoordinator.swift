@@ -447,13 +447,22 @@ public actor ActionCoordinator {
     public func snooze(task: TaskItem, scope: WorkspaceScope, until: Date, primarySignalID: String? = nil) async {
         assertNotMainThread()
         let current = now()
-        try? await userStateStore.snooze(
-            canonicalID: task.canonicalID,
-            scope: scope,
-            title: task.title,
-            until: until,
-            now: current
-        )
+        do {
+            try await userStateStore.snooze(
+                canonicalID: task.canonicalID,
+                scope: scope,
+                title: task.title,
+                until: until,
+                now: current
+            )
+        } catch {
+            await reportLocalFailure(
+                summary: "Snooze failed for \(task.title)",
+                message: "Couldn't snooze “\(task.title)”: \(error.localizedDescription)",
+                action: "Local.snooze"
+            )
+            return
+        }
         if let signal = primarySignalID {
             try? await userStateStore.recordRankingDiagnostic(signalID: signal, event: .snoozed, now: current)
         }
@@ -471,7 +480,16 @@ public actor ActionCoordinator {
 
     public func unsnooze(canonicalID: TaskCanonicalID) async {
         assertNotMainThread()
-        try? await userStateStore.unsnooze(canonicalID: canonicalID)
+        do {
+            try await userStateStore.unsnooze(canonicalID: canonicalID)
+        } catch {
+            await reportLocalFailure(
+                summary: "Waking snoozed task failed",
+                message: "Couldn't wake the snoozed task: \(error.localizedDescription)",
+                action: "Local.unsnooze"
+            )
+            return
+        }
         await activityLogStore.append(
             ActivityEntry(
                 timestamp: now(),
@@ -484,22 +502,79 @@ public actor ActionCoordinator {
         await onPostActionAdvance()
     }
 
-    // MARK: - Rejected Requests
-
-    public func rejectInvalidRequest(summary: String, message: String, preservedDraft: String?) async {
+    public func unsnoozeAll() async {
         assertNotMainThread()
-        guard !isSubmitting else { return }
+        let snoozed: [SnoozedTask]
+        do {
+            snoozed = try await userStateStore.allActiveSnoozes(now: now())
+        } catch {
+            await reportLocalFailure(
+                summary: "Waking snoozed tasks failed",
+                message: "Couldn't load your snoozed tasks: \(error.localizedDescription)",
+                action: "Local.unsnoozeAll"
+            )
+            return
+        }
+
+        var firstError: (any Error)?
+        var failedCount = 0
+        for item in snoozed {
+            do {
+                try await userStateStore.unsnooze(canonicalID: item.canonicalID)
+            } catch {
+                failedCount += 1
+                firstError = firstError ?? error
+            }
+        }
+
+        if failedCount < snoozed.count {
+            await onPostActionAdvance()
+        }
+        if let firstError {
+            await reportLocalFailure(
+                summary: "Waking snoozed tasks failed",
+                message: "Couldn't wake \(failedCount) of \(snoozed.count) snoozed tasks: \(firstError.localizedDescription)",
+                action: "Local.unsnoozeAll"
+            )
+        }
+    }
+
+    // MARK: - Local Failures
+
+    /// Surfaces a request that failed validation before reaching GitHub as a failed, non-retryable action.
+    public func rejectInvalidRequest(summary: String, message: String, preservedDraft: String?) async {
+        await reportLocalFailure(
+            summary: summary,
+            message: message,
+            action: "Local.validation",
+            isRetryable: false,
+            preservedDraft: preservedDraft
+        )
+    }
+
+    /// Surfaces a failure with no GitHub request behind it (local storage, Keychain, system I/O) as a failed action
+    /// and an Activity Log error, so it is never silently dropped.
+    public func reportLocalFailure(
+        summary: String,
+        message: String,
+        action: String,
+        category: ActivityCategory = .action,
+        isRetryable: Bool = true,
+        preservedDraft: String? = nil
+    ) async {
+        assertNotMainThread()
         await activityLogStore.append(
             ActivityEntry(
                 timestamp: now(),
-                category: .action,
+                category: category,
                 summary: summary,
-                endpointOrAction: "Local.validation",
+                endpointOrAction: action,
                 outcome: .error,
                 redactedDetails: message
             )
         )
-        await emit(.failed(ActionErrorDisplay(message: message, isRetryable: false), preservedDraft: preservedDraft))
+        guard !isSubmitting else { return }
+        await emit(.failed(ActionErrorDisplay(message: message, isRetryable: isRetryable), preservedDraft: preservedDraft))
     }
 
     // MARK: - Helpers

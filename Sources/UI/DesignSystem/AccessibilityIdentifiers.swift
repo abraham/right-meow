@@ -25,6 +25,8 @@ package enum UIAccessibilityID {
 
     package static let focusCardRoot = "focusCard.root"
     package static let focusCardTitle = "focusCard.title"
+    package static let focusCardAuthor = "focusCard.author"
+    package static let focusCardInitiator = "focusCard.initiator"
     package static let focusCardReasons = "focusCard.reasons"
     package static let focusCardCommentButton = "focusCard.commentButton"
     package static let focusCardApproveButton = "focusCard.approveButton"

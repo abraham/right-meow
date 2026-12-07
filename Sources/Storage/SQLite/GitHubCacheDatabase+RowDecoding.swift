@@ -32,6 +32,7 @@ extension GitHubCacheDatabase {
             .flatMap { $0.data(using: .utf8) }
             .flatMap { try? JSONDecoder().decode(CodableWorkflowMetadata.self, from: $0) }?
             .toDomain()
+        let authorAvatarURL: URL? = (row["author_avatar_url"] as String?).flatMap(URL.init(string:))
 
         return TaskItem(
             canonicalID: TaskCanonicalID(canonicalID),
@@ -42,6 +43,7 @@ extension GitHubCacheDatabase {
             title: title,
             url: url,
             authorLogin: authorLogin,
+            authorAvatarURL: authorAvatarURL,
             isAuthorBot: (row["is_author_bot"] as Int? ?? 0) != 0,
             sources: sources,
             isOpen: (row["is_open"] as Int? ?? 1) != 0,

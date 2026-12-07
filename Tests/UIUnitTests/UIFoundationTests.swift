@@ -85,7 +85,10 @@ struct UIFoundationTests {
             latestCommentBody: "Cancel `priorTask` before swap.",
             latestCommentUpdatedAt: now.addingTimeInterval(-120),
             bodyMarkdown: "Fixes **race condition** during org switches.",
-            authorAvatarData: pngData
+            authorAvatarData: pngData,
+            initiatorRole: .reviewRequested,
+            initiatorLogin: "sara",
+            initiatorAvatarData: pngData
         )
 
         let queue = await Task.detached {
@@ -108,8 +111,12 @@ struct UIFoundationTests {
         #expect(card.contextBullets.contains { $0.id == "failing-checks" && $0.tone == .critical })
         #expect(card.contextBullets.contains { $0.id == "latest-comment" && $0.markdownText != nil })
         #expect(card.canMerge == false)
+        #expect(card.author?.login == "abraham")
         #expect(card.authorAvatar?.pixelWidth == 64)
         #expect(card.authorAvatar?.pixelHeight == 64)
+        #expect(card.initiator?.roleLabel == "Review requested by")
+        #expect(card.initiator?.person.login == "sara")
+        #expect(card.initiator?.person.avatar?.pixelWidth == 64)
     }
 
     @Test("AvatarImageDecoder returns nil cleanly for corrupted or empty data")

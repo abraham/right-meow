@@ -1,4 +1,5 @@
 package import Domain
+package import Foundation
 
 /// Unified facade delegating Auth, Sync, and Action protocols to specialized internal clients.
 package actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActionProviding {
@@ -67,6 +68,14 @@ package actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActi
         -> FocusedPRDetails
     {
         try await syncClient.fetchFocusedPRDetails(owner: owner, repo: repo, number: number, headSHA: headSHA)
+    }
+
+    package func fetchFocusedTaskActors(task: TaskItem, currentUserLogin: String) async throws -> FocusedTaskActors {
+        try await syncClient.fetchFocusedTaskActors(task: task, currentUserLogin: currentUserLogin)
+    }
+
+    package func fetchAvatarData(url: URL) async throws -> Data {
+        try await syncClient.fetchAvatarData(url: url)
     }
 
     package func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary] {

@@ -192,7 +192,10 @@ struct DisplaySnapshotMapperTests {
                     latestCommentAuthor: "sara",
                     latestCommentBody: "Ping",
                     latestCommentUpdatedAt: now,
-                    bodyMarkdown: "**Body**"
+                    bodyMarkdown: "**Body**",
+                    authorLogin: "alice",
+                    initiatorRole: .reviewRequested,
+                    initiatorLogin: "bob"
                 )
             )
         )
@@ -208,7 +211,10 @@ struct DisplaySnapshotMapperTests {
                 latestCommentAuthor: "sara",
                 latestCommentBody: "Ping",
                 latestCommentUpdatedAt: now,
-                bodyMarkdown: "**Body**"
+                bodyMarkdown: "**Body**",
+                authorLogin: "alice",
+                initiatorRole: .reviewRequested,
+                initiatorLogin: "bob"
             ),
             now: now
         )

@@ -79,6 +79,7 @@ enum SyncMappers {
         let canonicalID = TaskCanonicalID("\(isPR ? "pr" : "issue"):\(ownerLower)/\(repoLower)#\(number)")
 
         let authorLogin = node.author?.login ?? "unknown"
+        let authorAvatarURL = node.author?.avatarUrl.flatMap(URL.init(string:))
         let isAuthorBot = (node.author?.typeName == "Bot") || authorLogin.hasSuffix("[bot]")
         let isOpen = (node.state?.uppercased() ?? "OPEN") == "OPEN"
 
@@ -137,6 +138,7 @@ enum SyncMappers {
             title: title,
             url: url,
             authorLogin: authorLogin,
+            authorAvatarURL: authorAvatarURL,
             isAuthorBot: isAuthorBot,
             sources: sources,
             isOpen: isOpen,

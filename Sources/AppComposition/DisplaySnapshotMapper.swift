@@ -82,7 +82,12 @@ package struct DisplaySnapshotMapper: Sendable {
             latestCommentAuthor: detail.latestCommentAuthor,
             latestCommentBody: detail.latestCommentBody,
             latestCommentUpdatedAt: detail.latestCommentUpdatedAt,
-            bodyMarkdown: detail.bodyMarkdown
+            bodyMarkdown: detail.bodyMarkdown,
+            authorLogin: detail.authorLogin,
+            authorAvatarData: detail.authorAvatarData,
+            initiatorRole: detail.initiatorRole,
+            initiatorLogin: detail.initiatorLogin,
+            initiatorAvatarData: detail.initiatorAvatarData
         )
     }
 }

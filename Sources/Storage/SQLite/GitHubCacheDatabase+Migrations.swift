@@ -121,6 +121,9 @@ extension GitHubCacheDatabase {
         migrator.registerMigration("v3_workflow_metadata") { db in
             try db.execute(sql: "ALTER TABLE cached_entities ADD COLUMN workflow_json TEXT;")
         }
+        migrator.registerMigration("v4_author_avatar_url") { db in
+            try db.execute(sql: "ALTER TABLE cached_entities ADD COLUMN author_avatar_url TEXT;")
+        }
         return migrator
     }
 }

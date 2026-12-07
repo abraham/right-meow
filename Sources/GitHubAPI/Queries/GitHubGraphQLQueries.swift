@@ -39,7 +39,7 @@ enum GitHubGraphQLQueries {
             additions
             deletions
             repository { name isArchived owner { login } viewerPermission }
-            author { login __typename }
+            author { login __typename avatarUrl(size: 64) }
             mergeable
             mergeStateStatus
             reviewDecision
@@ -93,7 +93,7 @@ enum GitHubGraphQLQueries {
             state
             updatedAt
             repository { name isArchived owner { login } }
-            author { login __typename }
+            author { login __typename avatarUrl(size: 64) }
             issueType { name }
             issueDependenciesSummary { blockedBy }
             labels(first: 20) {
@@ -158,6 +158,68 @@ enum GitHubGraphQLQueries {
                           databaseId
                         }
                       }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        """
+    }
+
+    static func focusedPullRequestActors(number: Int) -> String {
+        """
+        query FocusedPullRequestActors($owner: String!, $name: String!) {
+          repository(owner: $owner, name: $name) {
+            pullRequest(number: \(number)) {
+              author { login __typename avatarUrl(size: 64) }
+              reviews(last: 10, states: [CHANGES_REQUESTED]) {
+                nodes {
+                  author { login __typename avatarUrl(size: 64) }
+                }
+              }
+              timelineItems(last: 20, itemTypes: [REVIEW_REQUESTED_EVENT, ASSIGNED_EVENT]) {
+                nodes {
+                  __typename
+                  ... on ReviewRequestedEvent {
+                    actor { login __typename avatarUrl(size: 64) }
+                    requestedReviewer {
+                      __typename
+                      ... on User { login }
+                      ... on Team { slug }
+                    }
+                  }
+                  ... on AssignedEvent {
+                    actor { login __typename avatarUrl(size: 64) }
+                    assignee {
+                      __typename
+                      ... on User { login }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        """
+    }
+
+    static func focusedIssueActors(number: Int) -> String {
+        """
+        query FocusedIssueActors($owner: String!, $name: String!) {
+          repository(owner: $owner, name: $name) {
+            issue(number: \(number)) {
+              author { login __typename avatarUrl(size: 64) }
+              body
+              timelineItems(last: 20, itemTypes: [ASSIGNED_EVENT]) {
+                nodes {
+                  __typename
+                  ... on AssignedEvent {
+                    actor { login __typename avatarUrl(size: 64) }
+                    assignee {
+                      __typename
+                      ... on User { login }
                     }
                   }
                 }

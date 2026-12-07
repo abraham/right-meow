@@ -31,13 +31,15 @@ package actor WorkspaceCoordinator {
     var observer: Observer
 
     var state = WorkspaceCoreState()
-    private var currentUserLogin: String?
+    var currentUserLogin: String?
     var skippedIDs: Set<TaskCanonicalID> = []
     var epoch: UInt64 = 0
     private var syncTask: Task<Void, Never>?
     var enrichmentTask: Task<Void, Never>?
     var focusedPRDetails: FocusedPRDetails?
+    var focusedTaskDetail: FocusedTaskDetailCore?
     var focusedDetailTaskID: TaskCanonicalID?
+    var avatarDataCache: [URL: Data] = [:]
 
     package init(
         syncClient: any GitHubSyncProviding,
@@ -102,7 +104,9 @@ package actor WorkspaceCoordinator {
         currentUserLogin = nil
         skippedIDs.removeAll()
         focusedPRDetails = nil
+        focusedTaskDetail = nil
         focusedDetailTaskID = nil
+        avatarDataCache.removeAll()
         state = WorkspaceCoreState()
         await observer(state)
     }
@@ -131,6 +135,7 @@ package actor WorkspaceCoordinator {
         syncTask?.cancel()
         enrichmentTask?.cancel()
         focusedPRDetails = nil
+        focusedTaskDetail = nil
         focusedDetailTaskID = nil
 
         _ = await preferencesStore.update { $0.lastWorkspaceScope = scope }

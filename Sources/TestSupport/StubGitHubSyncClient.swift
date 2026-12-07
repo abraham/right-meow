@@ -1,5 +1,5 @@
 package import Domain
-import Foundation
+package import Foundation
 package import GitHubAPI
 
 /// Programmable `GitHubSyncProviding` for coordinator tests. Every fetch has a replaceable handler and a call count;
@@ -11,6 +11,9 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
     package typealias CopilotHandler =
         @Sendable (WorkspaceScope, HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
     package typealias FocusedDetailsHandler = @Sendable (String, String, Int) async throws -> FocusedPRDetails
+    package typealias FocusedActorsHandler = @Sendable (TaskItem, String) async throws -> FocusedTaskActors
+    package typealias AvatarDataHandler = @Sendable (URL) async throws -> Data
+    package typealias RecentCommentsHandler = @Sendable (String, String, Int) async throws -> [TaskCommentSummary]
     package typealias CapabilityHandler = @Sendable (String, String) async throws -> RepoCapability
     package typealias MergeOptionsHandler =
         @Sendable (String, String, Int) async throws -> PullRequestMergeOptions
@@ -23,6 +26,9 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
     private let notificationsHandler: NotificationsHandler
     private let copilotHandler: CopilotHandler
     private let focusedDetailsHandler: FocusedDetailsHandler
+    private let focusedActorsHandler: FocusedActorsHandler
+    private let avatarDataHandler: AvatarDataHandler
+    private let recentCommentsHandler: RecentCommentsHandler
     private let capabilityHandler: CapabilityHandler
     private let branchesHandler: BranchesHandler
     private let mergeOptionsHandler: MergeOptionsHandler
@@ -41,6 +47,9 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
         },
         copilotHandler: @escaping CopilotHandler = { _, _ in .modified(PaginatedItems(items: []), validator: nil) },
         focusedDetailsHandler: @escaping FocusedDetailsHandler = { _, _, _ in FocusedPRDetails() },
+        focusedActorsHandler: @escaping FocusedActorsHandler = { _, _ in FocusedTaskActors() },
+        avatarDataHandler: @escaping AvatarDataHandler = { _ in Data() },
+        recentCommentsHandler: @escaping RecentCommentsHandler = { _, _, _ in [] },
         capabilityHandler: @escaping CapabilityHandler = { owner, repo in
             RepoCapability(repoFullName: "\(owner)/\(repo)".lowercased(), copilotAvailable: false)
         },
@@ -56,6 +65,9 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
         self.notificationsHandler = notificationsHandler
         self.copilotHandler = copilotHandler
         self.focusedDetailsHandler = focusedDetailsHandler
+        self.focusedActorsHandler = focusedActorsHandler
+        self.avatarDataHandler = avatarDataHandler
+        self.recentCommentsHandler = recentCommentsHandler
         self.capabilityHandler = capabilityHandler
         self.branchesHandler = branchesHandler
         self.mergeOptionsHandler = mergeOptionsHandler
@@ -97,8 +109,16 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
         try await focusedDetailsHandler(owner, repo, number)
     }
 
+    package func fetchFocusedTaskActors(task: TaskItem, currentUserLogin: String) async throws -> FocusedTaskActors {
+        try await focusedActorsHandler(task, currentUserLogin)
+    }
+
+    package func fetchAvatarData(url: URL) async throws -> Data {
+        try await avatarDataHandler(url)
+    }
+
     package func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary] {
-        []
+        try await recentCommentsHandler(owner, repo, number)
     }
 
     package func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability {

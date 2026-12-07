@@ -150,7 +150,7 @@ struct WorkspaceAndSchedulerTests {
         try await cacheDB.applySourceSync(
             accountLogin: "abraham",
             scope: scope,
-            sourceKind: "assigned_issue",
+            sourceKind: .assignedIssue,
             items: [cachedOld],
             syncMeta: SourceSyncMetadata(attemptedAt: now.addingTimeInterval(-300), succeededAt: now.addingTimeInterval(-300))
         )
@@ -242,6 +242,81 @@ struct WorkspaceAndSchedulerTests {
         } else {
             Issue.record("Expected degraded .success with partial warnings, got \(finalState.loadState)")
         }
+
+        await prefs.resetToDefaults()
+    }
+
+    @Test("304 Not Modified advances each conditional source's next poll by its own interval, so background refreshes skip both")
+    func notModifiedAdvancesNextPollPerSource() async throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let scope = WorkspaceScope.organization(login: "acme-org")
+        let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.304.\(UUID().uuidString)")
+        await prefs.resetToDefaults()
+
+        let notificationsKey = "global|notifications"
+        let copilotKey = "\(scope.scopeKey)|copilot_tasks"
+        try await cacheDB.upsert(
+            HTTPValidatorRecord(
+                cacheKey: notificationsKey,
+                scopeKey: "global",
+                sourceKind: .notifications,
+                requestFingerprint: "GET /notifications",
+                lastModified: "Tue, 14 Nov 2023 22:00:00 GMT",
+                pollIntervalSeconds: 30,
+                fetchedAt: now.addingTimeInterval(-600),
+                nextEligibleAt: now.addingTimeInterval(-540)
+            )
+        )
+        try await cacheDB.upsert(
+            HTTPValidatorRecord(
+                cacheKey: copilotKey,
+                scopeKey: scope.scopeKey,
+                sourceKind: .copilotTasks,
+                requestFingerprint: "GET /agents/tasks",
+                etag: "\"tasks-1\"",
+                pollIntervalSeconds: 15,
+                fetchedAt: now.addingTimeInterval(-600),
+                nextEligibleAt: now.addingTimeInterval(-585)
+            )
+        )
+
+        let syncClient = ControllableSyncClient(
+            notificationsHandler: { validator in
+                #expect(validator?.lastModified == "Tue, 14 Nov 2023 22:00:00 GMT")
+                return .notModified
+            },
+            copilotHandler: { _, validator in
+                #expect(validator?.etag == "\"tasks-1\"")
+                return .notModified
+            }
+        )
+        let coordinator = WorkspaceCoordinator(
+            syncClient: syncClient,
+            cacheStore: cacheDB,
+            validatorStore: cacheDB,
+            userStateStore: userDB,
+            preferencesStore: prefs,
+            now: { now }
+        )
+        await coordinator.selectWorkspace(scope, currentUserLogin: "abraham")
+        await coordinator.waitForActiveSync()
+
+        let notifications = try #require(try await cacheDB.validator(for: notificationsKey))
+        #expect(notifications.fetchedAt == now)
+        #expect(notifications.nextEligibleAt == now.addingTimeInterval(60)) // X-Poll-Interval floor of 60s
+        #expect(notifications.lastModified == "Tue, 14 Nov 2023 22:00:00 GMT")
+
+        let copilot = try #require(try await cacheDB.validator(for: copilotKey))
+        #expect(copilot.fetchedAt == now)
+        #expect(copilot.nextEligibleAt == now.addingTimeInterval(15))
+        #expect(copilot.etag == "\"tasks-1\"")
+
+        await coordinator.refresh(trigger: .background)
+        await coordinator.waitForActiveSync()
+        #expect(await syncClient.notificationsCallCount == 1)
+        #expect(await syncClient.copilotCallCount == 1)
 
         await prefs.resetToDefaults()
     }

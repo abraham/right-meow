@@ -263,7 +263,7 @@ public final class GitHubCacheDatabase: GitHubCacheStore, HTTPValidatorStore, Se
     public func applySourceSync(
         accountLogin: String,
         scope: WorkspaceScope,
-        sourceKind: String,
+        sourceKind: SourceKind,
         items: [TaskItem],
         syncMeta: SourceSyncMetadata
     ) async throws {
@@ -277,7 +277,7 @@ public final class GitHubCacheDatabase: GitHubCacheStore, HTTPValidatorStore, Se
             if !syncMeta.isTruncated {
                 try db.execute(
                     sql: "DELETE FROM entity_sources WHERE scope_key = ? AND source_kind = ?",
-                    arguments: [scopeKey, sourceKind]
+                    arguments: [scopeKey, sourceKind.rawValue]
                 )
             }
 
@@ -347,7 +347,7 @@ public final class GitHubCacheDatabase: GitHubCacheStore, HTTPValidatorStore, Se
                             arguments: [
                                 item.canonicalID.rawValue,
                                 scopeKey,
-                                sourceKind,
+                                sourceKind.rawValue,
                                 payload,
                                 item.updatedAt.timeIntervalSince1970,
                                 nowEpoch,
@@ -385,7 +385,7 @@ public final class GitHubCacheDatabase: GitHubCacheStore, HTTPValidatorStore, Se
                 """,
                 arguments: [
                     scopeKey,
-                    sourceKind,
+                    sourceKind.rawValue,
                     syncMeta.status.rawValue,
                     nowEpoch,
                     (syncMeta.succeededAt ?? syncMeta.attemptedAt).timeIntervalSince1970,
@@ -405,8 +405,8 @@ public final class GitHubCacheDatabase: GitHubCacheStore, HTTPValidatorStore, Se
             switch patch {
             case .markNotificationRead(let canonicalID, let scope):
                 try db.execute(
-                    sql: "DELETE FROM entity_sources WHERE canonical_id = ? AND scope_key = ? AND source_kind = 'notifications'",
-                    arguments: [canonicalID.rawValue, scope.scopeKey]
+                    sql: "DELETE FROM entity_sources WHERE canonical_id = ? AND scope_key = ? AND source_kind = ?",
+                    arguments: [canonicalID.rawValue, scope.scopeKey, SourceKind.notifications.rawValue]
                 )
                 try db.execute(
                     sql: "UPDATE cached_entities SET notification_thread_id = NULL WHERE canonical_id = ?",
@@ -426,8 +426,8 @@ public final class GitHubCacheDatabase: GitHubCacheStore, HTTPValidatorStore, Se
 
             case .markReviewed(let canonicalID, let scope, let decision, let updatedAt):
                 try db.execute(
-                    sql: "DELETE FROM entity_sources WHERE canonical_id = ? AND scope_key = ? AND source_kind = 'review_requested'",
-                    arguments: [canonicalID.rawValue, scope.scopeKey]
+                    sql: "DELETE FROM entity_sources WHERE canonical_id = ? AND scope_key = ? AND source_kind = ?",
+                    arguments: [canonicalID.rawValue, scope.scopeKey, SourceKind.reviewRequested.rawValue]
                 )
                 if let existingJSON: String = try String.fetchOne(
                     db,
@@ -491,7 +491,7 @@ public final class GitHubCacheDatabase: GitHubCacheStore, HTTPValidatorStore, Se
         }
     }
 
-    public func recordSourceNotModified(scope: WorkspaceScope, sourceKind: String, at: Date) async throws {
+    public func recordSourceNotModified(scope: WorkspaceScope, sourceKind: SourceKind, at: Date) async throws {
         assertNotMainThread()
         let epoch = at.timeIntervalSince1970
         try await writer.write { db in
@@ -510,14 +510,14 @@ public final class GitHubCacheDatabase: GitHubCacheStore, HTTPValidatorStore, Se
                         http_status = 304,
                         error_message = NULL
                 """,
-                arguments: [scope.scopeKey, sourceKind, epoch, epoch]
+                arguments: [scope.scopeKey, sourceKind.rawValue, epoch, epoch]
             )
         }
     }
 
     public func recordSourceFailure(
         scope: WorkspaceScope,
-        sourceKind: String,
+        sourceKind: SourceKind,
         status: SourceSyncStatus,
         httpStatus: Int?,
         message: String,
@@ -543,7 +543,7 @@ public final class GitHubCacheDatabase: GitHubCacheStore, HTTPValidatorStore, Se
                 """,
                 arguments: [
                     scope.scopeKey,
-                    sourceKind,
+                    sourceKind.rawValue,
                     status.rawValue,
                     at.timeIntervalSince1970,
                     nextRetryAt?.timeIntervalSince1970,
@@ -777,14 +777,16 @@ public final class GitHubCacheDatabase: GitHubCacheStore, HTTPValidatorStore, Se
                 db,
                 sql: "SELECT * FROM http_validators WHERE cache_key = ?",
                 arguments: [cacheKey]
-            ) else {
+            ),
+                let sourceKind = SourceKind(rawValue: row["source_kind"])
+            else {
                 return nil
             }
             let rateLimitReset: Double? = row["rate_limit_reset_at"]
             return HTTPValidatorRecord(
                 cacheKey: row["cache_key"],
                 scopeKey: row["scope_key"],
-                sourceKind: row["source_kind"],
+                sourceKind: sourceKind,
                 requestFingerprint: row["request_fingerprint"],
                 etag: row["etag"],
                 lastModified: row["last_modified"],
@@ -811,7 +813,7 @@ public final class GitHubCacheDatabase: GitHubCacheStore, HTTPValidatorStore, Se
                 arguments: [
                     validator.cacheKey,
                     validator.scopeKey,
-                    validator.sourceKind,
+                    validator.sourceKind.rawValue,
                     validator.requestFingerprint,
                     validator.etag,
                     validator.lastModified,
@@ -825,12 +827,12 @@ public final class GitHubCacheDatabase: GitHubCacheStore, HTTPValidatorStore, Se
         }
     }
 
-    public func invalidate(scope: WorkspaceScope, sourceKind: String) async throws {
+    public func invalidate(scope: WorkspaceScope, sourceKind: SourceKind) async throws {
         assertNotMainThread()
         try await writer.write { db in
             try db.execute(
                 sql: "DELETE FROM http_validators WHERE scope_key = ? AND source_kind = ?",
-                arguments: [scope.scopeKey, sourceKind]
+                arguments: [scope.scopeKey, sourceKind.rawValue]
             )
         }
     }

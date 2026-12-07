@@ -34,10 +34,26 @@ public enum DiagnosticEvent: String, Sendable {
     case snoozed
 }
 
+/// Identifies one cached sync slice (`entity_sources`, `source_sync_state`, `http_validators`).
+/// Raw values are persisted in SQLite and must not change.
+public enum SourceKind: String, CaseIterable, Equatable, Sendable {
+    case authoredPR = "authored_pr"
+    case assignedPR = "assigned_pr"
+    case reviewRequested = "review_requested"
+    case assignedIssue = "assigned_issue"
+    case mention
+    case graphQLWork = "graphql_work"
+    case graphQLPartial = "graphql_partial"
+    case notifications
+    case copilotTasks = "copilot_tasks"
+    case workspaceRepos = "workspace_repos"
+    case repoBranches = "repo_branches"
+}
+
 public struct HTTPValidatorRecord: Equatable, Sendable {
     public let cacheKey: String
     public let scopeKey: String
-    public let sourceKind: String
+    public let sourceKind: SourceKind
     public let requestFingerprint: String
     public let etag: String?
     public let lastModified: String?
@@ -50,7 +66,7 @@ public struct HTTPValidatorRecord: Equatable, Sendable {
     public init(
         cacheKey: String,
         scopeKey: String,
-        sourceKind: String,
+        sourceKind: SourceKind,
         requestFingerprint: String,
         etag: String? = nil,
         lastModified: String? = nil,
@@ -150,15 +166,15 @@ public protocol GitHubCacheStore: Sendable {
     func applySourceSync(
         accountLogin: String,
         scope: WorkspaceScope,
-        sourceKind: String,
+        sourceKind: SourceKind,
         items: [TaskItem],
         syncMeta: SourceSyncMetadata
     ) async throws
     func applyOptimisticPatch(_ patch: CacheMutationPatch) async throws
-    func recordSourceNotModified(scope: WorkspaceScope, sourceKind: String, at: Date) async throws
+    func recordSourceNotModified(scope: WorkspaceScope, sourceKind: SourceKind, at: Date) async throws
     func recordSourceFailure(
         scope: WorkspaceScope,
-        sourceKind: String,
+        sourceKind: SourceKind,
         status: SourceSyncStatus,
         httpStatus: Int?,
         message: String,
@@ -179,7 +195,7 @@ public protocol GitHubCacheStore: Sendable {
 public protocol HTTPValidatorStore: Sendable {
     func validator(for cacheKey: String) async throws -> HTTPValidatorRecord?
     func upsert(_ validator: HTTPValidatorRecord) async throws
-    func invalidate(scope: WorkspaceScope, sourceKind: String) async throws
+    func invalidate(scope: WorkspaceScope, sourceKind: SourceKind) async throws
     func purgeAll() async throws
 }
 

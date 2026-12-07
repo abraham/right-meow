@@ -168,7 +168,7 @@ struct AuthCoordinatorTests {
         try await cacheDB.applySourceSync(
             accountLogin: "abraham",
             scope: personalScope,
-            sourceKind: "assigned_issue",
+            sourceKind: .assignedIssue,
             items: [cachedTask],
             syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now)
         )

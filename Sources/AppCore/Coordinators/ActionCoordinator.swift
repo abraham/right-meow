@@ -132,7 +132,7 @@ public actor ActionCoordinator {
             try? await cacheStore.applyOptimisticPatch(
                 .markReviewed(canonicalID: task.canonicalID, scope: scope, decision: decision, updatedAt: timestamp)
             )
-            try? await validatorStore.invalidate(scope: scope, sourceKind: "review_requested")
+            try? await validatorStore.invalidate(scope: scope, sourceKind: .reviewRequested)
             await recordActionSuccess(
                 summary: "Submitted \(event.rawValue) review on PR #\(number)",
                 endpoint: "POST /repos/\(task.repoOwner)/\(task.repoName)/pulls/\(number)/reviews",
@@ -194,7 +194,7 @@ public actor ActionCoordinator {
             try? await cacheStore.applyOptimisticPatch(
                 .setOpenState(canonicalID: task.canonicalID, isOpen: !isClosing, updatedAt: timestamp)
             )
-            try? await validatorStore.invalidate(scope: scope, sourceKind: isPR ? "authored_pr" : "assigned_issue")
+            try? await validatorStore.invalidate(scope: scope, sourceKind: isPR ? .authoredPR : .assignedIssue)
             await recordActionSuccess(
                 summary: "\(isClosing ? "Closed" : "Reopened") \(isPR ? "PR" : "Issue") #\(number)",
                 endpoint: endpoint,
@@ -233,7 +233,7 @@ public actor ActionCoordinator {
         do {
             try await actionClient.markNotificationRead(threadID: threadID)
             try? await cacheStore.applyOptimisticPatch(.markNotificationRead(canonicalID: task.canonicalID, scope: scope))
-            try? await validatorStore.invalidate(scope: scope, sourceKind: "notifications")
+            try? await validatorStore.invalidate(scope: scope, sourceKind: .notifications)
             await recordActionSuccess(
                 summary: "Marked notification read (\(task.canonicalID.rawValue))",
                 endpoint: endpoint,
@@ -257,16 +257,7 @@ public actor ActionCoordinator {
         var fetched = try await syncClient.fetchRepoCopilotCapability(owner: owner, repo: repo)
         if fetched.copilotAvailable && fetched.branches.isEmpty {
             let branchCacheKey = "\(fullName)|branches"
-            let branchValidator = (try? await validatorStore.validator(for: branchCacheKey)).map {
-                HTTPValidator(
-                    cacheKey: $0.cacheKey,
-                    etag: $0.etag,
-                    lastModified: $0.lastModified,
-                    pollIntervalSeconds: $0.pollIntervalSeconds,
-                    fetchedAt: $0.fetchedAt,
-                    nextEligibleAt: $0.nextEligibleAt
-                )
-            }
+            let branchValidator = (try? await validatorStore.validator(for: branchCacheKey)).map(HTTPValidator.init)
             if let branchResponse = try? await syncClient.fetchRepoBranches(owner: owner, repo: repo, validator: branchValidator),
                case .modified(let branches, let newValidator) = branchResponse {
                 if !branches.isEmpty {
@@ -287,15 +278,11 @@ public actor ActionCoordinator {
                 if let newValidator {
                     try? await validatorStore.upsert(
                         HTTPValidatorRecord(
+                            newValidator,
                             cacheKey: branchCacheKey,
                             scopeKey: fullName,
-                            sourceKind: "repo_branches",
-                            requestFingerprint: "GET /repos/\(owner)/\(repo)/branches",
-                            etag: newValidator.etag,
-                            lastModified: newValidator.lastModified,
-                            pollIntervalSeconds: newValidator.pollIntervalSeconds,
-                            fetchedAt: newValidator.fetchedAt,
-                            nextEligibleAt: newValidator.nextEligibleAt
+                            sourceKind: .repoBranches,
+                            requestFingerprint: "GET /repos/\(owner)/\(repo)/branches"
                         )
                     )
                 }
@@ -321,16 +308,7 @@ public actor ActionCoordinator {
         let storedValidator = try? await validatorStore.validator(for: cacheKey)
         let shouldFetch = names.isEmpty || (storedValidator.map { current >= $0.nextEligibleAt } ?? true)
         if shouldFetch {
-            let apiValidator = storedValidator.map {
-                HTTPValidator(
-                    cacheKey: $0.cacheKey,
-                    etag: $0.etag,
-                    lastModified: $0.lastModified,
-                    pollIntervalSeconds: $0.pollIntervalSeconds,
-                    fetchedAt: $0.fetchedAt,
-                    nextEligibleAt: $0.nextEligibleAt
-                )
-            }
+            let apiValidator = storedValidator.map(HTTPValidator.init)
             if let response = try? await syncClient.fetchWorkspaceRepositories(scope: scope, validator: apiValidator),
                case .modified(let repos, let newValidator) = response {
                 try? await cacheStore.replaceWorkspaceRepositories(scope: scope, repos: repos, fetchedAt: current)
@@ -338,15 +316,11 @@ public actor ActionCoordinator {
                 if let newValidator {
                     try? await validatorStore.upsert(
                         HTTPValidatorRecord(
+                            newValidator,
                             cacheKey: cacheKey,
                             scopeKey: scope.scopeKey,
-                            sourceKind: "workspace_repos",
-                            requestFingerprint: "GET workspace repos",
-                            etag: newValidator.etag,
-                            lastModified: newValidator.lastModified,
-                            pollIntervalSeconds: newValidator.pollIntervalSeconds,
-                            fetchedAt: newValidator.fetchedAt,
-                            nextEligibleAt: newValidator.nextEligibleAt
+                            sourceKind: .workspaceRepos,
+                            requestFingerprint: "GET workspace repos"
                         )
                     )
                 }
@@ -396,7 +370,7 @@ public actor ActionCoordinator {
                     updatedAt: timestamp
                 )
             )
-            try? await validatorStore.invalidate(scope: scope, sourceKind: "copilot_tasks")
+            try? await validatorStore.invalidate(scope: scope, sourceKind: .copilotTasks)
             await recordActionSuccess(
                 summary: "Assigned Issue #\(number) to Copilot",
                 endpoint: endpoint,
@@ -437,7 +411,7 @@ public actor ActionCoordinator {
             try? await cacheStore.applySourceSync(
                 accountLogin: accountLogin,
                 scope: scope,
-                sourceKind: "copilot_tasks",
+                sourceKind: .copilotTasks,
                 items: [created],
                 syncMeta: SourceSyncMetadata(
                     status: .ok,
@@ -448,7 +422,7 @@ public actor ActionCoordinator {
                     isTruncated: true // Don't prune existing cached tasks from a single create response.
                 )
             )
-            try? await validatorStore.invalidate(scope: scope, sourceKind: "copilot_tasks")
+            try? await validatorStore.invalidate(scope: scope, sourceKind: .copilotTasks)
             await recordActionSuccess(
                 summary: "Started Copilot task in \(owner)/\(repo)",
                 endpoint: endpoint,

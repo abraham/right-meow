@@ -231,12 +231,12 @@ package actor AuthCoordinator {
         await clipboardCopier.copyString(challenge.userCode)
     }
 
-    package func openVerificationPage() async {
+    /// Copies the code (design.md Screen 2), then opens the verification page. Throws when the browser can't open it.
+    package func openVerificationPage() async throws {
         assertNotMainThread()
         guard case .verifyingDevice(let challenge, _) = state else { return }
-        // Auto-copy code per design.md Screen 2 before launching the browser.
         await clipboardCopier.copyString(challenge.userCode)
-        try? await urlOpener.openExternalURL(challenge.verificationURI)
+        try await urlOpener.openExternalURL(challenge.verificationURI)
     }
 
     /// Non-destructive mid-session `401` / SSO recovery: preserves snoozes, preferences, and drafts.

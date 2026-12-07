@@ -48,6 +48,7 @@ package struct RootView: View {
                 challenge: challenge,
                 pollStatus: pollStatus,
                 didCopyCode: store.didRecentlyCopyDeviceCode,
+                browserOpenError: store.unhandledActionFailure?.message,
                 onCopyCode: { store.send(.copyDeviceCode) },
                 onOpenBrowser: { store.send(.openDeviceVerificationPage) },
                 onRequestNewCode: { store.send(.startDeviceSignIn) },

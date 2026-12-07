@@ -7,6 +7,46 @@ import Storage
 import TestSupport
 import Testing
 
+private struct BrowserUnavailable: Error {}
+
+private struct FailingURLOpener: URLOpening {
+    func openExternalURL(_ url: URL) async throws {
+        throw BrowserUnavailable()
+    }
+}
+
+/// Device Flow that authorizes on the first poll; the test holds polling with a gated `sleep`.
+private struct AuthorizingAuthClient: GitHubAuthProviding {
+    let challenge: DeviceCodeChallenge
+
+    func requestDeviceCode(scopes: [String]) async throws -> DeviceCodeChallenge { challenge }
+    func pollDeviceTokenOnce(deviceCode: String) async throws -> DeviceTokenPollResult {
+        .authorized(accessToken: "test-token", scopes: ["repo"])
+    }
+    func fetchAuthenticatedUser(token: String) async throws -> AuthenticatedUserResult {
+        AuthenticatedUserResult(user: AuthenticatedUser(login: "abraham"), grantedScopes: ["repo"])
+    }
+    func fetchOrganizations(token: String) async throws -> [WorkspaceSummary] { [] }
+}
+
+private actor Gate {
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var isOpen = false
+
+    func wait() async {
+        guard !isOpen else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        for waiter in waiters {
+            waiter.resume()
+        }
+        waiters.removeAll()
+    }
+}
+
 @Suite("AppContainer")
 struct AppContainerTests {
     @Test("AppContainer bootstraps signedOut when no token is stored and toggles sidebar")
@@ -91,6 +131,63 @@ struct AppContainerTests {
         let afterAction = await container.snapshot()
         #expect(afterAction.activity.warningOrErrorCount == 1)
         #expect(afterAction.activity.totalEntryCount == 1)
+
+        await prefs.resetToDefaults()
+    }
+
+    @Test("A browser that can't open the verification page is reported on the device screen and cleared on sign-in")
+    func verificationPageOpenFailure() async throws {
+        let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.appcore.\(UUID().uuidString)")
+        await prefs.resetToDefaults()
+        let challenge = DeviceCodeChallenge(
+            deviceCode: "dev-1",
+            userCode: "WDJB-MJHT",
+            verificationURI: URL(string: "https://github.com/login/device")!,
+            expiresAt: Date().addingTimeInterval(900),
+            pollIntervalSeconds: 5
+        )
+        let clipboard = RecordingSystemIO()
+        let activityLog = InMemoryActivityLogStore()
+        let pollGate = Gate()
+        let github = GitHubClient(transport: FakeHTTPTransport(), clientID: "test")
+        let container = AppContainer(
+            configuration: AppConfiguration(oauthClientID: "test", enableBackgroundPolling: false),
+            authClient: AuthorizingAuthClient(challenge: challenge),
+            syncClient: StubGitHubSyncClient(),
+            actionClient: github,
+            cacheStore: cacheDB,
+            validatorStore: cacheDB,
+            blobStore: InMemoryArtifactBlobStore(),
+            userStateStore: InMemoryUserStateStore(),
+            preferencesStore: prefs,
+            activityLogStore: activityLog,
+            tokenStore: InMemoryTokenStore(),
+            urlOpener: FailingURLOpener(),
+            clipboardCopier: clipboard,
+            aiPipeline: DisabledAIPipeline(),
+            sleep: { _ in await pollGate.wait() }
+        )
+        await container.start()
+        await container.handle(.startDeviceSignIn)
+
+        await container.handle(.openDeviceVerificationPage)
+        let failed = await container.snapshot()
+        guard case .failed(let error, _) = failed.action else {
+            Issue.record("Expected a visible failure, got \(failed.action)")
+            return
+        }
+        #expect(error.message.contains("Couldn't open your browser"))
+        #expect(error.message.contains("https://github.com/login/device"))
+        #expect(await clipboard.copiedStrings == ["WDJB-MJHT"])
+        let errors = try await activityLog.recentEntries(filter: .errors, limit: 10)
+        #expect(errors.contains { $0.endpointOrAction == "Local.openURL" && $0.category == .auth })
+
+        await pollGate.open()
+        await container.waitForAuthPolling()
+        let signedIn = await container.snapshot()
+        #expect(signedIn.auth == .signedIn(AuthenticatedUser(login: "abraham")))
+        #expect(signedIn.action == .idle)
 
         await prefs.resetToDefaults()
     }

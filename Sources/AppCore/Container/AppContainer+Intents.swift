@@ -19,7 +19,26 @@ extension AppContainer {
             await authCoordinator.copyVerificationCode()
 
         case .openDeviceVerificationPage:
-            await authCoordinator.openVerificationPage()
+            if case .failed = currentState.action {
+                await actionCoordinator.resetToIdle()
+            }
+            do {
+                try await authCoordinator.openVerificationPage()
+            } catch {
+                let address =
+                    if case .verifyingDevice(let challenge, _) = currentState.auth {
+                        challenge.verificationURI.absoluteString
+                    } else {
+                        "github.com/login/device"
+                    }
+                await actionCoordinator.reportLocalFailure(
+                    summary: "Opening the GitHub verification page failed",
+                    message:
+                        "Couldn't open your browser. Go to \(address) and paste the code (it's on your clipboard).",
+                    action: "Local.openURL",
+                    category: .auth
+                )
+            }
 
         case .signOut:
             do {

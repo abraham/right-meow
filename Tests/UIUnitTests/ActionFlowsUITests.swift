@@ -337,6 +337,45 @@ struct ActionFlowsUITests {
         #expect(store.inlineComposer?.draftText == "In-progress comment")
     }
 
+    @Test("Esc prompts before discarding an unsaved composer draft and closes immediately when the draft is blank")
+    @MainActor
+    func escapePromptsBeforeDiscardingDraft() {
+        let store = AppUIStore { _ in }
+        let card = makeCard(kind: .issue, number: 101)
+
+        store.openInlineComposer(for: card, mode: .commentOnly)
+        store.updateInlineComposerDraft("  \n")
+        store.dismissAllOverlays()
+        #expect(store.inlineComposer == nil)
+        #expect(store.isDiscardDraftConfirmationPresented == false)
+
+        store.openInlineComposer(for: card, mode: .commentOnly)
+        store.updateInlineComposerDraft("Half-written reply")
+        store.setSnoozePopoverPresented(true)
+        store.dismissAllOverlays()
+        #expect(store.isDiscardDraftConfirmationPresented)
+        #expect(store.inlineComposer?.draftText == "Half-written reply")
+        #expect(store.isSnoozePopoverPresented)
+
+        store.cancelDiscardDraft()
+        #expect(store.isDiscardDraftConfirmationPresented == false)
+        #expect(store.inlineComposer?.draftText == "Half-written reply")
+
+        store.dismissAllOverlays()
+        store.confirmDiscardDraft()
+        #expect(store.isDiscardDraftConfirmationPresented == false)
+        #expect(store.inlineComposer == nil)
+        #expect(store.isSnoozePopoverPresented == false)
+
+        // A pending prompt never resurfaces once its composer closes another way.
+        store.openInlineComposer(for: card, mode: .commentOnly)
+        store.updateInlineComposerDraft("Another draft")
+        store.dismissAllOverlays()
+        store.closeInlineComposer()
+        store.openInlineComposer(for: card, mode: .commentOnly)
+        #expect(store.isDiscardDraftConfirmationPresented == false)
+    }
+
     @Test(
         "Composer modes and close reasons map to the domain requests sent to GitHub",
         arguments: [

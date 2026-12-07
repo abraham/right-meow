@@ -35,6 +35,23 @@ struct ActionOverlaysModifier: ViewModifier {
                 .animation(Motion.resolve(Motion.snap, reduceMotion: reduceMotion), value: store.undoReopenToast)
                 .animation(Motion.resolve(Motion.snap, reduceMotion: reduceMotion), value: store.unhandledActionFailure)
             }
+            .confirmationDialog(
+                "Discard draft?",
+                isPresented: Binding(
+                    get: { store.isDiscardDraftConfirmationPresented },
+                    set: { if !$0 { store.cancelDiscardDraft() } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("Discard", role: .destructive) {
+                    store.confirmDiscardDraft()
+                }
+                Button("Keep Editing", role: .cancel) {
+                    store.cancelDiscardDraft()
+                }
+            } message: {
+                Text("Your unsent text will be lost.")
+            }
             .sheet(
                 isPresented: Binding(
                     get: { store.closeReopenConfirmation != nil },

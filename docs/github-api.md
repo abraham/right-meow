@@ -32,10 +32,10 @@ GitHubAPI/
 ├── Auth/
 │   └── GitHubAuthClient.swift         // OAuth Device Flow + /user + /user/orgs
 ├── Clients/
-│   ├── GitHubSyncClient.swift         // Batched GraphQL work discovery (+ConditionalFeeds, +Enrichment extensions)
+│   ├── GitHubSyncClient.swift         // Concurrent GraphQL work searches (+ConditionalFeeds, +Enrichment extensions)
 │   └── GitHubActionClient.swift       // All v1 in-app write actions
 ├── Queries/
-│   └── GitHubGraphQLQueries.swift     // WorkspaceWorkQuery (aliased search + PRHealth), single-alias pagination,
+│   └── GitHubGraphQLQueries.swift     // WorkspaceWorkSearch (one aliased search page + PRHealth),
 │                                      // RepoCopilotCapability (suggestedActors(capabilities: [CAN_BE_ASSIGNED]))
 ├── DTOs/                              // Decodable wire structs (internal only; never leaked)
 ├── Mappers/                           // Pure DTO -> Domain / NormalizedSourceItem mappers
@@ -81,11 +81,13 @@ Requests to `github.com/login/...` send `Accept: application/json` and `Content-
 
 Each workspace refresh runs **3 independent concurrent source groups** (`async let` / `TaskGroup`) scoped to either `Personal` (`user:<login>`) or `Org` (`org:<org>`):
 
-#### Group A — Issues, PRs, Review Requests, & Mentions (Batched GraphQL)
+#### Group A — Issues, PRs, Review Requests, & Mentions (Concurrent GraphQL Searches)
 - **Endpoint:** `POST https://api.github.com/graphql`
 - **Why GraphQL instead of REST `/search/issues`?**
   - REST Search has a tight **30 req/min** cap and returns no PR mergeability, CI rollup, or review decision—forcing `N` extra REST calls per PR.
-  - A single GraphQL query using 5 aliases fetches **all** open work items for the active workspace *and* inline `PRHealth` in **1 HTTP round-trip** (typically ~1–5 GraphQL points out of 5,000/hr).
+  - GraphQL search returns open work items *and* inline `PRHealth` together (typically 1–3 GraphQL points per request out of 5,000/hr).
+  - **One request per search, sent concurrently.** GitHub runs the aliased searches of a single query one after another and aborts any query past **10 s** with HTTP `502`. The old single 5–6-alias query did exactly that: about 4.6 s for Organization, and more than 10 s (502) once Personal added `namespaceItems`. Concurrent single-search requests of 25 nodes each finish in a few seconds (measured: Personal ~4.4 s wall). Each request keeps its alias name (`authoredPRs: search(...)`) so one response DTO decodes every search.
+  - A failed search (e.g. a `502` after retries) becomes a partial warning and is marked `isTruncated`, so its cached slice is kept. The sync only fails when every search fails, or on `401`.
 - **Scoped Search Aliases (`<scope>` = `user:<login>` for Personal, `org:<org>` for Organization):**
   1. `authoredPRs`: `is:pr is:open archived:false author:@me <scope> sort:updated-desc`
   2. `assignedPRs`: `is:pr is:open archived:false assignee:@me <scope> sort:updated-desc`
@@ -185,7 +187,7 @@ Every write action requires explicit user invocation (with UI confirmation for c
 
 ### 5.1 Pagination Guardrails
 - **REST (`Link` header):** Parse RFC 8288 `<url>; rel="next"`. Cap at **`maxPages = 5`** (up to 250–500 items per source) per sync cycle. If a `next` link still exists when the cap is hit, return `isTruncated = true` so `Storage` skips destructive orphan pruning.
-- **GraphQL (Cursors):** Fetch `first: 50` per alias. Only paginate aliases with `pageInfo.hasNextPage == true`, capped at **`maxPages = 3`** (150 items per alias). If any alias still has more pages, mark that source slice `isTruncated = true`.
+- **GraphQL (Cursors):** Fetch `first: 25` per search (`workSearchPageSize`; cost scales with nodes × fragment size, and 25 keeps each request well under the 10 s limit). Follow `pageInfo.hasNextPage` cursors up to **`maxGraphQLPages = 4`** (100 items per search). `namespaceItems` is capped at **`maxNamespacePages = 1`** (25 most recently updated): its pages run sequentially at ~4.5 s each, and those items are low-priority filler. If any alias still has more pages, mark that source slice `isTruncated = true`.
 
 ### 5.2 Rate-Limit Tracking (`RateLimitTracker` Actor)
 - Parse on every REST response: `X-RateLimit-Resource`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, and `Retry-After`.
@@ -282,7 +284,7 @@ package protocol GitHubActionProviding: Sendable {
 All tests inject a deterministic `MockHTTPTransport` with sanitized JSON fixtures (zero live network calls):
 
 1. **OAuth Device Flow tests:** Normal approval, `authorization_pending` → `slow_down` interval increment → success, `expired_token`, and `access_denied`.
-2. **Batched GraphQL work query & mapping:** Verify all 5 aliases decode cleanly, direct vs. team review requests map distinctly, bot authors set `isAuthorBot == true`, `mergeable == UNKNOWN` maps to `.unknown`, and GraphQL `errors[]` alongside partial `data` yields partial results instead of dropping valid items.
+2. **GraphQL work searches & mapping:** Verify every search decodes cleanly, one failed search degrades to a partial warning, direct vs. team review requests map distinctly, bot authors set `isAuthorBot == true`, `mergeable == UNKNOWN` maps to `.unknown`, and GraphQL `errors[]` alongside partial `data` yields partial results instead of dropping valid items.
 3. **Conditional REST caching (`ETag` & `If-Modified-Since`):** Verify headers are sent when validator exists, `304 Not Modified` returns `.notModified` cleanly without attempting JSON decode, and `X-Poll-Interval` is parsed.
 4. **Pagination & truncation:** Verify RFC 8288 `Link` header parsing across multiple pages and verify `isTruncated == true` when `maxPages` cap is reached.
 5. **Rate-limit & SAML SSO mapping:** Verify `403` with `X-RateLimit-Remaining: 0`, `429` with `Retry-After`, and `X-GitHub-SSO: required; url=...` map to exact `GitHubAPIError` cases.

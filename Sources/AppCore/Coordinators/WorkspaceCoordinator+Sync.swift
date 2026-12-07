@@ -165,7 +165,7 @@ extension WorkspaceCoordinator {
         }
     }
 
-    private static let graphQLWorkEndpoint = "GraphQL WorkspaceWorkQuery"
+    private static let graphQLWorkEndpoint = "GraphQL WorkspaceWork"
 
     /// A REST source synced with conditional requests (`ETag` / `If-Modified-Since`) and a persisted poll interval.
     private struct ConditionalSource: Sendable {

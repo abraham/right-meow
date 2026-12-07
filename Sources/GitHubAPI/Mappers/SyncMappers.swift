@@ -1,13 +1,25 @@
 import Domain
 import Foundation
 
-enum WorkAliasKind {
+enum WorkAliasKind: Sendable {
     case authoredPR
     case assignedPR
     case reviewRequestedPR
     case assignedIssue
     case mentioned
     case namespaceItem
+
+    /// GraphQL alias for this search, matching `WorkspaceWorkGraphQLResponseDTO.DataDTO`.
+    var graphQLField: String {
+        switch self {
+        case .authoredPR: "authoredPRs"
+        case .assignedPR: "assignedPRs"
+        case .reviewRequestedPR: "reviewRequestedPRs"
+        case .assignedIssue: "assignedIssues"
+        case .mentioned: "mentionedItems"
+        case .namespaceItem: "namespaceItems"
+        }
+    }
 }
 
 enum SyncMappers {

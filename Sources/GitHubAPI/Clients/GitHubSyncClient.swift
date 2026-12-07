@@ -11,6 +11,9 @@ package import Foundation
 package actor GitHubSyncClient: GitHubSyncProviding {
     let executor: GitHubRequestExecutor
     private let maxGraphQLPages: Int
+    /// Page cap for Personal's "everything open in my repos" search. Its pages run sequentially and those items are
+    /// low-priority filler, so the most recently updated ones are enough and keep the sync quick.
+    private let maxNamespacePages: Int
     let maxRESTPages: Int
     let now: @Sendable () -> Date
     /// OAuth scopes granted to the current token; project board columns are only requested with `read:project`.
@@ -18,200 +21,224 @@ package actor GitHubSyncClient: GitHubSyncProviding {
 
     package init(
         executor: GitHubRequestExecutor,
-        maxGraphQLPages: Int = 3,
+        maxGraphQLPages: Int = 4,
+        maxNamespacePages: Int = 1,
         maxRESTPages: Int = 5,
         now: @escaping @Sendable () -> Date = Date.init,
         grantedScopes: @escaping @Sendable () async -> [String] = { [] }
     ) {
         self.executor = executor
         self.maxGraphQLPages = maxGraphQLPages
+        self.maxNamespacePages = maxNamespacePages
         self.maxRESTPages = maxRESTPages
         self.now = now
         self.grantedScopes = grantedScopes
     }
 
-    // MARK: - Batched GraphQL Work Query (5 aliases for orgs; +namespaceItems for personal repos)
+    // MARK: - GraphQL Work Searches (one concurrent request per search)
+
+    private struct WorkSearch: Sendable {
+        let alias: WorkAliasKind
+        /// `SourceKind` raw value, used as the `isTruncatedBySource` key.
+        let key: String
+        let query: String
+    }
+
+    private struct WorkSearchResult: Sendable {
+        let items: [TaskItem]
+        let isTruncated: Bool
+        let partialErrors: [GitHubAPIError]
+        let rateLimitCost: Int?
+        let rateLimitRemaining: Int?
+    }
 
     package func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
     {
         assertNotMainThread()
         let qualifier = Self.scopeSearchQualifier(for: scope)
-        let isPersonal: Bool =
-            switch scope {
-            case .personal: true
-            case .organization: false
-            }
-
-        var queries: [String: String] = [
-            "authoredPRsQuery": "is:pr is:open archived:false author:@me \(qualifier) sort:updated-desc",
-            "assignedPRsQuery": "is:pr is:open archived:false assignee:@me \(qualifier) sort:updated-desc",
-            "reviewRequestedPRsQuery":
-                "is:pr is:open archived:false review-requested:@me \(qualifier) sort:updated-desc",
-            "assignedIssuesQuery": "is:issue is:open archived:false assignee:@me \(qualifier) sort:updated-desc",
-            "mentionedItemsQuery": "is:open archived:false mentions:@me \(qualifier) sort:updated-desc",
+        var searches = [
+            WorkSearch(
+                alias: .authoredPR, key: "authored_pr",
+                query: "is:pr is:open archived:false author:@me \(qualifier) sort:updated-desc"),
+            WorkSearch(
+                alias: .assignedPR, key: "assigned_pr",
+                query: "is:pr is:open archived:false assignee:@me \(qualifier) sort:updated-desc"),
+            WorkSearch(
+                alias: .reviewRequestedPR, key: "review_requested",
+                query: "is:pr is:open archived:false review-requested:@me \(qualifier) sort:updated-desc"),
+            WorkSearch(
+                alias: .assignedIssue, key: "assigned_issue",
+                query: "is:issue is:open archived:false assignee:@me \(qualifier) sort:updated-desc"),
+            WorkSearch(
+                alias: .mentioned, key: "mention",
+                query: "is:open archived:false mentions:@me \(qualifier) sort:updated-desc"),
         ]
-        if isPersonal {
-            queries["namespaceItemsQuery"] = "is:open archived:false \(qualifier) sort:updated-desc"
+        if case .personal = scope {
+            searches.append(
+                WorkSearch(
+                    alias: .namespaceItem, key: "owned_repo",
+                    query: "is:open archived:false \(qualifier) sort:updated-desc"))
         }
-
         let includeProjectStatus = GitHubAuthClient.canReadProjects(grantedScopes: await grantedScopes())
-        let queryDocument =
-            isPersonal
-            ? GitHubGraphQLQueries.batchedPersonalWorkspaceWork(includeProjectStatus: includeProjectStatus)
-            : GitHubGraphQLQueries.batchedWorkspaceWork(includeProjectStatus: includeProjectStatus)
-        let payload = GraphQLRequestPayload(query: queryDocument, variables: queries)
-        let body = try JSONEncoder().encode(payload)
         let graphqlURL = await executor.baseURL.appendingPathComponent("graphql")
 
-        let response = try await executor.execute(
-            method: "POST",
-            url: graphqlURL,
-            operation: "GraphQL WorkspaceWorkQuery",
-            body: body,
-            isIdempotentRead: true
-        )
-
-        let decoded: WorkspaceWorkGraphQLResponseDTO
-        do {
-            decoded = try JSONDecoder().decode(WorkspaceWorkGraphQLResponseDTO.self, from: response.body)
-        } catch {
-            throw GitHubAPIError.decoding(
-                endpoint: "POST /graphql",
-                message: GitHubAPIError.describeDecodingError(error)
-            )
-        }
-
-        var partialErrors = SyncMappers.mapGraphQLErrors(decoded.errors ?? [])
-        guard let data = decoded.data else {
-            if let firstError = partialErrors.first {
-                throw firstError
+        // GitHub runs the searches inside one query one after another, so batching them regularly exceeded its 10 s
+        // GraphQL timeout (HTTP 502). Concurrent single-search requests each stay well under it.
+        let outcomes = await withTaskGroup(of: (Int, Result<WorkSearchResult, any Error>).self) { group in
+            for (index, search) in searches.enumerated() {
+                group.addTask {
+                    do {
+                        let result = try await self.fetchWorkSearch(
+                            search,
+                            currentUserLogin: currentUserLogin,
+                            graphqlURL: graphqlURL,
+                            includeProjectStatus: includeProjectStatus
+                        )
+                        return (index, .success(result))
+                    } catch {
+                        return (index, .failure(error))
+                    }
+                }
             }
-            throw GitHubAPIError.decoding(endpoint: "POST /graphql", message: "Missing GraphQL data")
+            var collected: [(Int, Result<WorkSearchResult, any Error>)] = []
+            for await outcome in group {
+                collected.append(outcome)
+            }
+            return collected.sorted { $0.0 < $1.0 }.map(\.1)
         }
 
-        if let rl = data.rateLimit {
-            await executor.recordGraphQLRateLimit(
-                cost: rl.cost,
-                remaining: rl.remaining,
-                resetAt: SyncMappers.parseISO8601(rl.resetAt)
-            )
-        }
-
-        var authored = mapConnection(data.authoredPRs, alias: .authoredPR, user: currentUserLogin)
-        var assignedPRs = mapConnection(data.assignedPRs, alias: .assignedPR, user: currentUserLogin)
-        var reviewRequested = mapConnection(data.reviewRequestedPRs, alias: .reviewRequestedPR, user: currentUserLogin)
-        var assignedIssues = mapConnection(data.assignedIssues, alias: .assignedIssue, user: currentUserLogin)
-        var mentioned = mapConnection(data.mentionedItems, alias: .mentioned, user: currentUserLogin)
-        var namespaceItems =
-            isPersonal ? mapConnection(data.namespaceItems, alias: .namespaceItem, user: currentUserLogin) : []
-
+        var itemsByAlias: [WorkAliasKind: [TaskItem]] = [:]
         var truncated: [String: Bool] = [:]
-
-        // Follow cursor pagination only for aliases that reported hasNextPage == true (up to maxGraphQLPages).
-        var followUps: [(key: String, query: String, alias: WorkAliasKind, connection: SearchConnectionDTO?)] = [
-            ("authored_pr", queries["authoredPRsQuery"]!, .authoredPR, data.authoredPRs),
-            ("assigned_pr", queries["assignedPRsQuery"]!, .assignedPR, data.assignedPRs),
-            ("review_requested", queries["reviewRequestedPRsQuery"]!, .reviewRequestedPR, data.reviewRequestedPRs),
-            ("assigned_issue", queries["assignedIssuesQuery"]!, .assignedIssue, data.assignedIssues),
-            ("mention", queries["mentionedItemsQuery"]!, .mentioned, data.mentionedItems),
-        ]
-        if isPersonal, let namespaceQuery = queries["namespaceItemsQuery"] {
-            followUps.append(("owned_repo", namespaceQuery, .namespaceItem, data.namespaceItems))
+        var partialErrors: [GitHubAPIError] = []
+        var failures: [any Error] = []
+        var rateLimitCost: Int?
+        var rateLimitRemaining: Int?
+        for (search, outcome) in zip(searches, outcomes) {
+            switch outcome {
+            case .success(let result):
+                itemsByAlias[search.alias] = result.items
+                truncated[search.key] = result.isTruncated
+                partialErrors.append(contentsOf: result.partialErrors)
+                if let cost = result.rateLimitCost {
+                    rateLimitCost = (rateLimitCost ?? 0) + cost
+                }
+                if let remaining = result.rateLimitRemaining {
+                    rateLimitRemaining = min(rateLimitRemaining ?? remaining, remaining)
+                }
+            case .failure(let error):
+                if error is CancellationError {
+                    throw error
+                }
+                if let apiError = error as? GitHubAPIError, case .unauthorized = apiError {
+                    throw apiError
+                }
+                failures.append(error)
+                // A failed search keeps its cached slice: storage only prunes complete (non-truncated) slices.
+                truncated[search.key] = true
+                partialErrors.append(
+                    error as? GitHubAPIError ?? .network(code: -1, message: error.localizedDescription))
+            }
+        }
+        if failures.count == searches.count, let firstFailure = failures.first {
+            throw firstFailure
         }
 
-        for entry in followUps {
-            guard let conn = entry.connection else {
-                // A null/missing alias is a failed search, not an empty one: mark it incomplete so storage
-                // keeps the previously cached slice instead of pruning it.
-                truncated[entry.key] = true
-                continue
-            }
-            guard conn.pageInfo.hasNextPage, let cursor = conn.pageInfo.endCursor else {
-                truncated[entry.key] = false
-                continue
-            }
-            let extra = try await paginateSingleAlias(
-                searchQuery: entry.query,
-                alias: entry.alias,
-                startCursor: cursor,
-                currentUserLogin: currentUserLogin,
-                graphqlURL: graphqlURL,
-                includeProjectStatus: includeProjectStatus
-            )
-            truncated[entry.key] = extra.isTruncated
-            partialErrors.append(contentsOf: extra.partialErrors)
-            switch entry.alias {
-            case .authoredPR: authored.append(contentsOf: extra.items)
-            case .assignedPR: assignedPRs.append(contentsOf: extra.items)
-            case .reviewRequestedPR: reviewRequested.append(contentsOf: extra.items)
-            case .assignedIssue: assignedIssues.append(contentsOf: extra.items)
-            case .mentioned: mentioned.append(contentsOf: extra.items)
-            case .namespaceItem: namespaceItems.append(contentsOf: extra.items)
-            }
+        var uniqueErrors: [GitHubAPIError] = []
+        for error in partialErrors where !uniqueErrors.contains(error) {
+            uniqueErrors.append(error)
         }
 
         return WorkspaceWorkBatch(
-            authoredPRs: authored,
-            assignedPRs: assignedPRs,
-            reviewRequestedPRs: reviewRequested,
-            assignedIssues: assignedIssues,
-            mentionedItems: mentioned,
-            namespaceItems: namespaceItems,
+            authoredPRs: itemsByAlias[.authoredPR] ?? [],
+            assignedPRs: itemsByAlias[.assignedPR] ?? [],
+            reviewRequestedPRs: itemsByAlias[.reviewRequestedPR] ?? [],
+            assignedIssues: itemsByAlias[.assignedIssue] ?? [],
+            mentionedItems: itemsByAlias[.mentioned] ?? [],
+            namespaceItems: itemsByAlias[.namespaceItem] ?? [],
             isTruncatedBySource: truncated,
-            partialErrors: partialErrors,
-            rateLimitCost: data.rateLimit?.cost,
-            rateLimitRemaining: data.rateLimit?.remaining
+            partialErrors: uniqueErrors,
+            rateLimitCost: rateLimitCost,
+            rateLimitRemaining: rateLimitRemaining
         )
     }
 
-    private func paginateSingleAlias(
-        searchQuery: String,
-        alias: WorkAliasKind,
-        startCursor: String,
+    /// Fetches up to `maxGraphQLPages` pages of one search. A page without `data` fails the search when nothing was
+    /// collected yet; a missing or `null` search, or running out of pages, returns what was collected as truncated so
+    /// the cached slice isn't pruned.
+    private func fetchWorkSearch(
+        _ search: WorkSearch,
         currentUserLogin: String,
         graphqlURL: URL,
         includeProjectStatus: Bool
-    ) async throws -> (items: [TaskItem], isTruncated: Bool, partialErrors: [GitHubAPIError]) {
-        var cursor: String? = startCursor
-        var page = 1  // Page 1 was already fetched in the batched query.
+    ) async throws -> WorkSearchResult {
+        let document = GitHubGraphQLQueries.workSearchPage(
+            alias: search.alias.graphQLField, includeProjectStatus: includeProjectStatus)
+        var cursor: String?
         var collected: [TaskItem] = []
         var errors: [GitHubAPIError] = []
+        var cost: Int?
+        var remaining: Int?
 
-        while let currentCursor = cursor, page < maxGraphQLPages {
-            let payload = GraphQLRequestPayload(
-                query: GitHubGraphQLQueries.singleAliasPage(includeProjectStatus: includeProjectStatus),
-                variables: ["searchQuery": searchQuery, "afterCursor": currentCursor]
+        func result(isTruncated: Bool) -> WorkSearchResult {
+            WorkSearchResult(
+                items: collected,
+                isTruncated: isTruncated,
+                partialErrors: errors,
+                rateLimitCost: cost,
+                rateLimitRemaining: remaining
             )
-            let body = try JSONEncoder().encode(payload)
+        }
+
+        let pageLimit = search.alias == .namespaceItem ? min(maxNamespacePages, maxGraphQLPages) : maxGraphQLPages
+        for _ in 0..<pageLimit {
+            var variables = ["searchQuery": search.query]
+            if let cursor {
+                variables["afterCursor"] = cursor
+            }
+            let body = try JSONEncoder().encode(GraphQLRequestPayload(query: document, variables: variables))
             let response = try await executor.execute(
                 method: "POST",
                 url: graphqlURL,
-                operation: "GraphQL WorkspaceWorkPage",
+                operation: "GraphQL WorkspaceWork \(search.alias.graphQLField)",
                 body: body,
                 isIdempotentRead: true
             )
-            let decoded = try JSONDecoder().decode(SingleSearchGraphQLResponseDTO.self, from: response.body)
-            errors.append(contentsOf: SyncMappers.mapGraphQLErrors(decoded.errors ?? []))
-            if let rl = decoded.data?.rateLimit {
-                await executor.recordGraphQLRateLimit(
-                    cost: rl.cost,
-                    remaining: rl.remaining,
-                    resetAt: SyncMappers.parseISO8601(rl.resetAt)
+            let decoded: WorkspaceWorkGraphQLResponseDTO
+            do {
+                decoded = try JSONDecoder().decode(WorkspaceWorkGraphQLResponseDTO.self, from: response.body)
+            } catch {
+                throw GitHubAPIError.decoding(
+                    endpoint: "POST /graphql",
+                    message: GitHubAPIError.describeDecodingError(error)
                 )
             }
-            guard let search = decoded.data?.search else {
-                return (collected, true, errors)
+            let pageErrors = SyncMappers.mapGraphQLErrors(decoded.errors ?? [])
+            errors.append(contentsOf: pageErrors)
+            guard let data = decoded.data else {
+                if collected.isEmpty, let firstError = pageErrors.first {
+                    throw firstError
+                }
+                return result(isTruncated: true)
             }
-            collected.append(contentsOf: mapConnection(search, alias: alias, user: currentUserLogin))
-            page += 1
-            if search.pageInfo.hasNextPage, let next = search.pageInfo.endCursor {
-                cursor = next
-            } else {
-                return (collected, false, errors)
+            if let rateLimit = data.rateLimit {
+                cost = (cost ?? 0) + (rateLimit.cost ?? 0)
+                remaining = rateLimit.remaining
+                await executor.recordGraphQLRateLimit(
+                    cost: rateLimit.cost,
+                    remaining: rateLimit.remaining,
+                    resetAt: SyncMappers.parseISO8601(rateLimit.resetAt)
+                )
             }
+            guard let connection = data.connection(for: search.alias) else {
+                return result(isTruncated: true)
+            }
+            collected.append(contentsOf: mapConnection(connection, alias: search.alias, user: currentUserLogin))
+            guard connection.pageInfo.hasNextPage, let next = connection.pageInfo.endCursor else {
+                return result(isTruncated: false)
+            }
+            cursor = next
         }
-
-        return (collected, cursor != nil, errors)
+        return result(isTruncated: true)
     }
 
     private func mapConnection(

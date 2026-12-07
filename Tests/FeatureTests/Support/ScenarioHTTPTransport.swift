@@ -24,8 +24,9 @@ package actor ScenarioHTTPTransport: HTTPTransport {
     private var queuedRoutes: [(method: String, pathSuffix: String, responses: [HTTPResponse])] = []
     private var recordedCalls: [RecordedCall] = []
 
-    // Optional async gate to pause WorkspaceWorkQuery mid-flight (testing SWR isRefreshing state).
-    private var holdWorkGate: CheckedContinuation<Void, Never>?
+    // Optional async gate to pause work searches mid-flight (testing SWR isRefreshing state). Each sync sends one
+    // request per search concurrently, so every held request is parked until release.
+    private var heldWorkRequests: [CheckedContinuation<Void, Never>] = []
     private var shouldHoldNextWorkRequest = false
 
     package init() {}
@@ -67,8 +68,11 @@ package actor ScenarioHTTPTransport: HTTPTransport {
 
     package func releaseHeldWorkQuery() {
         shouldHoldNextWorkRequest = false
-        holdWorkGate?.resume()
-        holdWorkGate = nil
+        let held = heldWorkRequests
+        heldWorkRequests.removeAll()
+        for request in held {
+            request.resume()
+        }
     }
 
     package func calls() -> [RecordedCall] {
@@ -111,7 +115,7 @@ package actor ScenarioHTTPTransport: HTTPTransport {
 
             if shouldHoldNextWorkRequest {
                 await withCheckedContinuation { cont in
-                    self.holdWorkGate = cont
+                    self.heldWorkRequests.append(cont)
                 }
             }
             let json = FixtureBuilder.workspaceWorkGraphQLJSON(
@@ -120,7 +124,7 @@ package actor ScenarioHTTPTransport: HTTPTransport {
                 reviewRequestedPRs: reviewPRNodes,
                 assignedIssues: assignedIssueNodes,
                 mentionedItems: mentionedNodes,
-                namespaceItems: bodyText.contains("namespaceItemsQuery") ? namespaceItemNodes : [],
+                namespaceItems: namespaceItemNodes,
                 errors: graphQLErrors
             )
             return HTTPResponse(statusCode: 200, body: Data(json.utf8))

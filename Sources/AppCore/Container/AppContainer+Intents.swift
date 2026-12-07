@@ -81,25 +81,13 @@ extension AppContainer {
 
         case .updateRankingPolicy(let policy):
             let updated = await preferencesStore.update { $0.rankingPolicy = policy }
-            currentState = AppCoreSnapshot(
-                auth: currentState.auth,
-                workspace: currentState.workspace,
-                action: currentState.action,
-                activity: currentState.activity,
-                preferences: updated
-            )
+            currentState.preferences = updated
             await workspaceCoordinator.rerankLocally(trigger: .postAction)
             await publishState()
 
         case .updatePreferences(let prefs):
             let updated = await preferencesStore.update { $0 = prefs }
-            currentState = AppCoreSnapshot(
-                auth: currentState.auth,
-                workspace: currentState.workspace,
-                action: currentState.action,
-                activity: currentState.activity,
-                preferences: updated
-            )
+            currentState.preferences = updated
             await workspaceCoordinator.rerankLocally(trigger: .postAction)
             await publishState()
 

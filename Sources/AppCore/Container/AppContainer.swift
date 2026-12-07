@@ -161,13 +161,9 @@ package actor AppContainer: AppCoreDriving {
             await self?.isActionFocusPinned() ?? false
         }
         let prefs = await preferencesStore.load()
-        currentState = AppCoreSnapshot(
-            auth: currentState.auth,
-            workspace: currentState.workspace,
-            action: .idle,
-            activity: ActivityLogCoreState(isVisible: prefs.sidebarVisible),
-            preferences: prefs
-        )
+        currentState.action = .idle
+        currentState.activity = ActivityLogCoreState(isVisible: prefs.sidebarVisible)
+        currentState.preferences = prefs
         _ = await activityCoordinator.bootstrap(isVisible: prefs.sidebarVisible)
         _ = await authCoordinator.bootstrap()
     }

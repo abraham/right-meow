@@ -4,8 +4,8 @@ import Storage
 import TestSupport
 import Testing
 
-@Suite("Storage Scaffold Tests")
-struct StorageScaffoldTests {
+@Suite("System I/O & preferences")
+struct SystemIOAndPreferencesTests {
     @Test("SystemURLOpener rejects non-https URL schemes")
     func urlOpenerRejectsNonHTTPS() async {
         let opener = SystemURLOpener()

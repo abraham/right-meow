@@ -80,17 +80,17 @@ struct FocusStageView: View {
                                 inlineComposer: store.inlineComposer,
                                 isSnoozePopoverPresented: Binding(
                                     get: { store.isSnoozePopoverPresented },
-                                    set: { store.isSnoozePopoverPresented = $0 }
+                                    set: { store.setSnoozePopoverPresented($0) }
                                 ),
                                 onOpenOnGitHub: { url in store.send(.openExternalURL(url)) },
                                 onOpenComposer: { mode in
                                     store.openInlineComposer(for: card, mode: mode)
                                 },
                                 onComposerModeChange: { mode in
-                                    store.inlineComposer?.mode = mode
+                                    store.setInlineComposerMode(mode)
                                 },
                                 onComposerDraftChange: { text in
-                                    store.inlineComposer?.draftText = text
+                                    store.updateInlineComposerDraft(text)
                                 },
                                 onSubmitComposer: {
                                     guard let composer = store.inlineComposer else { return }
@@ -120,7 +120,7 @@ struct FocusStageView: View {
                                         .snoozeFocusedTask(taskID: card.id, until: preset.targetDate(from: Date())))
                                 },
                                 onManageSnoozed: {
-                                    store.isManageSnoozedPresented = true
+                                    store.setManageSnoozedPresented(true)
                                 },
                                 onSkip: { store.send(.skipFocusedTask) }
                             )
@@ -135,7 +135,7 @@ struct FocusStageView: View {
                                     store.openCopilotDelegation(for: nil)
                                 },
                                 onViewSnoozed: {
-                                    store.isManageSnoozedPresented = true
+                                    store.setManageSnoozedPresented(true)
                                 }
                             )
                         }

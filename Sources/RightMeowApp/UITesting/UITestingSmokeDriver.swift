@@ -168,7 +168,7 @@
 
                     store.toggleWorkspaceSwitcher()
                     renderPass(hostingView)
-                    store.isWorkspaceSwitcherPresented = false
+                    store.setWorkspaceSwitcherPresented(false)
                     store.send(.selectWorkspace(.organization(login: "acme-org")))
 
                     let orgQueue = try await waitForFocusedQueue(store, expectedNumber: 700)
@@ -212,7 +212,7 @@
                     }
                     let draft = "Please cancel the prior Task"
                     store.openInlineComposer(for: card, mode: .requestChanges)
-                    store.inlineComposer?.draftText = draft
+                    store.updateInlineComposerDraft(draft)
                     renderPass(hostingView)
 
                     store.send(.submitPRReview(taskID: card.id, event: .requestChanges, body: draft))

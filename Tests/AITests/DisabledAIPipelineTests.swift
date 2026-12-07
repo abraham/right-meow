@@ -7,8 +7,8 @@ private struct DummyOutput: Decodable, Equatable, Sendable {
     let label: String
 }
 
-@Suite("AI Scaffold Tests")
-struct AIScaffoldTests {
+@Suite("Disabled AI provider & pipeline")
+struct DisabledAIPipelineTests {
     @Test("DisabledAIPipeline returns unavailable(.disabledByUser)")
     func disabledPipelineShortCircuits() async {
         let pipeline = DisabledAIPipeline()

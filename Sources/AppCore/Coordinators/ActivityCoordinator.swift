@@ -40,33 +40,16 @@ package actor ActivityCoordinator {
     package func bootstrap(isVisible: Bool) async -> ActivityLogCoreState {
         assertNotMainThread()
         self.isVisible = isVisible
-        let allEntries = (try? await activityLogStore.recentEntries(filter: .all, limit: maxEntries)) ?? []
-        self.totalEntryCount = allEntries.count
-        self.warningOrErrorCount = allEntries.filter { $0.outcome == .warning || $0.outcome == .error }.count
-
-        let state: ActivityLogCoreState
-        if isVisible {
-            let visibleEntries = (try? await activityLogStore.recentEntries(filter: filter, limit: maxEntries)) ?? []
-            state = ActivityLogCoreState(
-                isVisible: true,
-                filter: filter,
-                entries: visibleEntries,
-                totalEntryCount: totalEntryCount,
-                warningOrErrorCount: warningOrErrorCount,
-                maxEntries: maxEntries
-            )
-        } else {
-            state = ActivityLogCoreState(
-                isVisible: false,
-                filter: filter,
-                entries: [],
-                totalEntryCount: totalEntryCount,
-                warningOrErrorCount: warningOrErrorCount,
-                maxEntries: maxEntries
-            )
-        }
+        let state = await loadState()
         await observer(state)
         return state
+    }
+
+    /// Re-reads entries and counts from the store without emitting. Other coordinators append entries directly to
+    /// `ActivityLogStore`, so `AppContainer` calls this to pick them up alongside its own state changes.
+    package func reloadedState() async -> ActivityLogCoreState {
+        assertNotMainThread()
+        return await loadState()
     }
 
     package func record(_ entry: ActivityEntry) async {
@@ -216,21 +199,25 @@ package actor ActivityCoordinator {
     }
 
     private func emitVisibleSnapshot() async {
-        let allCount = ((try? await activityLogStore.recentEntries(filter: .all, limit: maxEntries)) ?? []).count
-        let visibleEntries = (try? await activityLogStore.recentEntries(filter: filter, limit: maxEntries)) ?? []
-        let errorEntries = (try? await activityLogStore.recentEntries(filter: .errors, limit: maxEntries)) ?? []
-        totalEntryCount = allCount
-        warningOrErrorCount = errorEntries.count
+        await observer(await loadState())
+    }
 
-        await observer(
-            ActivityLogCoreState(
-                isVisible: true,
-                filter: filter,
-                entries: visibleEntries,
-                totalEntryCount: totalEntryCount,
-                warningOrErrorCount: warningOrErrorCount,
-                maxEntries: maxEntries
-            )
+    /// Counts always cover the whole log; entries are only loaded while the sidebar is visible.
+    private func loadState() async -> ActivityLogCoreState {
+        let allEntries = (try? await activityLogStore.recentEntries(filter: .all, limit: maxEntries)) ?? []
+        totalEntryCount = allEntries.count
+        warningOrErrorCount = allEntries.filter { $0.outcome == .warning || $0.outcome == .error }.count
+        let visibleEntries =
+            isVisible
+            ? ((try? await activityLogStore.recentEntries(filter: filter, limit: maxEntries)) ?? [])
+            : []
+        return ActivityLogCoreState(
+            isVisible: isVisible,
+            filter: filter,
+            entries: visibleEntries,
+            totalEntryCount: totalEntryCount,
+            warningOrErrorCount: warningOrErrorCount,
+            maxEntries: maxEntries
         )
     }
 }

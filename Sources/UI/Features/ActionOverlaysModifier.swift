@@ -46,7 +46,7 @@ struct ActionOverlaysModifier: ViewModifier {
                         state: confirmation,
                         actionState: store.actionState(for: .closeReopen),
                         onReasonChange: { reason in
-                            store.closeReopenConfirmation?.issueCloseReason = reason
+                            store.setCloseReason(reason)
                         },
                         onConfirm: {
                             store.send(
@@ -75,9 +75,7 @@ struct ActionOverlaysModifier: ViewModifier {
                         state: delegation,
                         actionState: store.actionState(for: .copilotDelegation),
                         onUpdate: { mutate in
-                            guard var updated = store.copilotDelegation else { return }
-                            mutate(&updated)
-                            store.copilotDelegation = updated
+                            store.updateCopilotDelegation(mutate)
                         },
                         onSelectRepository: { repo in
                             store.selectCopilotRepository(repo)
@@ -101,7 +99,7 @@ struct ActionOverlaysModifier: ViewModifier {
             .sheet(
                 isPresented: Binding(
                     get: { store.isManageSnoozedPresented },
-                    set: { store.isManageSnoozedPresented = $0 }
+                    set: { store.setManageSnoozedPresented($0) }
                 )
             ) {
                 ManageSnoozedSheet(
@@ -110,7 +108,7 @@ struct ActionOverlaysModifier: ViewModifier {
                         store.send(.unsnoozeTask(id))
                     },
                     onDismiss: {
-                        store.isManageSnoozedPresented = false
+                        store.setManageSnoozedPresented(false)
                     }
                 )
             }

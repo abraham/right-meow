@@ -31,10 +31,10 @@ struct ActionFlowsUITests {
         #expect(store.inlineComposer?.canSubmit == false)
 
         // Approve permits empty body; Request Changes requires text.
-        store.inlineComposer?.mode = .approve
+        store.setInlineComposerMode(.approve)
         #expect(store.inlineComposer?.canSubmit == true)
-        store.inlineComposer?.mode = .requestChanges
-        store.inlineComposer?.draftText = "Please cancel the prior Task before swap."
+        store.setInlineComposerMode(.requestChanges)
+        store.updateInlineComposerDraft("Please cancel the prior Task before swap.")
         #expect(store.inlineComposer?.canSubmit == true)
 
         // Commit .failed ActionState -> draft must remain completely untouched!
@@ -322,7 +322,7 @@ struct ActionFlowsUITests {
             )
         )
         store.openInlineComposer(for: prCard, mode: .commentOnly)
-        store.inlineComposer?.draftText = "In-progress comment"
+        store.updateInlineComposerDraft("In-progress comment")
         store.send(.markNotificationRead(taskID: prCard.id))
         store.commit(
             AppDisplaySnapshot(

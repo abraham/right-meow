@@ -2,8 +2,8 @@ import Domain
 import Foundation
 import Testing
 
-@Suite("Domain Scaffold Tests")
-struct DomainScaffoldTests {
+@Suite("Domain primitives (WorkspaceScope, ActionState, main-thread guard)")
+struct DomainPrimitivesTests {
     @Test("WorkspaceScope matches repository owners case-insensitively")
     func workspaceScopeMatching() {
         let personal = WorkspaceScope.personal(ownerLogin: "Abraham")

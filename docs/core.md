@@ -22,8 +22,12 @@
 
 ```text
 AppCore/
-├── AppContainer.swift                // Assembles coordinators; +Intents routes AppIntent by area, +StateUpdates merges state
-├── AppLifecycleEvent.swift           // .didBecomeActive, .didResignActive, .didWakeFromSleep, .networkChanged, .willTerminate
+├── Container/
+│   └── AppContainer.swift            // Assembles coordinators; +Intents routes AppIntent by area, +StateUpdates merges state
+├── AI/
+│   └── PipelineTaskAIRefiner.swift   // TaskAIRefining adapter over the AI pipeline
+├── Support/
+│   └── HTTPValidatorConversions.swift // HTTPValidator <-> HTTPValidatorRecord
 ├── Coordinators/
 │   ├── AuthCoordinator.swift         // Device Flow sign-in, token bootstrap, mid-session 401 recovery, sign-out wipe
 │   ├── WorkspaceCoordinator.swift    // Scope selection & epochs; +Sync, +Ranking, +Enrichment, +SyncFailures extensions

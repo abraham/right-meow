@@ -103,12 +103,12 @@ package struct ActivityLogCoreState: Equatable, Sendable {
 }
 
 package struct AppCoreSnapshot: Equatable, Sendable {
-    package let auth: AuthState
-    package let workspace: WorkspaceCoreState
-    package let action: ActionState
-    package let activity: ActivityLogCoreState
-    package let preferences: AppPreferences
-    package let snoozedTasks: [SnoozedTask]
+    package var auth: AuthState
+    package var workspace: WorkspaceCoreState
+    package var action: ActionState
+    package var activity: ActivityLogCoreState
+    package var preferences: AppPreferences
+    package var snoozedTasks: [SnoozedTask]
 
     package init(
         auth: AuthState = .unknown,

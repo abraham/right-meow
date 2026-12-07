@@ -1,25 +1,25 @@
 /// Requests the user makes against GitHub, shared by the UI, AppCore, and GitHubAPI layers.
 /// GitHub's wire encodings (e.g. `"REQUEST_CHANGES"`, `"not_planned"`) live in GitHubAPI.
 
-public enum ReviewEvent: Equatable, Hashable, Sendable {
+package enum ReviewEvent: Equatable, Hashable, Sendable {
     case approve
     case requestChanges
     case comment
 }
 
-public enum IssueStateReason: Equatable, Hashable, Sendable {
+package enum IssueStateReason: Equatable, Hashable, Sendable {
     case completed
     case notPlanned
 }
 
-public struct CopilotIssueAssignment: Equatable, Sendable {
-    public let targetRepo: String
-    public let baseBranch: String?
-    public let customInstructions: String?
-    public let customAgent: String?
-    public let model: String?
+package struct CopilotIssueAssignment: Equatable, Sendable {
+    package let targetRepo: String
+    package let baseBranch: String?
+    package let customInstructions: String?
+    package let customAgent: String?
+    package let model: String?
 
-    public init(
+    package init(
         targetRepo: String,
         baseBranch: String? = nil,
         customInstructions: String? = nil,
@@ -34,14 +34,14 @@ public struct CopilotIssueAssignment: Equatable, Sendable {
     }
 }
 
-public struct StartCopilotTaskRequest: Equatable, Sendable {
-    public let prompt: String
-    public let baseRef: String?
-    public let model: String?
-    public let customAgent: String?
-    public let createPullRequest: Bool
+package struct StartCopilotTaskRequest: Equatable, Sendable {
+    package let prompt: String
+    package let baseRef: String?
+    package let model: String?
+    package let customAgent: String?
+    package let createPullRequest: Bool
 
-    public init(
+    package init(
         prompt: String,
         baseRef: String? = nil,
         model: String? = nil,

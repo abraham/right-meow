@@ -56,14 +56,14 @@ AI/
 ### 3.1 Tiered Capability Model
 
 ```swift
-public enum AICapabilityTier: String, Codable, Sendable {
+package enum AICapabilityTier: String, Codable, Sendable {
     /// Fast, zero-network on-device inference (Apple Foundation Models)
     case onDeviceSimple
     /// Higher-capacity remote inference (Copilot SDK runtime)
     case remoteComplex
 }
 
-public enum AIProviderAvailability: Equatable, Sendable {
+package enum AIProviderAvailability: Equatable, Sendable {
     case available(modelID: String)
     case disabledByUser
     case unsupportedHardwareOrOS(reason: String)
@@ -219,22 +219,22 @@ Because Right Meow ingests public and private GitHub content authored by arbitra
 ## 6. Core Swift Protocol Contracts
 
 ```swift
-public struct AIInferenceRequest<Output: Decodable & Sendable>: Sendable {
-    public let requestID: UUID
-    public let promptID: String            // e.g. "template.v1"
-    public let promptVersion: Int
-    public let requestedTier: AICapabilityTier
-    public let allowTierDowngrade: Bool
-    public let workspaceScope: WorkspaceScope
-    public let containsPrivateRepoData: Bool
-    public let systemInstructions: String
-    public let untrustedPayload: [String: String] // scrubbed & framed before execution
-    public let timeout: Duration
-    public let cacheTTL: TimeInterval?     // nil = do not cache
-    public let validateOutput: @Sendable (Output) -> Result<Output, AIValidationFailure>
+package struct AIInferenceRequest<Output: Decodable & Sendable>: Sendable {
+    package let requestID: UUID
+    package let promptID: String            // e.g. "template.v1"
+    package let promptVersion: Int
+    package let requestedTier: AICapabilityTier
+    package let allowTierDowngrade: Bool
+    package let workspaceScope: WorkspaceScope
+    package let containsPrivateRepoData: Bool
+    package let systemInstructions: String
+    package let untrustedPayload: [String: String] // scrubbed & framed before execution
+    package let timeout: Duration
+    package let cacheTTL: TimeInterval?     // nil = do not cache
+    package let validateOutput: @Sendable (Output) -> Result<Output, AIValidationFailure>
 }
 
-public enum AIExecutionOutcome<Output: Sendable>: Sendable {
+package enum AIExecutionOutcome<Output: Sendable>: Sendable {
     case succeeded(Output, metadata: AIExecutionMetadata)
     case cached(Output, metadata: AIExecutionMetadata)
     case unavailable(AIProviderAvailability)
@@ -242,7 +242,7 @@ public enum AIExecutionOutcome<Output: Sendable>: Sendable {
     case failed(AIExecutionError)
 }
 
-public protocol AIModelProvider: Sendable {
+package protocol AIModelProvider: Sendable {
     var tier: AICapabilityTier { get }
     func availability() async -> AIProviderAvailability
     func generateStructured<Output: Decodable & Sendable>(
@@ -252,7 +252,7 @@ public protocol AIModelProvider: Sendable {
     ) async throws -> RawProviderResponse<Output>
 }
 
-public protocol AIPipelineExecuting: Sendable {
+package protocol AIPipelineExecuting: Sendable {
     func execute<Output: Decodable & Sendable>(
         _ request: AIInferenceRequest<Output>
     ) async -> AIExecutionOutcome<Output>

@@ -1,11 +1,11 @@
-public import Foundation
+package import Foundation
 
-public enum AICapabilityTier: String, Codable, Equatable, Sendable {
+package enum AICapabilityTier: String, Codable, Equatable, Sendable {
     case onDeviceSimple
     case remoteComplex
 }
 
-public enum AIProviderAvailability: Equatable, Sendable {
+package enum AIProviderAvailability: Equatable, Sendable {
     case available(modelID: String)
     case disabledByUser
     case unsupportedHardwareOrOS(reason: String)
@@ -15,33 +15,33 @@ public enum AIProviderAvailability: Equatable, Sendable {
     case unavailable(reason: String)
 }
 
-public struct AIValidationFailure: Error, Equatable, Sendable {
-    public let reason: String
+package struct AIValidationFailure: Error, Equatable, Sendable {
+    package let reason: String
 
-    public init(reason: String) {
+    package init(reason: String) {
         self.reason = reason
     }
 }
 
-public enum AIRejectionReason: Equatable, Sendable {
+package enum AIRejectionReason: Equatable, Sendable {
     case inputBudgetExceeded
     case privacyPolicyDenied
     case validationFailed(String)
 }
 
-public enum AIExecutionError: Error, Equatable, Sendable {
+package enum AIExecutionError: Error, Equatable, Sendable {
     case timedOut
     case cancelled
     case providerError(String)
 }
 
-public struct AIExecutionMetadata: Equatable, Sendable {
-    public let tier: AICapabilityTier
-    public let modelID: String
-    public let durationMilliseconds: Int
-    public let wasCached: Bool
+package struct AIExecutionMetadata: Equatable, Sendable {
+    package let tier: AICapabilityTier
+    package let modelID: String
+    package let durationMilliseconds: Int
+    package let wasCached: Bool
 
-    public init(
+    package init(
         tier: AICapabilityTier,
         modelID: String,
         durationMilliseconds: Int,
@@ -54,21 +54,21 @@ public struct AIExecutionMetadata: Equatable, Sendable {
     }
 }
 
-public struct AIInferenceRequest<Output: Decodable & Sendable>: Sendable {
-    public let requestID: UUID
-    public let promptID: String
-    public let promptVersion: Int
-    public let requestedTier: AICapabilityTier
-    public let allowTierDowngrade: Bool
-    public let workspaceScope: WorkspaceScope
-    public let containsPrivateRepoData: Bool
-    public let systemInstructions: String
-    public let untrustedPayload: [String: String]
-    public let timeout: Duration
-    public let cacheTTL: TimeInterval?
-    public let validateOutput: @Sendable (Output) -> Result<Output, AIValidationFailure>
+package struct AIInferenceRequest<Output: Decodable & Sendable>: Sendable {
+    package let requestID: UUID
+    package let promptID: String
+    package let promptVersion: Int
+    package let requestedTier: AICapabilityTier
+    package let allowTierDowngrade: Bool
+    package let workspaceScope: WorkspaceScope
+    package let containsPrivateRepoData: Bool
+    package let systemInstructions: String
+    package let untrustedPayload: [String: String]
+    package let timeout: Duration
+    package let cacheTTL: TimeInterval?
+    package let validateOutput: @Sendable (Output) -> Result<Output, AIValidationFailure>
 
-    public init(
+    package init(
         requestID: UUID = UUID(),
         promptID: String,
         promptVersion: Int,
@@ -97,7 +97,7 @@ public struct AIInferenceRequest<Output: Decodable & Sendable>: Sendable {
     }
 }
 
-public enum AIExecutionOutcome<Output: Sendable>: Sendable {
+package enum AIExecutionOutcome<Output: Sendable>: Sendable {
     case succeeded(Output, metadata: AIExecutionMetadata)
     case cached(Output, metadata: AIExecutionMetadata)
     case unavailable(AIProviderAvailability)
@@ -105,7 +105,7 @@ public enum AIExecutionOutcome<Output: Sendable>: Sendable {
     case failed(AIExecutionError)
 }
 
-public protocol AIPipelineExecuting: Sendable {
+package protocol AIPipelineExecuting: Sendable {
     func execute<Output: Decodable & Sendable>(
         _ request: AIInferenceRequest<Output>
     ) async -> AIExecutionOutcome<Output>

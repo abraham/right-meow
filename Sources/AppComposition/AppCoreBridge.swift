@@ -1,13 +1,13 @@
 import Foundation
-public import AppCore
-public import UI
+package import AppCore
+package import UI
 import Domain
 import GitHubAPI
 
 /// Actor bridging off-main AppCore snapshots through `DisplaySnapshotMapper` into the `@MainActor` `AppUIStore`,
 /// and routing UI intents back into AppCore.
-public actor AppCoreBridge {
-    public typealias DependencyFactory = @Sendable () async throws -> AppDependencies
+package actor AppCoreBridge {
+    package typealias DependencyFactory = @Sendable () async throws -> AppDependencies
 
     private enum BridgeEvent: Sendable {
         case intent(UIIntent)
@@ -27,24 +27,24 @@ public actor AppCoreBridge {
     private var isReady = false
     private var pendingIntents: [UIIntent] = []
 
-    public init() {
+    package init() {
         let (stream, continuation) = AsyncStream.makeStream(of: BridgeEvent.self)
         self.eventStream = stream
         self.eventContinuation = continuation
     }
 
     /// Intents sent before the container is ready are buffered and handled once startup succeeds.
-    public nonisolated func enqueue(_ intent: UIIntent) {
+    package nonisolated func enqueue(_ intent: UIIntent) {
         eventContinuation.yield(.intent(intent))
     }
 
-    public nonisolated func enqueueLifecycle(_ event: AppLifecycleEvent) {
+    package nonisolated func enqueueLifecycle(_ event: AppLifecycleEvent) {
         eventContinuation.yield(.lifecycle(event))
     }
 
     /// Builds dependencies and starts AppCore. If `makeDependencies` throws (e.g. local storage can't be opened),
     /// the UI shows a recovery screen and `UIIntent.retryStartup` calls it again.
-    public func start(attaching uiStore: AppUIStore, makeDependencies: @escaping DependencyFactory) async {
+    package func start(attaching uiStore: AppUIStore, makeDependencies: @escaping DependencyFactory) async {
         assertNotMainThread()
         guard self.makeDependencies == nil else { return }
         self.uiStore = uiStore
@@ -89,7 +89,7 @@ public actor AppCoreBridge {
         isReady = true
     }
 
-    public func shutdown() async {
+    package func shutdown() async {
         eventContinuation.finish()
         eventWorkerTask?.cancel()
         eventWorkerTask = nil

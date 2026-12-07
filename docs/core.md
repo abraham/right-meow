@@ -159,7 +159,7 @@ Centralizes operational telemetry feeding the toggleable Activity Log sidebar (`
 `UI` never calls infrastructure directly; it communicates exclusively through typed intents and `Sendable` state streams:
 
 ```swift
-public protocol AppCoreDriving: Sendable {
+package protocol AppCoreDriving: Sendable {
     var authStream: AsyncStream<AuthState> { get }
     var workspaceStream: AsyncStream<WorkspaceCoreState> { get }
     var actionStream: AsyncStream<ActionState> { get }

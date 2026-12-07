@@ -1,9 +1,9 @@
-public import Foundation
-public import Domain
-public import GitHubAPI
-public import Storage
+package import Foundation
+package import Domain
+package import GitHubAPI
+package import Storage
 
-public enum SyncTrigger: Equatable, Sendable {
+package enum SyncTrigger: Equatable, Sendable {
     case workspaceSwitch
     case manual
     case background
@@ -12,9 +12,9 @@ public enum SyncTrigger: Equatable, Sendable {
 
 /// Coordinates SWR workspace reads, concurrent isolated GitHub source syncs, ghost-task cleanup,
 /// epoch cancellation, focus-pin & hysteresis stability, and lazy focused-#1 enrichment.
-public actor WorkspaceCoordinator {
-    public typealias NowFunction = @Sendable () -> Date
-    public typealias Observer = @Sendable (WorkspaceCoreState) async -> Void
+package actor WorkspaceCoordinator {
+    package typealias NowFunction = @Sendable () -> Date
+    package typealias Observer = @Sendable (WorkspaceCoreState) async -> Void
 
     static let passiveSwitchHysteresisPoints: Double = 12.0
 
@@ -39,7 +39,7 @@ public actor WorkspaceCoordinator {
     var focusedPRDetails: FocusedPRDetails?
     var focusedDetailTaskID: TaskCanonicalID?
 
-    public init(
+    package init(
         syncClient: any GitHubSyncProviding,
         cacheStore: any GitHubCacheStore,
         validatorStore: any HTTPValidatorStore,
@@ -65,29 +65,29 @@ public actor WorkspaceCoordinator {
         self.observer = observer
     }
 
-    public func setObserver(_ observer: @escaping Observer) {
+    package func setObserver(_ observer: @escaping Observer) {
         self.observer = observer
     }
 
-    public func setFocusPinProvider(_ provider: @escaping @Sendable () async -> Bool) {
+    package func setFocusPinProvider(_ provider: @escaping @Sendable () async -> Bool) {
         self.isFocusPinned = provider
     }
 
-    public func currentState() -> WorkspaceCoreState {
+    package func currentState() -> WorkspaceCoreState {
         assertNotMainThread()
         return state
     }
 
-    public func currentFocusedPRDetails() -> FocusedPRDetails? {
+    package func currentFocusedPRDetails() -> FocusedPRDetails? {
         assertNotMainThread()
         return focusedPRDetails
     }
 
-    public func waitForActiveSync() async {
+    package func waitForActiveSync() async {
         await syncTask?.value
     }
 
-    public func cancelAllWork() {
+    package func cancelAllWork() {
         assertNotMainThread()
         epoch &+= 1
         syncTask?.cancel()
@@ -96,7 +96,7 @@ public actor WorkspaceCoordinator {
         enrichmentTask = nil
     }
 
-    public func resetForSignOutOrAccountSwitch() async {
+    package func resetForSignOutOrAccountSwitch() async {
         assertNotMainThread()
         cancelAllWork()
         currentUserLogin = nil
@@ -107,7 +107,7 @@ public actor WorkspaceCoordinator {
         await observer(state)
     }
 
-    public func updateWorkspaces(_ workspaces: [WorkspaceSummary]) async {
+    package func updateWorkspaces(_ workspaces: [WorkspaceSummary]) async {
         assertNotMainThread()
         state = WorkspaceCoreState(
             activeScope: state.activeScope,
@@ -118,7 +118,7 @@ public actor WorkspaceCoordinator {
         await observer(state)
     }
 
-    public func selectWorkspace(
+    package func selectWorkspace(
         _ scope: WorkspaceScope,
         currentUserLogin: String,
         workspaces: [WorkspaceSummary]? = nil,
@@ -161,7 +161,7 @@ public actor WorkspaceCoordinator {
         }
     }
 
-    public func refresh(trigger: SyncTrigger) async {
+    package func refresh(trigger: SyncTrigger) async {
         assertNotMainThread()
         guard let scope = state.activeScope, let login = currentUserLogin else { return }
 
@@ -206,7 +206,7 @@ public actor WorkspaceCoordinator {
         }
     }
 
-    public func skipFocusedTask() async {
+    package func skipFocusedTask() async {
         assertNotMainThread()
         if case .success(let queue, _) = state.loadState, let focused = queue.focusedTask {
             skippedIDs.insert(focused.item.canonicalID)
@@ -215,7 +215,7 @@ public actor WorkspaceCoordinator {
     }
 
     /// Re-ranks immediately from local SQLite cache + current snoozes/skips (zero network calls).
-    public func rerankLocally(trigger: SyncTrigger = .postAction) async {
+    package func rerankLocally(trigger: SyncTrigger = .postAction) async {
         assertNotMainThread()
         guard let scope = state.activeScope, let login = currentUserLogin else { return }
         let existingRefreshing: Bool
@@ -242,7 +242,7 @@ public actor WorkspaceCoordinator {
         scheduleFocusedEnrichmentIfNeeded(for: state.loadState, expectedEpoch: epoch)
     }
 
-    public func hasActiveCopilotSession() async -> Bool {
+    package func hasActiveCopilotSession() async -> Bool {
         assertNotMainThread()
         guard case .success(let queue, _) = state.loadState else { return false }
         return queue.rankedTasks.contains {
@@ -250,7 +250,7 @@ public actor WorkspaceCoordinator {
         }
     }
 
-    public func earliestSnoozeWakeDate() async -> Date? {
+    package func earliestSnoozeWakeDate() async -> Date? {
         assertNotMainThread()
         guard let scope = state.activeScope else { return nil }
         let snoozes = (try? await userStateStore.activeSnoozes(scope: scope, now: now())) ?? []

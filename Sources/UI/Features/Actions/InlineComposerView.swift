@@ -1,8 +1,8 @@
-public import SwiftUI
-public import Domain
+package import SwiftUI
+package import Domain
 
 /// Screen 9: Inline Comment & PR Review Composer (`docs/design.md`), preserving draft text across `.failed`.
-public struct InlineComposerView: View {
+package struct InlineComposerView: View {
     private let state: InlineComposerState
     private let actionState: ActionState
     private let onModeChange: @MainActor (InlineComposerMode) -> Void
@@ -10,7 +10,7 @@ public struct InlineComposerView: View {
     private let onSubmit: @MainActor () -> Void
     private let onCancel: @MainActor () -> Void
 
-    public init(
+    package init(
         state: InlineComposerState,
         actionState: ActionState,
         onModeChange: @escaping @MainActor (InlineComposerMode) -> Void,
@@ -41,7 +41,7 @@ public struct InlineComposerView: View {
         }
     }
 
-    public var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(state.headerTitle)

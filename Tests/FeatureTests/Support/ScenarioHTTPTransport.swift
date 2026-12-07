@@ -1,13 +1,13 @@
 import Foundation
 import Domain
-public import GitHubAPI
+package import GitHubAPI
 
 /// Programmable, strictly offline `HTTPTransport` for Cucumber vertical-slice scenarios.
-public actor ScenarioHTTPTransport: HTTPTransport {
-    public struct RecordedCall: Equatable, Sendable {
-        public let method: String
-        public let path: String
-        public let bodyText: String
+package actor ScenarioHTTPTransport: HTTPTransport {
+    package struct RecordedCall: Equatable, Sendable {
+        package let method: String
+        package let path: String
+        package let bodyText: String
     }
 
     private var authoredPRNodes: [String] = []
@@ -27,29 +27,29 @@ public actor ScenarioHTTPTransport: HTTPTransport {
     private var holdWorkGate: CheckedContinuation<Void, Never>?
     private var shouldHoldNextWorkRequest = false
 
-    public init() {}
+    package init() {}
 
-    public func addAuthoredPRNode(_ json: String) { authoredPRNodes.append(json) }
-    public func addAssignedPRNode(_ json: String) { assignedPRNodes.append(json) }
-    public func addReviewPRNode(_ json: String) { reviewPRNodes.append(json) }
-    public func addAssignedIssueNode(_ json: String) { assignedIssueNodes.append(json) }
-    public func addMentionedNode(_ json: String) { mentionedNodes.append(json) }
-    public func addGraphQLError(_ json: String) { graphQLErrors.append(json) }
-    public func setNotificationsResponse(_ response: HTTPResponse) { notificationsResponse = response }
-    public func setCopilotTasksResponse(_ response: HTTPResponse) { copilotTasksResponse = response }
-    public func setRepoCapability(repoFullName: String, json: String) {
+    package func addAuthoredPRNode(_ json: String) { authoredPRNodes.append(json) }
+    package func addAssignedPRNode(_ json: String) { assignedPRNodes.append(json) }
+    package func addReviewPRNode(_ json: String) { reviewPRNodes.append(json) }
+    package func addAssignedIssueNode(_ json: String) { assignedIssueNodes.append(json) }
+    package func addMentionedNode(_ json: String) { mentionedNodes.append(json) }
+    package func addGraphQLError(_ json: String) { graphQLErrors.append(json) }
+    package func setNotificationsResponse(_ response: HTTPResponse) { notificationsResponse = response }
+    package func setCopilotTasksResponse(_ response: HTTPResponse) { copilotTasksResponse = response }
+    package func setRepoCapability(repoFullName: String, json: String) {
         repoCapabilityJSONByRepo[repoFullName.lowercased()] = json
     }
-    public func overrideRoute(method: String, pathSuffix: String, response: HTTPResponse) {
+    package func overrideRoute(method: String, pathSuffix: String, response: HTTPResponse) {
         customRouteOverrides.insert((method.uppercased(), pathSuffix, response), at: 0)
     }
 
-    public func enqueueRoute(method: String, pathSuffix: String, responses: [HTTPResponse]) {
+    package func enqueueRoute(method: String, pathSuffix: String, responses: [HTTPResponse]) {
         queuedRoutes.removeAll { $0.method == method.uppercased() && $0.pathSuffix == pathSuffix }
         queuedRoutes.append((method.uppercased(), pathSuffix, responses))
     }
 
-    public func clearWorkNodes() {
+    package func clearWorkNodes() {
         authoredPRNodes.removeAll()
         assignedPRNodes.removeAll()
         reviewPRNodes.removeAll()
@@ -58,21 +58,21 @@ public actor ScenarioHTTPTransport: HTTPTransport {
         graphQLErrors.removeAll()
     }
 
-    public func holdNextWorkQuery() {
+    package func holdNextWorkQuery() {
         shouldHoldNextWorkRequest = true
     }
 
-    public func releaseHeldWorkQuery() {
+    package func releaseHeldWorkQuery() {
         shouldHoldNextWorkRequest = false
         holdWorkGate?.resume()
         holdWorkGate = nil
     }
 
-    public func calls() -> [RecordedCall] {
+    package func calls() -> [RecordedCall] {
         recordedCalls
     }
 
-    public func send(_ request: HTTPRequest) async throws -> HTTPResponse {
+    package func send(_ request: HTTPRequest) async throws -> HTTPResponse {
         let bodyText = String(decoding: request.body ?? Data(), as: UTF8.self)
         recordedCalls.append(RecordedCall(method: request.method.uppercased(), path: request.url.path, bodyText: bodyText))
 

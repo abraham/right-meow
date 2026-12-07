@@ -2,10 +2,10 @@ import Foundation
 
 /// Pure, order-independent canonical deduplicator merging GitHub issues, PRs, notifications,
 /// mentions, and linked Copilot cloud agent sessions while preserving merged `TaskSource` provenance.
-public struct TaskDeduplicator: Sendable {
-    public init() {}
+package struct TaskDeduplicator: Sendable {
+    package init() {}
 
-    public func deduplicate(_ items: [TaskItem]) -> [TaskItem] {
+    package func deduplicate(_ items: [TaskItem]) -> [TaskItem] {
         assertNotMainThread()
         guard !items.isEmpty else { return [] }
 

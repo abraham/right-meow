@@ -1,14 +1,14 @@
-public import SwiftUI
+package import SwiftUI
 
 /// Screen 1: Onboarding & Sign-In (`docs/design.md`).
-public struct OnboardingView: View {
+package struct OnboardingView: View {
     private let onSignIn: () -> Void
 
-    public init(onSignIn: @escaping () -> Void) {
+    package init(onSignIn: @escaping () -> Void) {
         self.onSignIn = onSignIn
     }
 
-    public var body: some View {
+    package var body: some View {
         VStack(spacing: 22) {
             CatMascotView(mood: .curious)
 

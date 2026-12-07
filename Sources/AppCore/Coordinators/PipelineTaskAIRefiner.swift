@@ -1,17 +1,17 @@
 import Foundation
-public import Domain
+package import Domain
 
 /// Concrete `TaskAIRefining` adapter that packages top-K ranked candidates into an
 /// `AIInferenceRequest<[AIRefinement]>` with closed-world ID allowlist & delta clamping
 /// and executes it through `AIPipelineExecuting` (`docs/ai.md`).
-public struct PipelineTaskAIRefiner: TaskAIRefining {
+package struct PipelineTaskAIRefiner: TaskAIRefining {
     private let pipeline: any AIPipelineExecuting
 
-    public init(pipeline: any AIPipelineExecuting) {
+    package init(pipeline: any AIPipelineExecuting) {
         self.pipeline = pipeline
     }
 
-    public func refine(
+    package func refine(
         topCandidates: [RankedTask],
         tier: AICapabilityTier,
         context: RankingContext

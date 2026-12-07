@@ -1,14 +1,14 @@
-public import SwiftUI
+package import SwiftUI
 import Domain
 
-public enum ActionButtonPhase: Equatable, Sendable {
+package enum ActionButtonPhase: Equatable, Sendable {
     case idle
     case submitting(String)
     case succeeded
 }
 
 /// Morphing button representing `.idle`, `.submitting`, and `.succeeded` states while blocking double-submit.
-public struct ActionStateButton: View {
+package struct ActionStateButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.animationsEnabled) private var animationsEnabled
 
@@ -22,7 +22,7 @@ public struct ActionStateButton: View {
     private let isProminent: Bool
     private let action: () -> Void
 
-    public init(
+    package init(
         _ title: String,
         systemImage: String? = nil,
         phase: ActionButtonPhase = .idle,
@@ -36,7 +36,7 @@ public struct ActionStateButton: View {
         self.action = action
     }
 
-    public var body: some View {
+    package var body: some View {
         Group {
             if isProminent {
                 Button(action: triggerIfIdle) { labelContent }

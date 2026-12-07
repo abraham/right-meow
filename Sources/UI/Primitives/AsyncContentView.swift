@@ -1,7 +1,7 @@
-public import SwiftUI
-public import Domain
+package import SwiftUI
+package import Domain
 
-public struct AsyncContentView<
+package struct AsyncContentView<
     Value: Equatable & Sendable,
     Failure: Equatable & Sendable,
     InitialContent: View,
@@ -22,7 +22,7 @@ public struct AsyncContentView<
     private let success: (Value, LoadMetadata) -> SuccessContent
     private let failure: (Failure, Value?, RetryDescriptor) -> FailureContent
 
-    public init(
+    package init(
         state: AsyncState<Value, Failure>,
         @ViewBuilder initial: @escaping () -> InitialContent,
         @ViewBuilder loading: @escaping (String?) -> LoadingContent,
@@ -36,7 +36,7 @@ public struct AsyncContentView<
         self.failure = failure
     }
 
-    public var body: some View {
+    package var body: some View {
         ZStack {
             switch state {
             case .initial:

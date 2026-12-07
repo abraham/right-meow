@@ -1,8 +1,8 @@
-public import SwiftUI
-public import Domain
+package import SwiftUI
+package import Domain
 
 /// Dismissible amber banner surfacing partial API failures, rate limits, SAML SSO notices, or stale-cache retry actions without blocking focus.
-public struct PartialWarningBanner: View {
+package struct PartialWarningBanner: View {
     private let title: String
     private let warnings: [PartialWarning]
     private let retryLabel: String?
@@ -10,7 +10,7 @@ public struct PartialWarningBanner: View {
     private let onDetails: () -> Void
     private let onDismiss: () -> Void
 
-    public init(
+    package init(
         title: String = "Partial results",
         warnings: [PartialWarning],
         retryLabel: String? = nil,
@@ -26,7 +26,7 @@ public struct PartialWarningBanner: View {
         self.onDismiss = onDismiss
     }
 
-    public var body: some View {
+    package var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(Theme.warning)

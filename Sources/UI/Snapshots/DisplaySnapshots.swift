@@ -1,24 +1,24 @@
-public import Foundation
-public import Domain
+package import Foundation
+package import Domain
 
-public struct UIErrorDisplay: Equatable, Sendable {
-    public let title: String
-    public let message: String
+package struct UIErrorDisplay: Equatable, Sendable {
+    package let title: String
+    package let message: String
 
-    public init(title: String, message: String) {
+    package init(title: String, message: String) {
         self.title = title
         self.message = message
     }
 }
 
-public struct ContextBulletSnapshot: Identifiable, Equatable, Sendable {
-    public let id: String
-    public let symbolName: String
-    public let plainText: String
-    public let markdownText: AttributedString?
-    public let tone: ReasonSeverity
+package struct ContextBulletSnapshot: Identifiable, Equatable, Sendable {
+    package let id: String
+    package let symbolName: String
+    package let plainText: String
+    package let markdownText: AttributedString?
+    package let tone: ReasonSeverity
 
-    public init(
+    package init(
         id: String,
         symbolName: String,
         plainText: String,
@@ -33,17 +33,17 @@ public struct ContextBulletSnapshot: Identifiable, Equatable, Sendable {
     }
 }
 
-public struct FocusedTaskDetailInput: Equatable, Sendable {
-    public let headRefName: String?
-    public let baseRefName: String?
-    public let failingCheckNames: [String]
-    public let latestCommentAuthor: String?
-    public let latestCommentBody: String?
-    public let latestCommentUpdatedAt: Date?
-    public let bodyMarkdown: String?
-    public let authorAvatarData: Data?
+package struct FocusedTaskDetailInput: Equatable, Sendable {
+    package let headRefName: String?
+    package let baseRefName: String?
+    package let failingCheckNames: [String]
+    package let latestCommentAuthor: String?
+    package let latestCommentBody: String?
+    package let latestCommentUpdatedAt: Date?
+    package let bodyMarkdown: String?
+    package let authorAvatarData: Data?
 
-    public init(
+    package init(
         headRefName: String? = nil,
         baseRefName: String? = nil,
         failingCheckNames: [String] = [],
@@ -64,29 +64,29 @@ public struct FocusedTaskDetailInput: Equatable, Sendable {
     }
 }
 
-public struct FocusCardSnapshot: Identifiable, Equatable, Sendable {
-    public let id: TaskCanonicalID
-    public let kind: TaskKind
-    public let kindLabel: String
-    public let repositoryFullName: String
-    public let number: Int?
-    public let title: String
-    public let url: URL
-    public let isOpen: Bool
-    public let isDraft: Bool
-    public let relativeUpdatedText: String
-    public let diffSummary: String?
-    public let failingChecksSummary: String?
-    public let copilotState: CopilotSessionState?
-    public let reasons: [RankingReason]
-    public let contextBullets: [ContextBulletSnapshot]
-    public let markdownSnippet: AttributedString?
-    public let sourceLabels: [String]
-    public let hasUnreadNotification: Bool
-    public let authorAvatar: DecodedAvatar?
-    public let aiRationale: String?
+package struct FocusCardSnapshot: Identifiable, Equatable, Sendable {
+    package let id: TaskCanonicalID
+    package let kind: TaskKind
+    package let kindLabel: String
+    package let repositoryFullName: String
+    package let number: Int?
+    package let title: String
+    package let url: URL
+    package let isOpen: Bool
+    package let isDraft: Bool
+    package let relativeUpdatedText: String
+    package let diffSummary: String?
+    package let failingChecksSummary: String?
+    package let copilotState: CopilotSessionState?
+    package let reasons: [RankingReason]
+    package let contextBullets: [ContextBulletSnapshot]
+    package let markdownSnippet: AttributedString?
+    package let sourceLabels: [String]
+    package let hasUnreadNotification: Bool
+    package let authorAvatar: DecodedAvatar?
+    package let aiRationale: String?
 
-    public init(
+    package init(
         id: TaskCanonicalID,
         kind: TaskKind = .issue,
         kindLabel: String,
@@ -131,16 +131,16 @@ public struct FocusCardSnapshot: Identifiable, Equatable, Sendable {
     }
 }
 
-public struct FocusQueueSnapshot: Equatable, Sendable {
-    public let scopeTitle: String
-    public let focusedCard: FocusCardSnapshot?
-    public let totalQueuedCount: Int
-    public let nextUpSummary: String?
-    public let snoozedCount: Int
+package struct FocusQueueSnapshot: Equatable, Sendable {
+    package let scopeTitle: String
+    package let focusedCard: FocusCardSnapshot?
+    package let totalQueuedCount: Int
+    package let nextUpSummary: String?
+    package let snoozedCount: Int
 
-    public var isEmpty: Bool { focusedCard == nil }
+    package var isEmpty: Bool { focusedCard == nil }
 
-    public init(
+    package init(
         scopeTitle: String,
         focusedCard: FocusCardSnapshot?,
         totalQueuedCount: Int,
@@ -155,16 +155,16 @@ public struct FocusQueueSnapshot: Equatable, Sendable {
     }
 }
 
-public struct ActivityEntrySnapshot: Identifiable, Equatable, Sendable {
-    public let id: UUID
-    public let timestampText: String
-    public let categoryLabel: String
-    public let latencyText: String?
-    public let summary: String
-    public let outcome: ActivityOutcome
-    public let redactedDetails: String?
+package struct ActivityEntrySnapshot: Identifiable, Equatable, Sendable {
+    package let id: UUID
+    package let timestampText: String
+    package let categoryLabel: String
+    package let latencyText: String?
+    package let summary: String
+    package let outcome: ActivityOutcome
+    package let redactedDetails: String?
 
-    public init(
+    package init(
         id: UUID,
         timestampText: String,
         categoryLabel: String,
@@ -183,15 +183,15 @@ public struct ActivityEntrySnapshot: Identifiable, Equatable, Sendable {
     }
 }
 
-public struct ActivityLogSnapshot: Equatable, Sendable {
-    public let isVisible: Bool
-    public let filter: ActivityFilter
-    public let entries: [ActivityEntrySnapshot]
-    public let totalEntryCount: Int
-    public let warningOrErrorCount: Int
-    public let maxEntries: Int
+package struct ActivityLogSnapshot: Equatable, Sendable {
+    package let isVisible: Bool
+    package let filter: ActivityFilter
+    package let entries: [ActivityEntrySnapshot]
+    package let totalEntryCount: Int
+    package let warningOrErrorCount: Int
+    package let maxEntries: Int
 
-    public init(
+    package init(
         isVisible: Bool = false,
         filter: ActivityFilter = .all,
         entries: [ActivityEntrySnapshot] = [],
@@ -208,13 +208,13 @@ public struct ActivityLogSnapshot: Equatable, Sendable {
     }
 }
 
-public struct SnoozedTaskInput: Equatable, Sendable {
-    public let id: TaskCanonicalID
-    public let title: String
-    public let scopeTitle: String
-    public let snoozedUntil: Date
+package struct SnoozedTaskInput: Equatable, Sendable {
+    package let id: TaskCanonicalID
+    package let title: String
+    package let scopeTitle: String
+    package let snoozedUntil: Date
 
-    public init(id: TaskCanonicalID, title: String, scopeTitle: String, snoozedUntil: Date) {
+    package init(id: TaskCanonicalID, title: String, scopeTitle: String, snoozedUntil: Date) {
         self.id = id
         self.title = title
         self.scopeTitle = scopeTitle
@@ -222,17 +222,17 @@ public struct SnoozedTaskInput: Equatable, Sendable {
     }
 }
 
-public struct AppDisplaySnapshot: Equatable, Sendable {
-    public let auth: AuthState
-    public let activeScope: WorkspaceScope?
-    public let workspaces: [WorkspaceSummary]
-    public let workspaceState: AsyncState<FocusQueueSnapshot, UIErrorDisplay>
-    public let actionState: ActionState
-    public let activityLog: ActivityLogSnapshot
-    public let preferences: AppPreferences
-    public let snoozedItems: [SnoozedItemDisplay]
+package struct AppDisplaySnapshot: Equatable, Sendable {
+    package let auth: AuthState
+    package let activeScope: WorkspaceScope?
+    package let workspaces: [WorkspaceSummary]
+    package let workspaceState: AsyncState<FocusQueueSnapshot, UIErrorDisplay>
+    package let actionState: ActionState
+    package let activityLog: ActivityLogSnapshot
+    package let preferences: AppPreferences
+    package let snoozedItems: [SnoozedItemDisplay]
 
-    public static let initial = Self(
+    package static let initial = Self(
         auth: .unknown,
         activeScope: nil,
         workspaces: [],
@@ -243,7 +243,7 @@ public struct AppDisplaySnapshot: Equatable, Sendable {
         snoozedItems: []
     )
 
-    public init(
+    package init(
         auth: AuthState,
         activeScope: WorkspaceScope?,
         workspaces: [WorkspaceSummary],
@@ -265,10 +265,10 @@ public struct AppDisplaySnapshot: Equatable, Sendable {
 }
 
 /// Strictly non-@MainActor builder producing pre-formatted, Equatable snapshots for UI rendering.
-public struct DisplaySnapshotBuilder: Sendable {
-    public init() {}
+package struct DisplaySnapshotBuilder: Sendable {
+    package init() {}
 
-    public func buildFocusQueue(
+    package func buildFocusQueue(
         scope: WorkspaceScope,
         rankedTasks: [RankedTask],
         snoozedCount: Int,
@@ -289,7 +289,7 @@ public struct DisplaySnapshotBuilder: Sendable {
         )
     }
 
-    public func buildActivityLog(
+    package func buildActivityLog(
         isVisible: Bool,
         filter: ActivityFilter,
         entries: [ActivityEntry],
@@ -321,7 +321,7 @@ public struct DisplaySnapshotBuilder: Sendable {
         )
     }
 
-    public func buildSnoozedItems(
+    package func buildSnoozedItems(
         _ inputs: [SnoozedTaskInput],
         now: Date = Date()
     ) -> [SnoozedItemDisplay] {
@@ -340,7 +340,7 @@ public struct DisplaySnapshotBuilder: Sendable {
 
     // MARK: - Off-Main Formatting Helpers
 
-    public func formatActivityTimestamp(_ date: Date, calendar: Calendar = .current) -> String {
+    package func formatActivityTimestamp(_ date: Date, calendar: Calendar = .current) -> String {
         assertNotMainThread()
         let comps = calendar.dateComponents([.hour, .minute, .second], from: date)
         let hour = comps.hour ?? 0
@@ -353,7 +353,7 @@ public struct DisplaySnapshotBuilder: Sendable {
         value < 10 ? "0\(value)" : "\(value)"
     }
 
-    public func formatRemainingTime(until target: Date, relativeTo now: Date) -> String {
+    package func formatRemainingTime(until target: Date, relativeTo now: Date) -> String {
         assertNotMainThread()
         let seconds = Int(max(target.timeIntervalSince(now), 0))
         if seconds < 60 { return "<1m" }
@@ -369,7 +369,7 @@ public struct DisplaySnapshotBuilder: Sendable {
         return remainingHours > 0 ? "\(days)d \(remainingHours)h" : "\(days)d"
     }
 
-    public func formatRelativeTime(_ date: Date, relativeTo now: Date) -> String {
+    package func formatRelativeTime(_ date: Date, relativeTo now: Date) -> String {
         assertNotMainThread()
         let seconds = Int(max(now.timeIntervalSince(date), 0))
         if seconds < 5 { return "just now" }
@@ -382,13 +382,13 @@ public struct DisplaySnapshotBuilder: Sendable {
         return "\(days)d ago"
     }
 
-    public func formatDiffSummary(additions: Int?, deletions: Int?) -> String? {
+    package func formatDiffSummary(additions: Int?, deletions: Int?) -> String? {
         assertNotMainThread()
         guard let additions, let deletions else { return nil }
         return "+\(additions) / -\(deletions)"
     }
 
-    public func formatFailingChecksSummary(_ names: [String]) -> String? {
+    package func formatFailingChecksSummary(_ names: [String]) -> String? {
         assertNotMainThread()
         guard !names.isEmpty else { return nil }
         if names.count <= 3 {
@@ -398,7 +398,7 @@ public struct DisplaySnapshotBuilder: Sendable {
         return "\(head) +\(names.count - 3) more"
     }
 
-    public func parseMarkdownSnippet(_ raw: String, maxLength: Int = 500) -> AttributedString {
+    package func parseMarkdownSnippet(_ raw: String, maxLength: Int = 500) -> AttributedString {
         assertNotMainThread()
         let normalized = raw
             .replacingOccurrences(of: "\r\n", with: "\n")

@@ -1,11 +1,11 @@
-public import Foundation
-public import Domain
+package import Foundation
+package import Domain
 import GRDB
 
 // MARK: - GitHubCacheStore: workspaces, repo capabilities, delegation pickers, and purge
 
 extension GitHubCacheDatabase {
-    public func saveWorkspaces(_ workspaces: [WorkspaceSummary], syncedAt: Date) async throws {
+    package func saveWorkspaces(_ workspaces: [WorkspaceSummary], syncedAt: Date) async throws {
         assertNotMainThread()
         let epoch = syncedAt.timeIntervalSince1970
         try await writer.write { db in
@@ -34,7 +34,7 @@ extension GitHubCacheDatabase {
         }
     }
 
-    public func loadWorkspaces() async throws -> [WorkspaceSummary] {
+    package func loadWorkspaces() async throws -> [WorkspaceSummary] {
         assertNotMainThread()
         return try await writer.read { db in
             let rows = try Row.fetchAll(db, sql: "SELECT * FROM workspaces ORDER BY kind DESC, login COLLATE NOCASE ASC")
@@ -54,7 +54,7 @@ extension GitHubCacheDatabase {
         }
     }
 
-    public func loadRepoCapability(repoFullName: String, now: Date) async throws -> RepoCapability? {
+    package func loadRepoCapability(repoFullName: String, now: Date) async throws -> RepoCapability? {
         assertNotMainThread()
         let key = repoFullName.lowercased()
         let nowEpoch = now.timeIntervalSince1970
@@ -90,7 +90,7 @@ extension GitHubCacheDatabase {
         }
     }
 
-    public func saveRepoCapability(_ capability: RepoCapability, checkedAt: Date, expiresAt: Date) async throws {
+    package func saveRepoCapability(_ capability: RepoCapability, checkedAt: Date, expiresAt: Date) async throws {
         assertNotMainThread()
         let encoder = JSONEncoder()
         let agentsJSON = (try? encoder.encode(capability.customAgents)).flatMap { String(data: $0, encoding: .utf8) }
@@ -123,7 +123,7 @@ extension GitHubCacheDatabase {
         }
     }
 
-    public func saveRepoBranches(repoFullName: String, branches: [String], expiresAt: Date) async throws {
+    package func saveRepoBranches(repoFullName: String, branches: [String], expiresAt: Date) async throws {
         assertNotMainThread()
         let branchesJSON = (try? JSONEncoder().encode(branches)).flatMap { String(data: $0, encoding: .utf8) }
         try await writer.write { db in
@@ -138,7 +138,7 @@ extension GitHubCacheDatabase {
         }
     }
 
-    public func loadWorkspaceRepositories(scope: WorkspaceScope) async throws -> [RepositorySummary] {
+    package func loadWorkspaceRepositories(scope: WorkspaceScope) async throws -> [RepositorySummary] {
         assertNotMainThread()
         return try await writer.read { db in
             let rows = try Row.fetchAll(
@@ -167,7 +167,7 @@ extension GitHubCacheDatabase {
         }
     }
 
-    public func replaceWorkspaceRepositories(scope: WorkspaceScope, repos: [RepositorySummary], fetchedAt: Date) async throws {
+    package func replaceWorkspaceRepositories(scope: WorkspaceScope, repos: [RepositorySummary], fetchedAt: Date) async throws {
         assertNotMainThread()
         let epoch = fetchedAt.timeIntervalSince1970
         try await writer.write { db in
@@ -193,7 +193,7 @@ extension GitHubCacheDatabase {
         }
     }
 
-    public func cachedAccountLogin() async throws -> String? {
+    package func cachedAccountLogin() async throws -> String? {
         assertNotMainThread()
         return try await writer.read { db in
             if let login = try String.fetchOne(db, sql: "SELECT account_login FROM cached_entities LIMIT 1") {
@@ -203,7 +203,7 @@ extension GitHubCacheDatabase {
         }
     }
 
-    public func purgeAllCachedData() async throws {
+    package func purgeAllCachedData() async throws {
         assertNotMainThread()
         try await writer.write { db in
             try db.execute(sql: """

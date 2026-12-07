@@ -205,7 +205,7 @@ Every write action requires explicit user invocation (with UI confirmation for c
 All HTTP, GraphQL, and transport failures normalize into a single actionable enum:
 
 ```swift
-public enum GitHubAPIError: Error, Equatable, Sendable {
+package enum GitHubAPIError: Error, Equatable, Sendable {
     /// HTTP 401 — token expired, revoked, or malformed
     case unauthorized(message: String)
     /// HTTP 403 with X-GitHub-SSO header or GraphQL FORBIDDEN SAML message
@@ -236,17 +236,17 @@ GitHub signals SAML SSO authorization requirements in two ways that `GitHubReque
 
 ---
 
-## 7. Swift Protocol Boundaries (`GitHubAPI` Public Surface)
+## 7. Swift Protocol Boundaries (`GitHubAPI` Package Surface)
 
 ```swift
-public protocol GitHubAuthProviding: Sendable {
+package protocol GitHubAuthProviding: Sendable {
     func requestDeviceCode() async throws -> DeviceCodeChallenge
     func pollForAccessToken(deviceCode: String, interval: TimeInterval) async throws -> OAuthTokenResult
     func fetchAuthenticatedUser(token: String) async throws -> AuthenticatedUser
     func fetchOrganizations() async throws -> [WorkspaceSummary]
 }
 
-public protocol GitHubSyncProviding: Sendable {
+package protocol GitHubSyncProviding: Sendable {
     func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
     func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<[NormalizedNotification]>
     func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<[NormalizedCopilotTask]>
@@ -256,7 +256,7 @@ public protocol GitHubSyncProviding: Sendable {
     func fetchRepoBranches(owner: String, repo: String, validator: HTTPValidator?) async throws -> ConditionalResponse<[String]>
 }
 
-public protocol GitHubActionProviding: Sendable {
+package protocol GitHubActionProviding: Sendable {
     func postComment(owner: String, repo: String, number: Int, body: String) async throws -> CreatedComment
     func updateIssueState(owner: String, repo: String, number: Int, state: IssueState, reason: IssueStateReason?) async throws
     func updatePullRequestState(owner: String, repo: String, number: Int, state: PRState) async throws

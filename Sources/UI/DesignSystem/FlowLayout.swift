@@ -1,16 +1,16 @@
-public import SwiftUI
+package import SwiftUI
 
 /// Wrapping horizontal flow layout so badges and action buttons reflow cleanly at narrow window widths.
-public struct FlowLayout: Layout {
-    public var horizontalSpacing: CGFloat
-    public var verticalSpacing: CGFloat
+package struct FlowLayout: Layout {
+    package var horizontalSpacing: CGFloat
+    package var verticalSpacing: CGFloat
 
-    public init(horizontalSpacing: CGFloat = 8, verticalSpacing: CGFloat = 8) {
+    package init(horizontalSpacing: CGFloat = 8, verticalSpacing: CGFloat = 8) {
         self.horizontalSpacing = horizontalSpacing
         self.verticalSpacing = verticalSpacing
     }
 
-    public func sizeThatFits(
+    package func sizeThatFits(
         proposal: ProposedViewSize,
         subviews: Subviews,
         cache: inout ()
@@ -20,7 +20,7 @@ public struct FlowLayout: Layout {
         return result.size
     }
 
-    public func placeSubviews(
+    package func placeSubviews(
         in bounds: CGRect,
         proposal: ProposedViewSize,
         subviews: Subviews,

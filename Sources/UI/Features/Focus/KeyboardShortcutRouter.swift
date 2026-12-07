@@ -1,18 +1,18 @@
-public import Foundation
-public import Domain
+package import Foundation
+package import Domain
 
-public enum TriageShortcutKey: Equatable, Hashable, Sendable {
+package enum TriageShortcutKey: Equatable, Hashable, Sendable {
     case character(String)
     case rightArrow
     case escape
 }
 
-public struct ShortcutRoutingContext: Equatable, Sendable {
-    public let isEditingText: Bool
-    public let hasOpenOverlayOrComposer: Bool
-    public let focusedCard: FocusCardSnapshot?
+package struct ShortcutRoutingContext: Equatable, Sendable {
+    package let isEditingText: Bool
+    package let hasOpenOverlayOrComposer: Bool
+    package let focusedCard: FocusCardSnapshot?
 
-    public init(
+    package init(
         isEditingText: Bool,
         hasOpenOverlayOrComposer: Bool,
         focusedCard: FocusCardSnapshot?
@@ -23,7 +23,7 @@ public struct ShortcutRoutingContext: Equatable, Sendable {
     }
 }
 
-public enum TriageShortcutCommand: Equatable, Sendable {
+package enum TriageShortcutCommand: Equatable, Sendable {
     case openOnGitHub(URL)
     case openComposer(InlineComposerMode)
     case markNotificationRead(TaskCanonicalID)
@@ -35,8 +35,8 @@ public enum TriageShortcutCommand: Equatable, Sendable {
 
 /// Pure, deterministic keyboard shortcut router implementing `docs/design.md` §2.
 /// Automatically suppresses single-key triage shortcuts whenever any text field has focus.
-public enum KeyboardShortcutRouter {
-    public static func resolve(
+package enum KeyboardShortcutRouter {
+    package static func resolve(
         key: TriageShortcutKey,
         hasCommandOrControl: Bool,
         context: ShortcutRoutingContext

@@ -1,16 +1,16 @@
-public import Foundation
-public import Domain
+package import Foundation
+package import Domain
 
-public struct AppConfiguration: Equatable, Sendable {
+package struct AppConfiguration: Equatable, Sendable {
     /// Public GitHub OAuth Device Flow Client ID for Right Meow (no client secret is used).
-    public static let defaultOAuthClientID = "Ov23ctLPYoMlc3t2I4pm"
+    package static let defaultOAuthClientID = "Ov23ctLPYoMlc3t2I4pm"
 
-    public let oauthClientID: String
-    public let appVersion: String
-    public let isUITesting: Bool
-    public let enableBackgroundPolling: Bool
+    package let oauthClientID: String
+    package let appVersion: String
+    package let isUITesting: Bool
+    package let enableBackgroundPolling: Bool
 
-    public init(
+    package init(
         oauthClientID: String,
         appVersion: String = "0.1.0",
         isUITesting: Bool = false,
@@ -23,7 +23,7 @@ public struct AppConfiguration: Equatable, Sendable {
     }
 }
 
-public enum AppLifecycleEvent: Equatable, Sendable {
+package enum AppLifecycleEvent: Equatable, Sendable {
     case didBecomeActive
     case didResignActive
     case didWakeFromSleep
@@ -31,7 +31,7 @@ public enum AppLifecycleEvent: Equatable, Sendable {
     case willTerminate
 }
 
-public enum AppIntent: Equatable, Sendable {
+package enum AppIntent: Equatable, Sendable {
     case startDeviceSignIn
     case cancelSignIn
     case copyDeviceCode

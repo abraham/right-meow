@@ -1,25 +1,25 @@
-public import Foundation
+package import Foundation
 
-public struct TaskCanonicalID: Codable, Equatable, Hashable, Comparable, Sendable {
-    public let rawValue: String
+package struct TaskCanonicalID: Codable, Equatable, Hashable, Comparable, Sendable {
+    package let rawValue: String
 
-    public init(_ rawValue: String) {
+    package init(_ rawValue: String) {
         self.rawValue = rawValue
     }
 
-    public static func < (lhs: Self, rhs: Self) -> Bool {
+    package static func < (lhs: Self, rhs: Self) -> Bool {
         lhs.rawValue < rhs.rawValue
     }
 }
 
-public enum TaskKind: String, Codable, Equatable, Hashable, Sendable {
+package enum TaskKind: String, Codable, Equatable, Hashable, Sendable {
     case pullRequest
     case issue
     case copilotSession
     case notificationOnly
 }
 
-public enum NotificationReason: String, Codable, Equatable, Hashable, Sendable {
+package enum NotificationReason: String, Codable, Equatable, Hashable, Sendable {
     case reviewRequested = "review_requested"
     case mention
     case assign
@@ -31,7 +31,7 @@ public enum NotificationReason: String, Codable, Equatable, Hashable, Sendable {
     case other
 }
 
-public enum TaskSource: Codable, Equatable, Hashable, Sendable {
+package enum TaskSource: Codable, Equatable, Hashable, Sendable {
     case assignedIssue
     case authoredPR
     case assignedPR
@@ -42,40 +42,40 @@ public enum TaskSource: Codable, Equatable, Hashable, Sendable {
     case copilotAgentTask(taskID: String)
 }
 
-public enum SignalAvailability<Value: Equatable & Sendable>: Equatable, Sendable {
+package enum SignalAvailability<Value: Equatable & Sendable>: Equatable, Sendable {
     case known(Value)
     case unknown(reason: String)
 }
 
-public enum MergeableState: String, Codable, Equatable, Sendable {
+package enum MergeableState: String, Codable, Equatable, Sendable {
     case clean
     case conflicting
     case behind
     case blocked
 }
 
-public enum ChecksRollup: Equatable, Sendable {
+package enum ChecksRollup: Equatable, Sendable {
     case passing
     case failing(count: Int)
     case pending
 }
 
-public enum ReviewDecision: String, Codable, Equatable, Sendable {
+package enum ReviewDecision: String, Codable, Equatable, Sendable {
     case approved
     case changesRequested
     case reviewRequired
 }
 
-public struct PRHealth: Equatable, Sendable {
-    public let isDraft: Bool
-    public let mergeableState: SignalAvailability<MergeableState>
-    public let checksState: SignalAvailability<ChecksRollup>
-    public let reviewDecision: SignalAvailability<ReviewDecision>
-    public let hasUnresolvedReviewThreads: SignalAvailability<Bool>
-    public let additions: Int?
-    public let deletions: Int?
+package struct PRHealth: Equatable, Sendable {
+    package let isDraft: Bool
+    package let mergeableState: SignalAvailability<MergeableState>
+    package let checksState: SignalAvailability<ChecksRollup>
+    package let reviewDecision: SignalAvailability<ReviewDecision>
+    package let hasUnresolvedReviewThreads: SignalAvailability<Bool>
+    package let additions: Int?
+    package let deletions: Int?
 
-    public init(
+    package init(
         isDraft: Bool,
         mergeableState: SignalAvailability<MergeableState>,
         checksState: SignalAvailability<ChecksRollup>,
@@ -94,7 +94,7 @@ public struct PRHealth: Equatable, Sendable {
     }
 }
 
-public enum CopilotSessionState: String, Codable, Equatable, Sendable {
+package enum CopilotSessionState: String, Codable, Equatable, Sendable {
     case queued
     case inProgress = "in_progress"
     case waitingForUser = "waiting_for_user"
@@ -106,30 +106,30 @@ public enum CopilotSessionState: String, Codable, Equatable, Sendable {
     case unknown
 }
 
-public struct TaskItem: Identifiable, Equatable, Sendable {
-    public var id: TaskCanonicalID { canonicalID }
-    public let canonicalID: TaskCanonicalID
-    public let repoOwner: String
-    public let repoName: String
-    public let kind: TaskKind
-    public let number: Int?
-    public let title: String
-    public let url: URL
-    public let authorLogin: String
-    public let isAuthorBot: Bool
-    public let sources: Set<TaskSource>
-    public let isOpen: Bool
-    public let updatedAt: Date
-    public let lastHumanActivityAt: Date?
-    public let lastActivityByCurrentUser: Bool
-    public let prHealth: PRHealth?
-    public let copilotState: CopilotSessionState?
-    public let linkedPRNumber: Int?
-    public let linkedIssueNumber: Int?
-    public let notificationThreadID: String?
-    public let snoozeExpiredAt: Date?
+package struct TaskItem: Identifiable, Equatable, Sendable {
+    package var id: TaskCanonicalID { canonicalID }
+    package let canonicalID: TaskCanonicalID
+    package let repoOwner: String
+    package let repoName: String
+    package let kind: TaskKind
+    package let number: Int?
+    package let title: String
+    package let url: URL
+    package let authorLogin: String
+    package let isAuthorBot: Bool
+    package let sources: Set<TaskSource>
+    package let isOpen: Bool
+    package let updatedAt: Date
+    package let lastHumanActivityAt: Date?
+    package let lastActivityByCurrentUser: Bool
+    package let prHealth: PRHealth?
+    package let copilotState: CopilotSessionState?
+    package let linkedPRNumber: Int?
+    package let linkedIssueNumber: Int?
+    package let notificationThreadID: String?
+    package let snoozeExpiredAt: Date?
 
-    public init(
+    package init(
         canonicalID: TaskCanonicalID,
         repoOwner: String,
         repoName: String,
@@ -174,7 +174,7 @@ public struct TaskItem: Identifiable, Equatable, Sendable {
     }
 }
 
-public enum SignalCategory: String, Codable, Equatable, Sendable {
+package enum SignalCategory: String, Codable, Equatable, Sendable {
     case copilot
     case prBlocker
     case review
@@ -186,13 +186,13 @@ public enum SignalCategory: String, Codable, Equatable, Sendable {
     case time
 }
 
-public struct ScoreComponent: Equatable, Sendable {
-    public let signalID: String
-    public let delta: Double
-    public let explanation: String
-    public let category: SignalCategory
+package struct ScoreComponent: Equatable, Sendable {
+    package let signalID: String
+    package let delta: Double
+    package let explanation: String
+    package let category: SignalCategory
 
-    public init(signalID: String, delta: Double, explanation: String, category: SignalCategory) {
+    package init(signalID: String, delta: Double, explanation: String, category: SignalCategory) {
         self.signalID = signalID
         self.delta = delta
         self.explanation = explanation
@@ -200,35 +200,35 @@ public struct ScoreComponent: Equatable, Sendable {
     }
 }
 
-public enum ReasonSeverity: String, Codable, Equatable, Sendable {
+package enum ReasonSeverity: String, Codable, Equatable, Sendable {
     case critical
     case high
     case normal
     case info
 }
 
-public struct RankingReason: Equatable, Sendable {
-    public let badgeText: String
-    public let severity: ReasonSeverity
-    public let signalID: String
+package struct RankingReason: Equatable, Sendable {
+    package let badgeText: String
+    package let severity: ReasonSeverity
+    package let signalID: String
 
-    public init(badgeText: String, severity: ReasonSeverity, signalID: String) {
+    package init(badgeText: String, severity: ReasonSeverity, signalID: String) {
         self.badgeText = badgeText
         self.severity = severity
         self.signalID = signalID
     }
 }
 
-public struct RankedTask: Identifiable, Equatable, Sendable {
-    public var id: TaskCanonicalID { item.canonicalID }
-    public let item: TaskItem
-    public let deterministicScore: Double
-    public let finalScore: Double
-    public let components: [ScoreComponent]
-    public let reasons: [RankingReason]
-    public let aiAnnotation: AIAnnotation?
+package struct RankedTask: Identifiable, Equatable, Sendable {
+    package var id: TaskCanonicalID { item.canonicalID }
+    package let item: TaskItem
+    package let deterministicScore: Double
+    package let finalScore: Double
+    package let components: [ScoreComponent]
+    package let reasons: [RankingReason]
+    package let aiAnnotation: AIAnnotation?
 
-    public init(
+    package init(
         item: TaskItem,
         deterministicScore: Double,
         finalScore: Double? = nil,
@@ -245,21 +245,21 @@ public struct RankedTask: Identifiable, Equatable, Sendable {
     }
 }
 
-public enum RankingPreset: String, Codable, Equatable, CaseIterable, Sendable {
+package enum RankingPreset: String, Codable, Equatable, CaseIterable, Sendable {
     case balanced
     case unblockTeam
     case shipMyPRs
     case inboxTriage
 }
 
-public struct RankingPolicy: Codable, Equatable, Sendable {
-    public var preset: RankingPreset
-    public var prioritizePRBlockers: Bool
-    public var prioritizeCopilotSessions: Bool
-    public var boostMentionsAndReviews: Bool
-    public var includeDraftPRs: Bool
+package struct RankingPolicy: Codable, Equatable, Sendable {
+    package var preset: RankingPreset
+    package var prioritizePRBlockers: Bool
+    package var prioritizeCopilotSessions: Bool
+    package var boostMentionsAndReviews: Bool
+    package var includeDraftPRs: Bool
 
-    public static let balanced = Self(
+    package static let balanced = Self(
         preset: .balanced,
         prioritizePRBlockers: true,
         prioritizeCopilotSessions: true,
@@ -267,7 +267,7 @@ public struct RankingPolicy: Codable, Equatable, Sendable {
         includeDraftPRs: true
     )
 
-    public init(
+    package init(
         preset: RankingPreset = .balanced,
         prioritizePRBlockers: Bool = true,
         prioritizeCopilotSessions: Bool = true,
@@ -282,14 +282,14 @@ public struct RankingPolicy: Codable, Equatable, Sendable {
     }
 }
 
-public struct RankingContext: Equatable, Sendable {
-    public let currentUserLogin: String
-    public let scope: WorkspaceScope
-    public let now: Date
-    public let snoozedIDs: Set<TaskCanonicalID>
-    public let skippedIDs: Set<TaskCanonicalID>
+package struct RankingContext: Equatable, Sendable {
+    package let currentUserLogin: String
+    package let scope: WorkspaceScope
+    package let now: Date
+    package let snoozedIDs: Set<TaskCanonicalID>
+    package let skippedIDs: Set<TaskCanonicalID>
 
-    public init(
+    package init(
         currentUserLogin: String,
         scope: WorkspaceScope,
         now: Date,
@@ -304,7 +304,7 @@ public struct RankingContext: Equatable, Sendable {
     }
 }
 
-public protocol TaskPrioritizing: Sendable {
+package protocol TaskPrioritizing: Sendable {
     func rank(
         items: [TaskItem],
         context: RankingContext,

@@ -1,12 +1,12 @@
 import Foundation
 
-public enum WorkspaceScope: Codable, Equatable, Hashable, Sendable {
+package enum WorkspaceScope: Codable, Equatable, Hashable, Sendable {
     /// Only repositories owned by the authenticated user.
     case personal(ownerLogin: String)
     /// Only repositories owned by the selected GitHub organization.
     case organization(login: String)
 
-    public var ownerLogin: String {
+    package var ownerLogin: String {
         switch self {
         case .personal(let ownerLogin):
             ownerLogin
@@ -15,7 +15,7 @@ public enum WorkspaceScope: Codable, Equatable, Hashable, Sendable {
         }
     }
 
-    public var displayTitle: String {
+    package var displayTitle: String {
         switch self {
         case .personal(let ownerLogin):
             "Personal (\(ownerLogin))"
@@ -24,7 +24,7 @@ public enum WorkspaceScope: Codable, Equatable, Hashable, Sendable {
         }
     }
 
-    public var scopeKey: String {
+    package var scopeKey: String {
         switch self {
         case .personal(let ownerLogin):
             "personal:\(ownerLogin.lowercased())"
@@ -33,25 +33,25 @@ public enum WorkspaceScope: Codable, Equatable, Hashable, Sendable {
         }
     }
 
-    public func matches(repoOwner: String) -> Bool {
+    package func matches(repoOwner: String) -> Bool {
         repoOwner.caseInsensitiveCompare(ownerLogin) == .orderedSame
     }
 }
 
-public enum WorkspaceSSOStatus: String, Codable, Equatable, Sendable {
+package enum WorkspaceSSOStatus: String, Codable, Equatable, Sendable {
     case ok
     case ssoRequired
     case forbidden
 }
 
-public struct WorkspaceSummary: Identifiable, Equatable, Hashable, Sendable {
-    public var id: String { scope.scopeKey }
-    public let scope: WorkspaceScope
-    public let displayName: String?
-    public let queuedCount: Int
-    public let ssoStatus: WorkspaceSSOStatus
+package struct WorkspaceSummary: Identifiable, Equatable, Hashable, Sendable {
+    package var id: String { scope.scopeKey }
+    package let scope: WorkspaceScope
+    package let displayName: String?
+    package let queuedCount: Int
+    package let ssoStatus: WorkspaceSSOStatus
 
-    public init(
+    package init(
         scope: WorkspaceScope,
         displayName: String? = nil,
         queuedCount: Int = 0,

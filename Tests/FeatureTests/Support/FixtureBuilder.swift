@@ -1,8 +1,8 @@
 import Foundation
 
 /// Fluent, secret-free JSON fixture builders for Cucumber scenarios.
-public enum FixtureBuilder {
-    public static func graphQLPRNode(
+package enum FixtureBuilder {
+    package static func graphQLPRNode(
         owner: String,
         repo: String,
         number: Int,
@@ -65,7 +65,7 @@ public enum FixtureBuilder {
         """
     }
 
-    public static func graphQLIssueNode(
+    package static func graphQLIssueNode(
         owner: String,
         repo: String,
         number: Int,
@@ -88,7 +88,7 @@ public enum FixtureBuilder {
         """
     }
 
-    public static func workspaceWorkGraphQLJSON(
+    package static func workspaceWorkGraphQLJSON(
         authoredPRs: [String] = [],
         assignedPRs: [String] = [],
         reviewRequestedPRs: [String] = [],
@@ -111,11 +111,11 @@ public enum FixtureBuilder {
         """
     }
 
-    public static func copilotTasksEnvelopeJSON(tasks: [String]) -> String {
+    package static func copilotTasksEnvelopeJSON(tasks: [String]) -> String {
         "{\"tasks\":[\(tasks.joined(separator: ","))]}"
     }
 
-    public static func copilotTaskJSON(
+    package static func copilotTaskJSON(
         id: String,
         owner: String,
         repo: String,
@@ -139,7 +139,7 @@ public enum FixtureBuilder {
         """
     }
 
-    public static func repoCopilotCapabilityJSON(
+    package static func repoCopilotCapabilityJSON(
         copilotAvailable: Bool,
         defaultBranch: String = "main",
         customAgents: [String] = []

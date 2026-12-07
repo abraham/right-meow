@@ -1,12 +1,12 @@
 import Foundation
-public import Domain
+package import Domain
 
 /// Actor-isolated, suite-scoped UserDefaults preferences store (off-main).
-public actor UserDefaultsPreferencesStore: PreferencesStore {
+package actor UserDefaultsPreferencesStore: PreferencesStore {
     private let suiteName: String?
     private let storageKey = "preferences.payload.v1"
 
-    public init(suiteName: String? = "com.abraham.right-meow") {
+    package init(suiteName: String? = "com.abraham.right-meow") {
         self.suiteName = suiteName
     }
 
@@ -17,7 +17,7 @@ public actor UserDefaultsPreferencesStore: PreferencesStore {
         return .standard
     }
 
-    public func load() async -> AppPreferences {
+    package func load() async -> AppPreferences {
         assertNotMainThread()
         guard let data = makeDefaults().data(forKey: storageKey),
               let decoded = try? JSONDecoder().decode(AppPreferences.self, from: data)
@@ -28,7 +28,7 @@ public actor UserDefaultsPreferencesStore: PreferencesStore {
     }
 
     @discardableResult
-    public func update(_ mutate: @Sendable (inout AppPreferences) -> Void) async -> AppPreferences {
+    package func update(_ mutate: @Sendable (inout AppPreferences) -> Void) async -> AppPreferences {
         assertNotMainThread()
         var current = await load()
         mutate(&current)
@@ -39,7 +39,7 @@ public actor UserDefaultsPreferencesStore: PreferencesStore {
         return current
     }
 
-    public func resetToDefaults() async {
+    package func resetToDefaults() async {
         assertNotMainThread()
         makeDefaults().removeObject(forKey: storageKey)
     }

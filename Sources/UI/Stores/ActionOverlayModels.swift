@@ -1,13 +1,13 @@
-public import Foundation
-public import Domain
+package import Foundation
+package import Domain
 
-public enum InlineComposerMode: String, CaseIterable, Equatable, Sendable {
+package enum InlineComposerMode: String, CaseIterable, Equatable, Sendable {
     case commentOnly = "Comment Only"
     case approve = "Approve"
     case requestChanges = "Request Changes"
 
     /// Review event submitted when this mode is used on a pull request.
-    public var reviewEvent: ReviewEvent {
+    package var reviewEvent: ReviewEvent {
         switch self {
         case .commentOnly: .comment
         case .approve: .approve
@@ -16,11 +16,11 @@ public enum InlineComposerMode: String, CaseIterable, Equatable, Sendable {
     }
 }
 
-public enum CloseReasonOption: String, CaseIterable, Equatable, Sendable {
+package enum CloseReasonOption: String, CaseIterable, Equatable, Sendable {
     case completed = "Completed"
     case notPlanned = "Not planned"
 
-    public var issueStateReason: IssueStateReason {
+    package var issueStateReason: IssueStateReason {
         switch self {
         case .completed: .completed
         case .notPlanned: .notPlanned
@@ -28,14 +28,14 @@ public enum CloseReasonOption: String, CaseIterable, Equatable, Sendable {
     }
 }
 
-public struct InlineComposerState: Equatable, Sendable {
-    public let taskID: TaskCanonicalID
-    public let headerTitle: String
-    public let isPR: Bool
-    public var mode: InlineComposerMode
-    public var draftText: String
+package struct InlineComposerState: Equatable, Sendable {
+    package let taskID: TaskCanonicalID
+    package let headerTitle: String
+    package let isPR: Bool
+    package var mode: InlineComposerMode
+    package var draftText: String
 
-    public init(
+    package init(
         taskID: TaskCanonicalID,
         headerTitle: String,
         isPR: Bool,
@@ -49,7 +49,7 @@ public struct InlineComposerState: Equatable, Sendable {
         self.draftText = draftText
     }
 
-    public var canSubmit: Bool {
+    package var canSubmit: Bool {
         if mode == .approve {
             return true
         }
@@ -57,16 +57,16 @@ public struct InlineComposerState: Equatable, Sendable {
     }
 }
 
-public struct CloseReopenConfirmationState: Equatable, Sendable {
-    public let taskID: TaskCanonicalID
-    public let kind: TaskKind
-    public let number: Int?
-    public let title: String
-    public let repositoryFullName: String
-    public let isClosing: Bool
-    public var issueCloseReason: CloseReasonOption
+package struct CloseReopenConfirmationState: Equatable, Sendable {
+    package let taskID: TaskCanonicalID
+    package let kind: TaskKind
+    package let number: Int?
+    package let title: String
+    package let repositoryFullName: String
+    package let isClosing: Bool
+    package var issueCloseReason: CloseReasonOption
 
-    public init(
+    package init(
         taskID: TaskCanonicalID,
         kind: TaskKind,
         number: Int?,
@@ -84,47 +84,47 @@ public struct CloseReopenConfirmationState: Equatable, Sendable {
         self.issueCloseReason = issueCloseReason
     }
 
-    public var actionVerb: String { isClosing ? "Close" : "Reopen" }
-    public var entityWord: String { kind == .pullRequest ? "PR" : "Issue" }
-    public var heading: String {
+    package var actionVerb: String { isClosing ? "Close" : "Reopen" }
+    package var entityWord: String { kind == .pullRequest ? "PR" : "Issue" }
+    package var heading: String {
         let numText = number.map { " #\($0)" } ?? ""
         return "\(actionVerb) \(entityWord)\(numText)?"
     }
-    public var confirmButtonTitle: String { "\(actionVerb) \(entityWord)" }
+    package var confirmButtonTitle: String { "\(actionVerb) \(entityWord)" }
 }
 
-public struct UndoReopenToastState: Equatable, Sendable {
-    public let taskID: TaskCanonicalID
-    public let message: String
+package struct UndoReopenToastState: Equatable, Sendable {
+    package let taskID: TaskCanonicalID
+    package let message: String
 
-    public init(taskID: TaskCanonicalID, message: String) {
+    package init(taskID: TaskCanonicalID, message: String) {
         self.taskID = taskID
         self.message = message
     }
 }
 
-public enum CopilotDelegationMode: Equatable, Hashable, Sendable {
+package enum CopilotDelegationMode: Equatable, Hashable, Sendable {
     case assignIssue(issueNumber: Int)
     case standaloneTask
 }
 
-public enum CopilotDelegationAvailability: Equatable, Sendable {
+package enum CopilotDelegationAvailability: Equatable, Sendable {
     case checking
     case available
     case unavailable(repoFullName: String, settingsURL: URL)
     case failed(repoFullName: String, message: String)
 }
 
-public struct CopilotDelegationSubmission: Equatable, Sendable {
-    public let taskID: TaskCanonicalID?
-    public let mode: CopilotDelegationMode
-    public let targetRepository: String
-    public let baseBranch: String
-    public let model: String?
-    public let customAgent: String?
-    public let instructionsOrPrompt: String
+package struct CopilotDelegationSubmission: Equatable, Sendable {
+    package let taskID: TaskCanonicalID?
+    package let mode: CopilotDelegationMode
+    package let targetRepository: String
+    package let baseBranch: String
+    package let model: String?
+    package let customAgent: String?
+    package let instructionsOrPrompt: String
 
-    public init(
+    package init(
         taskID: TaskCanonicalID?,
         mode: CopilotDelegationMode,
         targetRepository: String,
@@ -143,8 +143,8 @@ public struct CopilotDelegationSubmission: Equatable, Sendable {
     }
 }
 
-public struct CopilotDelegationSheetState: Equatable, Sendable {
-    public static let curatedModels: [String] = [
+package struct CopilotDelegationSheetState: Equatable, Sendable {
+    package static let curatedModels: [String] = [
         "", // Auto (default)
         "claude-sonnet-4.6",
         "claude-opus-4.6",
@@ -152,22 +152,22 @@ public struct CopilotDelegationSheetState: Equatable, Sendable {
         "gpt-5.3-codex",
     ]
 
-    public let taskID: TaskCanonicalID?
-    public let issueNumber: Int?
-    public var mode: CopilotDelegationMode
-    public var targetRepository: String
-    public var availableRepositories: [String]
-    public var baseBranch: String
-    public var availableBranches: [String]
-    public var selectedModel: String
-    public var customAgent: String
-    public var availableCustomAgents: [String]
-    public var instructionsOrPrompt: String
-    public var isConfirmed: Bool
-    public var availability: CopilotDelegationAvailability
-    public var isLoadingRepositories: Bool
+    package let taskID: TaskCanonicalID?
+    package let issueNumber: Int?
+    package var mode: CopilotDelegationMode
+    package var targetRepository: String
+    package var availableRepositories: [String]
+    package var baseBranch: String
+    package var availableBranches: [String]
+    package var selectedModel: String
+    package var customAgent: String
+    package var availableCustomAgents: [String]
+    package var instructionsOrPrompt: String
+    package var isConfirmed: Bool
+    package var availability: CopilotDelegationAvailability
+    package var isLoadingRepositories: Bool
 
-    public init(
+    package init(
         taskID: TaskCanonicalID? = nil,
         issueNumber: Int? = nil,
         mode: CopilotDelegationMode = .standaloneTask,
@@ -199,14 +199,14 @@ public struct CopilotDelegationSheetState: Equatable, Sendable {
         self.isLoadingRepositories = isLoadingRepositories
     }
 
-    public var hasValidRepositoryFormat: Bool {
+    package var hasValidRepositoryFormat: Bool {
         let parts = targetRepository
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .split(separator: "/", maxSplits: 1)
         return parts.count == 2 && !parts[0].isEmpty && !parts[1].isEmpty
     }
 
-    public var canSubmit: Bool {
+    package var canSubmit: Bool {
         guard availability == .available, isConfirmed else { return false }
         guard hasValidRepositoryFormat else { return false }
         switch mode {
@@ -217,7 +217,7 @@ public struct CopilotDelegationSheetState: Equatable, Sendable {
         }
     }
 
-    public func makeSubmission() -> CopilotDelegationSubmission {
+    package func makeSubmission() -> CopilotDelegationSubmission {
         let cleanedModel = selectedModel.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanedAgent = customAgent.trimmingCharacters(in: .whitespacesAndNewlines)
         return CopilotDelegationSubmission(
@@ -232,13 +232,13 @@ public struct CopilotDelegationSheetState: Equatable, Sendable {
     }
 }
 
-public enum SnoozePreset: String, CaseIterable, Equatable, Sendable {
+package enum SnoozePreset: String, CaseIterable, Equatable, Sendable {
     case oneHour
     case laterToday
     case tomorrowMorning
     case nextWeek
 
-    public var title: String {
+    package var title: String {
         switch self {
         case .oneHour: "Snooze for 1 hour"
         case .laterToday: "Later today (4:00 PM)"
@@ -247,7 +247,7 @@ public enum SnoozePreset: String, CaseIterable, Equatable, Sendable {
         }
     }
 
-    public func targetDate(from now: Date, calendar: Calendar = .current) -> Date {
+    package func targetDate(from now: Date, calendar: Calendar = .current) -> Date {
         switch self {
         case .oneHour:
             return now.addingTimeInterval(3_600)
@@ -276,13 +276,13 @@ public enum SnoozePreset: String, CaseIterable, Equatable, Sendable {
     }
 }
 
-public struct SnoozedItemDisplay: Identifiable, Equatable, Sendable {
-    public let id: TaskCanonicalID
-    public let title: String
-    public let scopeTitle: String
-    public let remainingText: String
+package struct SnoozedItemDisplay: Identifiable, Equatable, Sendable {
+    package let id: TaskCanonicalID
+    package let title: String
+    package let scopeTitle: String
+    package let remainingText: String
 
-    public init(id: TaskCanonicalID, title: String, scopeTitle: String, remainingText: String) {
+    package init(id: TaskCanonicalID, title: String, scopeTitle: String, remainingText: String) {
         self.id = id
         self.title = title
         self.scopeTitle = scopeTitle

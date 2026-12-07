@@ -1,14 +1,14 @@
-public import Foundation
-public import Domain
-public import GitHubAPI
-public import Storage
+package import Foundation
+package import Domain
+package import GitHubAPI
+package import Storage
 
 /// Coordinates all v1 in-app GitHub and local actions with single-flight protection,
 /// zero auto-retries on mutations, immediate write-through cache patches, ETag invalidation,
 /// redacted activity logging, and draft-preserving failure states.
-public actor ActionCoordinator {
-    public typealias NowFunction = @Sendable () -> Date
-    public typealias Observer = @Sendable (ActionState) async -> Void
+package actor ActionCoordinator {
+    package typealias NowFunction = @Sendable () -> Date
+    package typealias Observer = @Sendable (ActionState) async -> Void
 
     private let actionClient: any GitHubActionProviding
     private let syncClient: any GitHubSyncProviding
@@ -24,7 +24,7 @@ public actor ActionCoordinator {
     private var state: ActionState = .idle
     private var isSubmitting = false
 
-    public init(
+    package init(
         actionClient: any GitHubActionProviding,
         syncClient: any GitHubSyncProviding,
         cacheStore: any GitHubCacheStore,
@@ -48,21 +48,21 @@ public actor ActionCoordinator {
         self.observer = observer
     }
 
-    public func setObserver(_ observer: @escaping Observer) {
+    package func setObserver(_ observer: @escaping Observer) {
         self.observer = observer
     }
 
-    public func currentState() -> ActionState {
+    package func currentState() -> ActionState {
         assertNotMainThread()
         return state
     }
 
-    public func isFocusPinned() -> Bool {
+    package func isFocusPinned() -> Bool {
         assertNotMainThread()
         return state.isFocusPinned
     }
 
-    public func resetToIdle() async {
+    package func resetToIdle() async {
         assertNotMainThread()
         state = .idle
         await observer(state)
@@ -70,7 +70,7 @@ public actor ActionCoordinator {
 
     // MARK: - GitHub Write Actions
 
-    public func postComment(task: TaskItem, scope: WorkspaceScope, body: String, primarySignalID: String? = nil) async {
+    package func postComment(task: TaskItem, scope: WorkspaceScope, body: String, primarySignalID: String? = nil) async {
         assertNotMainThread()
         guard !isSubmitting, let number = task.number else { return }
         isSubmitting = true
@@ -101,7 +101,7 @@ public actor ActionCoordinator {
         }
     }
 
-    public func submitPRReview(
+    package func submitPRReview(
         task: TaskItem,
         scope: WorkspaceScope,
         event: ReviewEvent,
@@ -152,7 +152,7 @@ public actor ActionCoordinator {
         }
     }
 
-    public func closeOrReopen(
+    package func closeOrReopen(
         task: TaskItem,
         scope: WorkspaceScope,
         isClosing: Bool,
@@ -221,7 +221,7 @@ public actor ActionCoordinator {
         }
     }
 
-    public func markNotificationRead(task: TaskItem, scope: WorkspaceScope, primarySignalID: String? = nil) async {
+    package func markNotificationRead(task: TaskItem, scope: WorkspaceScope, primarySignalID: String? = nil) async {
         assertNotMainThread()
         guard !isSubmitting, let threadID = task.notificationThreadID else { return }
         isSubmitting = true
@@ -247,7 +247,7 @@ public actor ActionCoordinator {
         }
     }
 
-    public func prepareCopilotDelegation(owner: String, repo: String) async throws -> RepoCapability {
+    package func prepareCopilotDelegation(owner: String, repo: String) async throws -> RepoCapability {
         assertNotMainThread()
         let fullName = "\(owner)/\(repo)".lowercased()
         let current = now()
@@ -296,7 +296,7 @@ public actor ActionCoordinator {
         return fetched
     }
 
-    public func loadWorkspaceRepositories(
+    package func loadWorkspaceRepositories(
         scope: WorkspaceScope,
         fallbackRepositories: [String] = []
     ) async -> [String] {
@@ -340,7 +340,7 @@ public actor ActionCoordinator {
         return merged
     }
 
-    public func assignIssueToCopilot(
+    package func assignIssueToCopilot(
         task: TaskItem,
         scope: WorkspaceScope,
         assignment: CopilotIssueAssignment,
@@ -390,7 +390,7 @@ public actor ActionCoordinator {
         }
     }
 
-    public func startStandaloneCopilotTask(
+    package func startStandaloneCopilotTask(
         owner: String,
         repo: String,
         scope: WorkspaceScope,
@@ -444,7 +444,7 @@ public actor ActionCoordinator {
 
     // MARK: - Local Actions
 
-    public func snooze(task: TaskItem, scope: WorkspaceScope, until: Date, primarySignalID: String? = nil) async {
+    package func snooze(task: TaskItem, scope: WorkspaceScope, until: Date, primarySignalID: String? = nil) async {
         assertNotMainThread()
         let current = now()
         do {
@@ -478,7 +478,7 @@ public actor ActionCoordinator {
         await onPostActionAdvance()
     }
 
-    public func unsnooze(canonicalID: TaskCanonicalID) async {
+    package func unsnooze(canonicalID: TaskCanonicalID) async {
         assertNotMainThread()
         do {
             try await userStateStore.unsnooze(canonicalID: canonicalID)
@@ -502,7 +502,7 @@ public actor ActionCoordinator {
         await onPostActionAdvance()
     }
 
-    public func unsnoozeAll() async {
+    package func unsnoozeAll() async {
         assertNotMainThread()
         let snoozed: [SnoozedTask]
         do {
@@ -542,7 +542,7 @@ public actor ActionCoordinator {
     // MARK: - Local Failures
 
     /// Surfaces a request that failed validation before reaching GitHub as a failed, non-retryable action.
-    public func rejectInvalidRequest(summary: String, message: String, preservedDraft: String?) async {
+    package func rejectInvalidRequest(summary: String, message: String, preservedDraft: String?) async {
         await reportLocalFailure(
             summary: summary,
             message: message,
@@ -554,7 +554,7 @@ public actor ActionCoordinator {
 
     /// Surfaces a failure with no GitHub request behind it (local storage, Keychain, system I/O) as a failed action
     /// and an Activity Log error, so it is never silently dropped.
-    public func reportLocalFailure(
+    package func reportLocalFailure(
         summary: String,
         message: String,
         action: String,

@@ -66,21 +66,21 @@ Every refresh flows through a clean, testable 7-stage pipeline:
 All prioritization logic operates on pure value types in `Domain`:
 
 ```swift
-public enum WorkspaceScope: Hashable, Sendable {
+package enum WorkspaceScope: Hashable, Sendable {
     /// Only repositories where owner.login == currentUser.login (case-insensitive)
     case personal(ownerLogin: String)
     /// Only repositories owned by the selected GitHub organization
     case organization(login: String)
 }
 
-public enum TaskKind: Hashable, Sendable {
+package enum TaskKind: Hashable, Sendable {
     case pullRequest
     case issue
     case copilotSession
     case notificationOnly // e.g., Discussions, Releases, or unresolvable subjects
 }
 
-public enum TaskSource: Hashable, Sendable {
+package enum TaskSource: Hashable, Sendable {
     case assignedIssue
     case authoredPR
     case assignedPR
@@ -91,22 +91,22 @@ public enum TaskSource: Hashable, Sendable {
     case copilotAgentTask(taskID: String)
 }
 
-public enum SignalAvailability<Value: Equatable & Sendable>: Equatable, Sendable {
+package enum SignalAvailability<Value: Equatable & Sendable>: Equatable, Sendable {
     case known(Value)
     case unknown(reason: String) // e.g., rate-limited, SSO-blocked, not yet enriched
 }
 
-public struct PRHealth: Equatable, Sendable {
-    public let isDraft: Bool
-    public let mergeableState: SignalAvailability<MergeableState> // .clean, .conflicting, .behind, .blocked
-    public let checksState: SignalAvailability<ChecksRollup>      // .passing, .failing(count:), .pending
-    public let reviewDecision: SignalAvailability<ReviewDecision> // .approved, .changesRequested, .reviewRequired
-    public let hasUnresolvedReviewThreads: SignalAvailability<Bool>
-    public let additions: Int?
-    public let deletions: Int?
+package struct PRHealth: Equatable, Sendable {
+    package let isDraft: Bool
+    package let mergeableState: SignalAvailability<MergeableState> // .clean, .conflicting, .behind, .blocked
+    package let checksState: SignalAvailability<ChecksRollup>      // .passing, .failing(count:), .pending
+    package let reviewDecision: SignalAvailability<ReviewDecision> // .approved, .changesRequested, .reviewRequired
+    package let hasUnresolvedReviewThreads: SignalAvailability<Bool>
+    package let additions: Int?
+    package let deletions: Int?
 }
 
-public enum CopilotSessionState: String, Equatable, Sendable {
+package enum CopilotSessionState: String, Equatable, Sendable {
     case queued
     case inProgress = "in_progress"
     case waitingForUser = "waiting_for_user"
@@ -117,57 +117,57 @@ public enum CopilotSessionState: String, Equatable, Sendable {
     case cancelled
 }
 
-public struct TaskItem: Identifiable, Equatable, Sendable {
-    public let canonicalID: TaskCanonicalID // e.g. repoFullName + kind + number, or copilotTaskID
-    public let repoOwner: String
-    public let repoName: String
-    public let kind: TaskKind
-    public let number: Int?
-    public let title: String
-    public let url: URL
-    public let authorLogin: String
-    public let isAuthorBot: Bool
-    public let sources: Set<TaskSource>
-    public let isOpen: Bool
-    public let updatedAt: Date
-    public let lastHumanActivityAt: Date?
-    public let lastActivityByCurrentUser: Bool
-    public let prHealth: PRHealth?
-    public let copilotState: CopilotSessionState?
-    public let linkedPRNumber: Int?
-    public let linkedIssueNumber: Int?
-    public let notificationThreadID: String?
-    public let snoozeExpiredAt: Date? // non-nil if recently woken from a local snooze
+package struct TaskItem: Identifiable, Equatable, Sendable {
+    package let canonicalID: TaskCanonicalID // e.g. repoFullName + kind + number, or copilotTaskID
+    package let repoOwner: String
+    package let repoName: String
+    package let kind: TaskKind
+    package let number: Int?
+    package let title: String
+    package let url: URL
+    package let authorLogin: String
+    package let isAuthorBot: Bool
+    package let sources: Set<TaskSource>
+    package let isOpen: Bool
+    package let updatedAt: Date
+    package let lastHumanActivityAt: Date?
+    package let lastActivityByCurrentUser: Bool
+    package let prHealth: PRHealth?
+    package let copilotState: CopilotSessionState?
+    package let linkedPRNumber: Int?
+    package let linkedIssueNumber: Int?
+    package let notificationThreadID: String?
+    package let snoozeExpiredAt: Date? // non-nil if recently woken from a local snooze
 }
 ```
 
 ### Engine Output & Protocols
 
 ```swift
-public struct ScoreComponent: Equatable, Sendable {
-    public let signalID: String        // stable identifier, e.g. "pr.merge_conflict"
-    public let delta: Double           // signed point contribution
-    public let explanation: String     // concise human-readable label for inspector/UI
-    public let category: SignalCategory
+package struct ScoreComponent: Equatable, Sendable {
+    package let signalID: String        // stable identifier, e.g. "pr.merge_conflict"
+    package let delta: Double           // signed point contribution
+    package let explanation: String     // concise human-readable label for inspector/UI
+    package let category: SignalCategory
 }
 
-public struct RankingReason: Equatable, Sendable {
-    public let badgeText: String       // e.g. "Merge conflict", "Copilot waiting for you"
-    public let severity: Severity      // .critical, .high, .normal, .info
-    public let signalID: String
+package struct RankingReason: Equatable, Sendable {
+    package let badgeText: String       // e.g. "Merge conflict", "Copilot waiting for you"
+    package let severity: Severity      // .critical, .high, .normal, .info
+    package let signalID: String
 }
 
-public struct RankedTask: Identifiable, Equatable, Sendable {
-    public var id: TaskCanonicalID { item.canonicalID }
-    public let item: TaskItem
-    public let deterministicScore: Double
-    public let finalScore: Double
-    public let components: [ScoreComponent]
-    public let reasons: [RankingReason] // top 1–3 reasons ordered by impact
-    public let aiAnnotation: AIAnnotation?
+package struct RankedTask: Identifiable, Equatable, Sendable {
+    package var id: TaskCanonicalID { item.canonicalID }
+    package let item: TaskItem
+    package let deterministicScore: Double
+    package let finalScore: Double
+    package let components: [ScoreComponent]
+    package let reasons: [RankingReason] // top 1–3 reasons ordered by impact
+    package let aiAnnotation: AIAnnotation?
 }
 
-public protocol TaskPrioritizing: Sendable {
+package protocol TaskPrioritizing: Sendable {
     func rank(
         items: [TaskItem],
         context: RankingContext,
@@ -178,7 +178,7 @@ public protocol TaskPrioritizing: Sendable {
 /// Feature adapter sitting in AppCore that constructs a typed `AIInferenceRequest<[AIRefinement]>`
 /// (with closed-world candidate ID allowlist & delta clamping) and executes it via `AIPipelineExecuting`
 /// defined in `ai.md`.
-public protocol TaskAIRefining: Sendable {
+package protocol TaskAIRefining: Sendable {
     func refine(
         topCandidates: [RankedTask],
         tier: AICapabilityTier,

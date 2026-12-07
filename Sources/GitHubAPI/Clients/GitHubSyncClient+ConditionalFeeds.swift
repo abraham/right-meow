@@ -1,10 +1,10 @@
 import Foundation
-public import Domain
+package import Domain
 
 // MARK: - Conditional REST feeds: GET /notifications and GET /agents/tasks
 
 extension GitHubSyncClient {
-    public func fetchNotifications(
+    package func fetchNotifications(
         validator: HTTPValidator?
     ) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> {
         assertNotMainThread()
@@ -83,7 +83,7 @@ extension GitHubSyncClient {
 
     // MARK: - REST GET /agents/tasks (Copilot Cloud Agent Sessions)
 
-    public func fetchCopilotTasks(
+    package func fetchCopilotTasks(
         scope: WorkspaceScope,
         validator: HTTPValidator?
     ) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> {

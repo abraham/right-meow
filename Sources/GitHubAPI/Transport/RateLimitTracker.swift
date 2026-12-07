@@ -1,13 +1,13 @@
-public import Foundation
+package import Foundation
 
-public struct RateLimitSnapshot: Equatable, Sendable {
-    public let resource: String
-    public let limit: Int?
-    public let remaining: Int
-    public let resetAt: Date?
-    public let lastCost: Int?
+package struct RateLimitSnapshot: Equatable, Sendable {
+    package let resource: String
+    package let limit: Int?
+    package let remaining: Int
+    package let resetAt: Date?
+    package let lastCost: Int?
 
-    public init(
+    package init(
         resource: String,
         limit: Int? = nil,
         remaining: Int,
@@ -23,12 +23,12 @@ public struct RateLimitSnapshot: Equatable, Sendable {
 }
 
 /// Actor tracking REST (`X-RateLimit-*`) and GraphQL (`rateLimit`) budgets across resources.
-public actor RateLimitTracker {
+package actor RateLimitTracker {
     private var budgets: [String: RateLimitSnapshot] = [:]
 
-    public init() {}
+    package init() {}
 
-    public func recordRESTHeaders(_ headers: [String: String], now: Date = Date()) {
+    package func recordRESTHeaders(_ headers: [String: String], now: Date = Date()) {
         guard let remainingStr = Self.header("X-RateLimit-Remaining", in: headers),
               let remaining = Int(remainingStr)
         else {
@@ -53,7 +53,7 @@ public actor RateLimitTracker {
         )
     }
 
-    public func recordGraphQL(cost: Int?, remaining: Int, resetAt: Date?) {
+    package func recordGraphQL(cost: Int?, remaining: Int, resetAt: Date?) {
         budgets["graphql"] = RateLimitSnapshot(
             resource: "graphql",
             limit: budgets["graphql"]?.limit,
@@ -63,11 +63,11 @@ public actor RateLimitTracker {
         )
     }
 
-    public func snapshot(for resource: String) -> RateLimitSnapshot? {
+    package func snapshot(for resource: String) -> RateLimitSnapshot? {
         budgets[resource.lowercased()]
     }
 
-    public func isLowBudget(resource: String, threshold: Int = 100) -> Bool {
+    package func isLowBudget(resource: String, threshold: Int = 100) -> Bool {
         guard let snap = budgets[resource.lowercased()] else { return false }
         return snap.remaining < threshold
     }

@@ -1,16 +1,16 @@
-public import Foundation
-public import Domain
+package import Foundation
+package import Domain
 
-public struct SnoozedTask: Identifiable, Equatable, Sendable {
-    public var id: TaskCanonicalID { canonicalID }
-    public let canonicalID: TaskCanonicalID
-    public let scope: WorkspaceScope
-    public let title: String
-    public let snoozedAt: Date
-    public let snoozedUntil: Date
-    public let wokenAt: Date?
+package struct SnoozedTask: Identifiable, Equatable, Sendable {
+    package var id: TaskCanonicalID { canonicalID }
+    package let canonicalID: TaskCanonicalID
+    package let scope: WorkspaceScope
+    package let title: String
+    package let snoozedAt: Date
+    package let snoozedUntil: Date
+    package let wokenAt: Date?
 
-    public init(
+    package init(
         canonicalID: TaskCanonicalID,
         scope: WorkspaceScope,
         title: String,
@@ -27,7 +27,7 @@ public struct SnoozedTask: Identifiable, Equatable, Sendable {
     }
 }
 
-public enum DiagnosticEvent: String, Sendable {
+package enum DiagnosticEvent: String, Sendable {
     case shownAsTop
     case acted
     case skipped
@@ -36,7 +36,7 @@ public enum DiagnosticEvent: String, Sendable {
 
 /// Identifies one cached sync slice (`entity_sources`, `source_sync_state`, `http_validators`).
 /// Raw values are persisted in SQLite and must not change.
-public enum SourceKind: String, CaseIterable, Equatable, Sendable {
+package enum SourceKind: String, CaseIterable, Equatable, Sendable {
     case authoredPR = "authored_pr"
     case assignedPR = "assigned_pr"
     case reviewRequested = "review_requested"
@@ -50,20 +50,20 @@ public enum SourceKind: String, CaseIterable, Equatable, Sendable {
     case repoBranches = "repo_branches"
 }
 
-public struct HTTPValidatorRecord: Equatable, Sendable {
-    public let cacheKey: String
-    public let scopeKey: String
-    public let sourceKind: SourceKind
-    public let requestFingerprint: String
-    public let etag: String?
-    public let lastModified: String?
-    public let pollIntervalSeconds: Int?
-    public let fetchedAt: Date
-    public let nextEligibleAt: Date
-    public let rateLimitRemaining: Int?
-    public let rateLimitResetAt: Date?
+package struct HTTPValidatorRecord: Equatable, Sendable {
+    package let cacheKey: String
+    package let scopeKey: String
+    package let sourceKind: SourceKind
+    package let requestFingerprint: String
+    package let etag: String?
+    package let lastModified: String?
+    package let pollIntervalSeconds: Int?
+    package let fetchedAt: Date
+    package let nextEligibleAt: Date
+    package let rateLimitRemaining: Int?
+    package let rateLimitResetAt: Date?
 
-    public init(
+    package init(
         cacheKey: String,
         scopeKey: String,
         sourceKind: SourceKind,
@@ -90,7 +90,7 @@ public struct HTTPValidatorRecord: Equatable, Sendable {
     }
 }
 
-public enum SourceSyncStatus: String, Codable, Equatable, Sendable {
+package enum SourceSyncStatus: String, Codable, Equatable, Sendable {
     case ok
     case rateLimited = "rate_limited"
     case ssoRequired = "sso_required"
@@ -98,17 +98,17 @@ public enum SourceSyncStatus: String, Codable, Equatable, Sendable {
     case error
 }
 
-public struct SourceSyncMetadata: Equatable, Sendable {
-    public let status: SourceSyncStatus
-    public let attemptedAt: Date
-    public let succeededAt: Date?
-    public let nextRetryAt: Date?
-    public let httpStatus: Int?
-    public let errorMessage: String?
-    public let pagesFetched: Int
-    public let isTruncated: Bool
+package struct SourceSyncMetadata: Equatable, Sendable {
+    package let status: SourceSyncStatus
+    package let attemptedAt: Date
+    package let succeededAt: Date?
+    package let nextRetryAt: Date?
+    package let httpStatus: Int?
+    package let errorMessage: String?
+    package let pagesFetched: Int
+    package let isTruncated: Bool
 
-    public init(
+    package init(
         status: SourceSyncStatus = .ok,
         attemptedAt: Date = Date(),
         succeededAt: Date? = nil,
@@ -129,31 +129,31 @@ public struct SourceSyncMetadata: Equatable, Sendable {
     }
 }
 
-public struct WorkspaceCacheSnapshot: Equatable, Sendable {
-    public let items: [TaskItem]
-    public let partialWarnings: [PartialWarning]
-    public let lastUpdated: Date?
+package struct WorkspaceCacheSnapshot: Equatable, Sendable {
+    package let items: [TaskItem]
+    package let partialWarnings: [PartialWarning]
+    package let lastUpdated: Date?
 
-    public init(items: [TaskItem] = [], partialWarnings: [PartialWarning] = [], lastUpdated: Date? = nil) {
+    package init(items: [TaskItem] = [], partialWarnings: [PartialWarning] = [], lastUpdated: Date? = nil) {
         self.items = items
         self.partialWarnings = partialWarnings
         self.lastUpdated = lastUpdated
     }
 }
 
-public enum ArtifactKind: String, Codable, Equatable, Sendable {
+package enum ArtifactKind: String, Codable, Equatable, Sendable {
     case markdownBody = "markdown_body"
     case commentThread = "comment_thread"
     case prChecksDetail = "pr_checks_detail"
     case avatar
 }
 
-public enum SystemIOError: Error, Equatable, Sendable {
+package enum SystemIOError: Error, Equatable, Sendable {
     case disallowedURLScheme(String?)
     case openFailed(URL)
 }
 
-public enum CacheMutationPatch: Equatable, Sendable {
+package enum CacheMutationPatch: Equatable, Sendable {
     case markNotificationRead(canonicalID: TaskCanonicalID, scope: WorkspaceScope)
     case setOpenState(canonicalID: TaskCanonicalID, isOpen: Bool, updatedAt: Date)
     case markReviewed(canonicalID: TaskCanonicalID, scope: WorkspaceScope, decision: ReviewDecision, updatedAt: Date)
@@ -161,7 +161,7 @@ public enum CacheMutationPatch: Equatable, Sendable {
     case recordCopilotAssigned(canonicalID: TaskCanonicalID, scope: WorkspaceScope, taskID: String, updatedAt: Date)
 }
 
-public protocol GitHubCacheStore: Sendable {
+package protocol GitHubCacheStore: Sendable {
     func loadWorkspaceSnapshot(scope: WorkspaceScope) async throws -> WorkspaceCacheSnapshot
     func applySourceSync(
         accountLogin: String,
@@ -192,14 +192,14 @@ public protocol GitHubCacheStore: Sendable {
     func purgeAllCachedData() async throws
 }
 
-public protocol HTTPValidatorStore: Sendable {
+package protocol HTTPValidatorStore: Sendable {
     func validator(for cacheKey: String) async throws -> HTTPValidatorRecord?
     func upsert(_ validator: HTTPValidatorRecord) async throws
     func invalidate(scope: WorkspaceScope, sourceKind: SourceKind) async throws
     func purgeAll() async throws
 }
 
-public protocol ArtifactBlobStore: Sendable {
+package protocol ArtifactBlobStore: Sendable {
     func readBlob(key: String, now: Date) async throws -> Data?
     func writeBlob(
         _ data: Data,
@@ -212,7 +212,7 @@ public protocol ArtifactBlobStore: Sendable {
     func purgeAll() async throws
 }
 
-public protocol UserStateStore: Sendable {
+package protocol UserStateStore: Sendable {
     func activeSnoozes(scope: WorkspaceScope, now: Date) async throws -> [SnoozedTask]
     func allActiveSnoozes(now: Date) async throws -> [SnoozedTask]
     func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date, now: Date) async throws
@@ -220,29 +220,29 @@ public protocol UserStateStore: Sendable {
     func recordRankingDiagnostic(signalID: String, event: DiagnosticEvent, now: Date) async throws
 }
 
-public protocol ActivityLogStore: Sendable {
+package protocol ActivityLogStore: Sendable {
     func append(_ entry: ActivityEntry) async
     func recentEntries(filter: ActivityFilter, limit: Int) async throws -> [ActivityEntry]
     func clearAll() async throws
 }
 
-public protocol TokenStore: Sendable {
+package protocol TokenStore: Sendable {
     func loadSession() async throws -> AuthSession?
     func saveSession(_ session: AuthSession) async throws
     func clearSession() async throws
 }
 
-public protocol PreferencesStore: Sendable {
+package protocol PreferencesStore: Sendable {
     func load() async -> AppPreferences
     @discardableResult
     func update(_ mutate: @Sendable (inout AppPreferences) -> Void) async -> AppPreferences
     func resetToDefaults() async
 }
 
-public protocol URLOpening: Sendable {
+package protocol URLOpening: Sendable {
     func openExternalURL(_ url: URL) async throws
 }
 
-public protocol ClipboardCopying: Sendable {
+package protocol ClipboardCopying: Sendable {
     func copyString(_ value: String) async
 }

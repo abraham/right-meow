@@ -1,12 +1,12 @@
-public import Foundation
+package import Foundation
 import Domain
 
 /// Shared authenticated HTTP executor injecting GitHub headers, bounded read retries, rate-limit tracking,
 /// SAML SSO detection, and sanitized `APITraceEvent` hooks.
-public actor GitHubRequestExecutor {
-    public typealias TokenProvider = @Sendable () async -> String?
-    public typealias SleepFunction = @Sendable (TimeInterval) async throws -> Void
-    public typealias NowFunction = @Sendable () -> Date
+package actor GitHubRequestExecutor {
+    package typealias TokenProvider = @Sendable () async -> String?
+    package typealias SleepFunction = @Sendable (TimeInterval) async throws -> Void
+    package typealias NowFunction = @Sendable () -> Date
 
     private let transport: any HTTPTransport
     private let rateLimitTracker: RateLimitTracker
@@ -17,7 +17,7 @@ public actor GitHubRequestExecutor {
     private let sleep: SleepFunction
     private let now: NowFunction
 
-    public init(
+    package init(
         transport: any HTTPTransport,
         rateLimitTracker: RateLimitTracker = RateLimitTracker(),
         tokenProvider: @escaping TokenProvider,
@@ -39,17 +39,17 @@ public actor GitHubRequestExecutor {
         self.now = now
     }
 
-    public var baseURL: URL { apiBaseURL }
+    package var baseURL: URL { apiBaseURL }
 
-    public func rateLimitSnapshot(for resource: String) async -> RateLimitSnapshot? {
+    package func rateLimitSnapshot(for resource: String) async -> RateLimitSnapshot? {
         await rateLimitTracker.snapshot(for: resource)
     }
 
-    public func recordGraphQLRateLimit(cost: Int?, remaining: Int, resetAt: Date?) async {
+    package func recordGraphQLRateLimit(cost: Int?, remaining: Int, resetAt: Date?) async {
         await rateLimitTracker.recordGraphQL(cost: cost, remaining: remaining, resetAt: resetAt)
     }
 
-    public func execute(
+    package func execute(
         method: String,
         url: URL,
         operation: String,
@@ -173,7 +173,7 @@ public actor GitHubRequestExecutor {
         return Int(dur.components.seconds * 1000) + Int(dur.components.attoseconds / 1_000_000_000_000_000)
     }
 
-    public static func headerValue(_ name: String, in headers: [String: String]) -> String? {
+    package static func headerValue(_ name: String, in headers: [String: String]) -> String? {
         headers.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
     }
 

@@ -1,10 +1,10 @@
 import Foundation
-public import Domain
+package import Domain
 
 // MARK: - Lazy focused-#1 enrichment & Copilot delegation pickers
 
 extension GitHubSyncClient {
-    public func fetchFocusedPRDetails(
+    package func fetchFocusedPRDetails(
         owner: String,
         repo: String,
         number: Int,
@@ -92,7 +92,7 @@ extension GitHubSyncClient {
         }
     }
 
-    public func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary] {
+    package func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary] {
         assertNotMainThread()
         var components = URLComponents(
             url: await executor.baseURL.appendingPathComponent("repos/\(owner)/\(repo)/issues/\(number)/comments"),
@@ -132,7 +132,7 @@ extension GitHubSyncClient {
         }
     }
 
-    public func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability {
+    package func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability {
         assertNotMainThread()
         let payload = GraphQLRequestPayload(
             query: GitHubGraphQLQueries.repoCopilotCapability,
@@ -182,7 +182,7 @@ extension GitHubSyncClient {
         )
     }
 
-    public func fetchWorkspaceRepositories(
+    package func fetchWorkspaceRepositories(
         scope: WorkspaceScope,
         validator: HTTPValidator?
     ) async throws -> ConditionalResponse<[RepositorySummary]> {
@@ -248,7 +248,7 @@ extension GitHubSyncClient {
         return .modified(repos, validator: newValidator)
     }
 
-    public func fetchRepoBranches(
+    package func fetchRepoBranches(
         owner: String,
         repo: String,
         validator: HTTPValidator?

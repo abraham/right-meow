@@ -1,5 +1,5 @@
-public import Foundation
-public import Domain
+package import Foundation
+package import Domain
 
 /// Implements scoped GitHub workspace reads:
 /// 1. Batched 5-alias GraphQL work query (`user:<login>` / `org:<org>`) with inline `PRHealth`
@@ -8,13 +8,13 @@ public import Domain
 ///
 /// Work discovery lives here; conditional feeds and focused-task enrichment are in extensions,
 /// and GraphQL documents live in `GitHubGraphQLQueries`.
-public actor GitHubSyncClient: GitHubSyncProviding {
+package actor GitHubSyncClient: GitHubSyncProviding {
     let executor: GitHubRequestExecutor
     private let maxGraphQLPages: Int
     let maxRESTPages: Int
     let now: @Sendable () -> Date
 
-    public init(
+    package init(
         executor: GitHubRequestExecutor,
         maxGraphQLPages: Int = 3,
         maxRESTPages: Int = 5,
@@ -28,7 +28,7 @@ public actor GitHubSyncClient: GitHubSyncProviding {
 
     // MARK: - Batched 5-Alias GraphQL Work Query
 
-    public func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch {
+    package func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch {
         assertNotMainThread()
         let qualifier = Self.scopeSearchQualifier(for: scope)
         let queries: [String: String] = [

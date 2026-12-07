@@ -1,15 +1,15 @@
-public import SwiftUI
+package import SwiftUI
 import Domain
 
 /// Screen 14: Standard macOS tabbed Settings window (`⌘,`, `docs/design.md`).
-public struct SettingsView: View {
+package struct SettingsView: View {
     private let store: AppUIStore
 
-    public init(store: AppUIStore) {
+    package init(store: AppUIStore) {
         self.store = store
     }
 
-    public var body: some View {
+    package var body: some View {
         TabView {
             Tab("Account", systemImage: "person.crop.circle") {
                 accountTab

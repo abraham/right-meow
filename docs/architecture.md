@@ -79,6 +79,8 @@ Right Meow is organized as a **strict acyclic dependency graph** of Swift module
 | **`AppComposition`** | All library modules (Composition Root) | Business logic, ranking rules, SwiftUI views | `AppCoreBridge` actor; pure `IntentTranslator` (`UIIntent` → `AppIntent`) & off-main `DisplaySnapshotMapper` (`AppCoreSnapshot` → `AppDisplaySnapshot`) |
 | **`RightMeowApp`** | `AppComposition`, `AppCore`, `UI` (+ `TestSupport` and `--uitesting` fixtures only with the opt-in `UITesting` trait) | Business logic, wiring, intent/snapshot translation | App startup, menu commands, graceful shutdown |
 
+**Access levels:** The only product is the `RightMeow` executable. Modules expose cross-module API with `package` (and `package import`), never `public`, so nothing outside this repository can depend on them and their API can change freely. Use `internal`/`private` for everything not used by another module.
+
 ---
 
 ## 3. End-to-End System Flows

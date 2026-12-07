@@ -1,27 +1,27 @@
-public import Foundation
-public import UI
+package import Foundation
+package import UI
 
 /// Local storage that couldn't be opened at launch. The app shows a recovery screen instead of starting.
-public struct StorageStartupError: Error, Equatable, Sendable {
-    public enum Component: String, Equatable, Sendable {
+package struct StorageStartupError: Error, Equatable, Sendable {
+    package enum Component: String, Equatable, Sendable {
         case storageLocation
         case userState
         case githubCache
         case artifactBlobs
     }
 
-    public let component: Component
+    package let component: Component
     /// File or folder that failed to open, when known.
-    public let location: URL?
-    public let reason: String
+    package let location: URL?
+    package let reason: String
 
-    public init(component: Component, location: URL?, reason: String) {
+    package init(component: Component, location: URL?, reason: String) {
         self.component = component
         self.location = location
         self.reason = reason
     }
 
-    public init(component: Component, location: URL?, underlying: any Error) {
+    package init(component: Component, location: URL?, underlying: any Error) {
         self.init(
             component: component,
             location: location,
@@ -32,7 +32,7 @@ public struct StorageStartupError: Error, Equatable, Sendable {
 
 extension StartupFailureDisplay {
     /// Plain-language description of why startup failed. Any non-storage error is reported generically.
-    public init(_ error: any Error) {
+    package init(_ error: any Error) {
         guard let storageError = error as? StorageStartupError else {
             self.init(
                 title: "Right Meow couldn't start",

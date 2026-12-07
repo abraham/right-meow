@@ -1,12 +1,12 @@
-public import Domain
+package import Domain
 
-public struct FramedPromptEnvelope: Equatable, Sendable {
-    public let promptID: String
-    public let promptVersion: Int
-    public let systemInstructions: String
-    public let framedUntrustedData: String
+package struct FramedPromptEnvelope: Equatable, Sendable {
+    package let promptID: String
+    package let promptVersion: Int
+    package let systemInstructions: String
+    package let framedUntrustedData: String
 
-    public init(
+    package init(
         promptID: String,
         promptVersion: Int,
         systemInstructions: String,
@@ -19,19 +19,19 @@ public struct FramedPromptEnvelope: Equatable, Sendable {
     }
 }
 
-public struct RawProviderResponse<Output: Sendable>: Sendable {
-    public let output: Output
-    public let modelID: String
-    public let durationMilliseconds: Int
+package struct RawProviderResponse<Output: Sendable>: Sendable {
+    package let output: Output
+    package let modelID: String
+    package let durationMilliseconds: Int
 
-    public init(output: Output, modelID: String, durationMilliseconds: Int) {
+    package init(output: Output, modelID: String, durationMilliseconds: Int) {
         self.output = output
         self.modelID = modelID
         self.durationMilliseconds = durationMilliseconds
     }
 }
 
-public protocol AIModelProvider: Sendable {
+package protocol AIModelProvider: Sendable {
     var tier: AICapabilityTier { get }
     func availability() async -> AIProviderAvailability
     func generateStructured<Output: Decodable & Sendable>(

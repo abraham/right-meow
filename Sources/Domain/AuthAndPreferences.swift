@@ -1,24 +1,24 @@
-public import Foundation
+package import Foundation
 
-public struct AuthenticatedUser: Codable, Equatable, Sendable {
-    public let login: String
-    public let displayName: String?
-    public let avatarURL: URL?
+package struct AuthenticatedUser: Codable, Equatable, Sendable {
+    package let login: String
+    package let displayName: String?
+    package let avatarURL: URL?
 
-    public init(login: String, displayName: String? = nil, avatarURL: URL? = nil) {
+    package init(login: String, displayName: String? = nil, avatarURL: URL? = nil) {
         self.login = login
         self.displayName = displayName
         self.avatarURL = avatarURL
     }
 }
 
-public struct AuthSession: Codable, Equatable, Sendable {
-    public let accessToken: String
-    public let user: AuthenticatedUser
-    public let scopes: [String]
-    public let createdAt: Date
+package struct AuthSession: Codable, Equatable, Sendable {
+    package let accessToken: String
+    package let user: AuthenticatedUser
+    package let scopes: [String]
+    package let createdAt: Date
 
-    public init(accessToken: String, user: AuthenticatedUser, scopes: [String], createdAt: Date = Date()) {
+    package init(accessToken: String, user: AuthenticatedUser, scopes: [String], createdAt: Date = Date()) {
         self.accessToken = accessToken
         self.user = user
         self.scopes = scopes
@@ -26,14 +26,14 @@ public struct AuthSession: Codable, Equatable, Sendable {
     }
 }
 
-public struct DeviceCodeChallenge: Equatable, Sendable {
-    public let deviceCode: String
-    public let userCode: String
-    public let verificationURI: URL
-    public let expiresAt: Date
-    public let pollIntervalSeconds: TimeInterval
+package struct DeviceCodeChallenge: Equatable, Sendable {
+    package let deviceCode: String
+    package let userCode: String
+    package let verificationURI: URL
+    package let expiresAt: Date
+    package let pollIntervalSeconds: TimeInterval
 
-    public init(
+    package init(
         deviceCode: String,
         userCode: String,
         verificationURI: URL,
@@ -48,19 +48,19 @@ public struct DeviceCodeChallenge: Equatable, Sendable {
     }
 }
 
-public enum DevicePollStatus: Equatable, Sendable {
+package enum DevicePollStatus: Equatable, Sendable {
     case waiting
     case expired
     case denied
     case failed(String)
 }
 
-public enum AuthFailureReason: Equatable, Sendable {
+package enum AuthFailureReason: Equatable, Sendable {
     case tokenExpiredOrRevoked
     case ssoRequired(organization: String?)
 }
 
-public enum AuthState: Equatable, Sendable {
+package enum AuthState: Equatable, Sendable {
     case unknown
     case signedOut
     case verifyingDevice(DeviceCodeChallenge, pollStatus: DevicePollStatus)
@@ -68,20 +68,20 @@ public enum AuthState: Equatable, Sendable {
     case reauthenticationRequired(previousUser: AuthenticatedUser, reason: AuthFailureReason)
 }
 
-public struct AIPrivacyPreferences: Codable, Equatable, Sendable {
-    public var onDeviceEnabled: Bool
-    public var remoteCopilotSDKEnabled: Bool
-    public var allowedOrganizations: [String]
-    public var allowPrivateRepositories: Bool
+package struct AIPrivacyPreferences: Codable, Equatable, Sendable {
+    package var onDeviceEnabled: Bool
+    package var remoteCopilotSDKEnabled: Bool
+    package var allowedOrganizations: [String]
+    package var allowPrivateRepositories: Bool
 
-    public static let disabled = Self(
+    package static let disabled = Self(
         onDeviceEnabled: false,
         remoteCopilotSDKEnabled: false,
         allowedOrganizations: [],
         allowPrivateRepositories: false
     )
 
-    public init(
+    package init(
         onDeviceEnabled: Bool = false,
         remoteCopilotSDKEnabled: Bool = false,
         allowedOrganizations: [String] = [],
@@ -94,18 +94,18 @@ public struct AIPrivacyPreferences: Codable, Equatable, Sendable {
     }
 }
 
-public struct AppPreferences: Codable, Equatable, Sendable {
-    public var schemaVersion: Int
-    public var rankingPolicy: RankingPolicy
-    public var lastWorkspaceScope: WorkspaceScope?
-    public var autoRefreshSeconds: TimeInterval
-    public var sidebarVisible: Bool
-    public var animationsEnabled: Bool
-    public var aiPrivacy: AIPrivacyPreferences
+package struct AppPreferences: Codable, Equatable, Sendable {
+    package var schemaVersion: Int
+    package var rankingPolicy: RankingPolicy
+    package var lastWorkspaceScope: WorkspaceScope?
+    package var autoRefreshSeconds: TimeInterval
+    package var sidebarVisible: Bool
+    package var animationsEnabled: Bool
+    package var aiPrivacy: AIPrivacyPreferences
 
-    public static let `default` = Self()
+    package static let `default` = Self()
 
-    public init(
+    package init(
         schemaVersion: Int = 1,
         rankingPolicy: RankingPolicy = .balanced,
         lastWorkspaceScope: WorkspaceScope? = nil,
@@ -124,38 +124,38 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     }
 }
 
-public enum ActivityCategory: String, Codable, Equatable, Sendable {
+package enum ActivityCategory: String, Codable, Equatable, Sendable {
     case api
     case action
     case ai
     case auth
 }
 
-public enum ActivityOutcome: String, Codable, Equatable, Sendable {
+package enum ActivityOutcome: String, Codable, Equatable, Sendable {
     case ok
     case warning
     case error
 }
 
-public enum ActivityFilter: String, Equatable, CaseIterable, Sendable {
+package enum ActivityFilter: String, Equatable, CaseIterable, Sendable {
     case all
     case api
     case actions
     case errors
 }
 
-public struct ActivityEntry: Identifiable, Equatable, Sendable {
-    public let id: UUID
-    public let timestamp: Date
-    public let category: ActivityCategory
-    public let summary: String
-    public let endpointOrAction: String
-    public let httpStatus: Int?
-    public let durationMilliseconds: Int?
-    public let outcome: ActivityOutcome
-    public let redactedDetails: String?
+package struct ActivityEntry: Identifiable, Equatable, Sendable {
+    package let id: UUID
+    package let timestamp: Date
+    package let category: ActivityCategory
+    package let summary: String
+    package let endpointOrAction: String
+    package let httpStatus: Int?
+    package let durationMilliseconds: Int?
+    package let outcome: ActivityOutcome
+    package let redactedDetails: String?
 
-    public init(
+    package init(
         id: UUID = UUID(),
         timestamp: Date = Date(),
         category: ActivityCategory,
@@ -178,17 +178,17 @@ public struct ActivityEntry: Identifiable, Equatable, Sendable {
     }
 }
 
-public struct RepositorySummary: Identifiable, Equatable, Hashable, Sendable {
-    public var id: String { fullName.lowercased() }
-    public let owner: String
-    public let name: String
-    public let defaultBranch: String?
-    public let isPrivate: Bool
-    public let pushedAt: Date?
+package struct RepositorySummary: Identifiable, Equatable, Hashable, Sendable {
+    package var id: String { fullName.lowercased() }
+    package let owner: String
+    package let name: String
+    package let defaultBranch: String?
+    package let isPrivate: Bool
+    package let pushedAt: Date?
 
-    public var fullName: String { "\(owner)/\(name)" }
+    package var fullName: String { "\(owner)/\(name)" }
 
-    public init(
+    package init(
         owner: String,
         name: String,
         defaultBranch: String? = nil,
@@ -203,15 +203,15 @@ public struct RepositorySummary: Identifiable, Equatable, Hashable, Sendable {
     }
 }
 
-public struct RepoCapability: Equatable, Sendable {
-    public let repoFullName: String
-    public let copilotAvailable: Bool
-    public let copilotBotGlobalID: String?
-    public let defaultBranch: String?
-    public let customAgents: [String]
-    public let branches: [String]
+package struct RepoCapability: Equatable, Sendable {
+    package let repoFullName: String
+    package let copilotAvailable: Bool
+    package let copilotBotGlobalID: String?
+    package let defaultBranch: String?
+    package let customAgents: [String]
+    package let branches: [String]
 
-    public init(
+    package init(
         repoFullName: String,
         copilotAvailable: Bool,
         copilotBotGlobalID: String? = nil,

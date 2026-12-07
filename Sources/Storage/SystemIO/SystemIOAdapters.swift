@@ -1,11 +1,11 @@
-public import Foundation
+package import Foundation
 import AppKit
 
 /// Validates that external URLs strictly use `https://` before opening via NSWorkspace.
-public struct SystemURLOpener: URLOpening {
-    public init() {}
+package struct SystemURLOpener: URLOpening {
+    package init() {}
 
-    public func openExternalURL(_ url: URL) async throws {
+    package func openExternalURL(_ url: URL) async throws {
         guard url.scheme?.lowercased() == "https" else {
             throw SystemIOError.disallowedURLScheme(url.scheme)
         }
@@ -18,10 +18,10 @@ public struct SystemURLOpener: URLOpening {
     }
 }
 
-public struct SystemClipboardCopier: ClipboardCopying {
-    public init() {}
+package struct SystemClipboardCopier: ClipboardCopying {
+    package init() {}
 
-    public func copyString(_ value: String) async {
+    package func copyString(_ value: String) async {
         await MainActor.run {
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()

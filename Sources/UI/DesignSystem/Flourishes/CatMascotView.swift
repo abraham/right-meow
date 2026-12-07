@@ -5,8 +5,36 @@ public enum CatMascotMood: Equatable, Sendable {
     case happy
 }
 
-/// Minimal geometric `/\_/\` cat mark with subtle GPU-only micro-expressions that stay static under Reduce Motion.
+/// Minimal geometric `/\_/\` cat mark with phase-driven micro-expressions that stay static under Reduce Motion.
 public struct CatMascotView: View {
+    private enum ExpressionPhase: CaseIterable {
+        case idle
+        case earTwitch
+        case settleBeforeBlink
+        case blink
+
+        var earOffset: CGFloat {
+            self == .earTwitch ? -1.5 : 0
+        }
+
+        var isBlinking: Bool {
+            self == .blink
+        }
+
+        var transitionAnimation: Animation? {
+            switch self {
+            case .idle:
+                return .linear(duration: 0.01).delay(0.18)
+            case .earTwitch:
+                return Motion.snap.delay(3.6)
+            case .settleBeforeBlink:
+                return Motion.snap.delay(0.10)
+            case .blink:
+                return .linear(duration: 0.01).delay(0.48)
+            }
+        }
+    }
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.animationsEnabled) private var animationsEnabled
 
@@ -24,12 +52,10 @@ public struct CatMascotView: View {
         if effectiveReduceMotion {
             mascotLines(isBlinking: false, earOffset: 0)
         } else {
-            TimelineView(.periodic(from: .now, by: 0.15)) { context in
-                let cycle = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 4.5)
-                let isBlinking = cycle > 4.32
-                let earOffset: CGFloat = (cycle < 0.24) ? -1.5 : 0
-                mascotLines(isBlinking: isBlinking, earOffset: earOffset)
-                    .animation(Motion.snap, value: earOffset)
+            PhaseAnimator(ExpressionPhase.allCases) { phase in
+                mascotLines(isBlinking: phase.isBlinking, earOffset: phase.earOffset)
+            } animation: { phase in
+                phase.transitionAnimation
             }
         }
     }

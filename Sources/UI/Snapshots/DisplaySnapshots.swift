@@ -298,12 +298,11 @@ public struct DisplaySnapshotBuilder: Sendable {
         maxEntries: Int
     ) -> ActivityLogSnapshot {
         assertNotMainThread()
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss"
+        let calendar = Calendar.current
         let mapped = entries.map { entry in
             ActivityEntrySnapshot(
                 id: entry.id,
-                timestampText: formatter.string(from: entry.timestamp),
+                timestampText: formatActivityTimestamp(entry.timestamp, calendar: calendar),
                 categoryLabel: entry.httpStatus.map { "\(entry.category.rawValue.uppercased()) \($0)" }
                     ?? entry.category.rawValue.uppercased(),
                 latencyText: entry.durationMilliseconds.map { "\($0)ms" },
@@ -340,6 +339,19 @@ public struct DisplaySnapshotBuilder: Sendable {
     }
 
     // MARK: - Off-Main Formatting Helpers
+
+    public func formatActivityTimestamp(_ date: Date, calendar: Calendar = .current) -> String {
+        assertNotMainThread()
+        let comps = calendar.dateComponents([.hour, .minute, .second], from: date)
+        let hour = comps.hour ?? 0
+        let minute = comps.minute ?? 0
+        let second = comps.second ?? 0
+        return "\(Self.twoDigits(hour)):\(Self.twoDigits(minute)):\(Self.twoDigits(second))"
+    }
+
+    private static func twoDigits(_ value: Int) -> String {
+        value < 10 ? "0\(value)" : "\(value)"
+    }
 
     public func formatRemainingTime(until target: Date, relativeTo now: Date) -> String {
         assertNotMainThread()

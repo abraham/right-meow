@@ -13,13 +13,13 @@ public struct RootView: View {
     private var effectiveReduceMotion: Bool {
         Motion.isReduced(
             systemReduceMotion: reduceMotion,
-            animationsEnabled: store.snapshot.preferences.animationsEnabled
+            animationsEnabled: store.preferences.animationsEnabled
         )
     }
 
     public var body: some View {
         Group {
-            switch store.snapshot.auth {
+            switch store.auth {
             case .unknown:
                 ProgressView("Starting Right Meow...")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -48,42 +48,43 @@ public struct RootView: View {
                 authenticatedShell
             }
         }
-        .environment(\.animationsEnabled, store.snapshot.preferences.animationsEnabled)
+        .environment(\.animationsEnabled, store.preferences.animationsEnabled)
         .frame(minWidth: 700, minHeight: 540)
         .toolbar(removing: .title)
     }
 
     private var authenticatedShell: some View {
-        ZStack(alignment: .bottom) {
-            HStack(spacing: 0) {
-                focusStage
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        HStack(spacing: 0) {
+            focusStage
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                if store.snapshot.activityLog.isVisible {
-                    Divider()
-                    activitySidebar
-                        .frame(width: Theme.sidebarDefaultWidth)
-                        .transition(Motion.drawerTransition(edge: .trailing, reduceMotion: effectiveReduceMotion))
-                }
-            }
-
-            if let toast = store.undoReopenToast {
-                UndoReopenToastView(
-                    toast: toast,
-                    onUndoReopen: {
-                        store.dismissUndoReopenToast()
-                        store.send(.undoCloseReopen(taskID: toast.taskID))
-                    },
-                    onDismiss: {
-                        store.dismissUndoReopenToast()
-                    }
-                )
-                .padding(.bottom, 48)
-                .transition(Motion.bannerTransition(reduceMotion: effectiveReduceMotion))
+            if store.isActivitySidebarVisible {
+                Divider()
+                ActivitySidebarContainer(store: store)
+                    .frame(width: Theme.sidebarDefaultWidth)
+                    .transition(Motion.drawerTransition(edge: .trailing, reduceMotion: effectiveReduceMotion))
             }
         }
-        .animation(Motion.resolve(Motion.drawer, reduceMotion: effectiveReduceMotion), value: store.snapshot.activityLog.isVisible)
-        .animation(Motion.resolve(Motion.snap, reduceMotion: effectiveReduceMotion), value: store.undoReopenToast)
+        .animation(Motion.resolve(Motion.drawer, reduceMotion: effectiveReduceMotion), value: store.isActivitySidebarVisible)
+        .overlay(alignment: .bottom) {
+            Group {
+                if let toast = store.undoReopenToast {
+                    UndoReopenToastView(
+                        toast: toast,
+                        onUndoReopen: {
+                            store.dismissUndoReopenToast()
+                            store.send(.undoCloseReopen(taskID: toast.taskID))
+                        },
+                        onDismiss: {
+                            store.dismissUndoReopenToast()
+                        }
+                    )
+                    .padding(.bottom, 48)
+                    .transition(Motion.bannerTransition(reduceMotion: effectiveReduceMotion))
+                }
+            }
+            .animation(Motion.resolve(Motion.snap, reduceMotion: effectiveReduceMotion), value: store.undoReopenToast)
+        }
         .sheet(
             isPresented: Binding(
                 get: { store.closeReopenConfirmation != nil },
@@ -170,7 +171,7 @@ public struct RootView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.down")
                             .font(.caption2.weight(.semibold))
-                        Text(store.snapshot.activeScope?.displayTitle ?? "Workspace")
+                        Text(store.activeScope?.displayTitle ?? "Workspace")
                             .font(.callout.weight(.medium))
                     }
                     .padding(.horizontal, 8)
@@ -183,8 +184,8 @@ public struct RootView: View {
                     arrowEdge: .bottom
                 ) {
                     WorkspaceSwitcherPopover(
-                        activeScope: store.snapshot.activeScope,
-                        workspaces: store.snapshot.workspaces,
+                        activeScope: store.activeScope,
+                        workspaces: store.workspaces,
                         onSelect: { scope in
                             store.isWorkspaceSwitcherPresented = false
                             store.send(.selectWorkspace(scope))
@@ -261,12 +262,12 @@ public struct RootView: View {
         }
         .onChange(of: focusedCardIDForAnnouncement) { _, newID in
             guard newID != nil,
-                  case .success(let queue, _) = store.snapshot.workspaceState,
+                  case .success(let queue, _) = store.workspaceState,
                   let card = queue.focusedCard
             else { return }
             AccessibilityAnnouncer.announce("Next task: \(card.kindLabel) in \(card.repositoryFullName), \(card.title)")
         }
-        .onChange(of: store.snapshot.actionState) { _, newState in
+        .onChange(of: store.actionState) { _, newState in
             if case .failed(let error, _) = newState {
                 AccessibilityAnnouncer.announce("Action failed: \(error.message)")
             } else if case .succeeded(let feedback) = newState {
@@ -276,7 +277,7 @@ public struct RootView: View {
     }
 
     private var focusedCardIDForAnnouncement: TaskCanonicalID? {
-        if case .success(let queue, _) = store.snapshot.workspaceState {
+        if case .success(let queue, _) = store.workspaceState {
             return queue.focusedCard?.id
         }
         return nil
@@ -303,7 +304,7 @@ public struct RootView: View {
             || store.isManageSnoozedPresented
 
         let focusedCard: FocusCardSnapshot?
-        if case .success(let queue, _) = store.snapshot.workspaceState {
+        if case .success(let queue, _) = store.workspaceState {
             focusedCard = queue.focusedCard
         } else {
             focusedCard = nil
@@ -351,7 +352,7 @@ public struct RootView: View {
 
     @ViewBuilder
     private var headerSyncStatus: some View {
-        switch store.snapshot.workspaceState {
+        switch store.workspaceState {
         case .initial, .loading:
             headerSyncStatusLabel {
                 HStack(spacing: 6) {
@@ -398,7 +399,7 @@ public struct RootView: View {
     }
 
     private var headerWarningCount: Int {
-        switch store.snapshot.workspaceState {
+        switch store.workspaceState {
         case .success(_, let metadata):
             metadata.partialWarnings.count
         case .failure(_, let previous, _) where previous != nil:
@@ -410,7 +411,7 @@ public struct RootView: View {
 
     private var focusStage: some View {
         AsyncContentView(
-            state: store.snapshot.workspaceState,
+            state: store.workspaceState,
             initial: {
                 FocusCardSkeletonView(statusMessage: "Preparing workspace...")
             },
@@ -583,14 +584,19 @@ public struct RootView: View {
 
     private func openActivityLogErrors() {
         store.send(.selectActivityFilter(.errors))
-        if !store.snapshot.activityLog.isVisible {
+        if !store.isActivitySidebarVisible {
             store.send(.toggleSidebar)
         }
     }
+}
 
-    private var activitySidebar: some View {
+/// Isolates `@Observable` tracking of `store.activityLog` so log appends do not re-evaluate `RootView`'s focus stage.
+private struct ActivitySidebarContainer: View {
+    let store: AppUIStore
+
+    var body: some View {
         ActivitySidebarView(
-            snapshot: store.snapshot.activityLog,
+            snapshot: store.activityLog,
             expandedEntryIDs: store.expandedActivityEntryIDs,
             didCopyLog: store.didRecentlyCopyActivityLog,
             onSelectFilter: { filter in

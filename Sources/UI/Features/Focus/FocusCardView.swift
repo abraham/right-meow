@@ -5,6 +5,7 @@ public import Domain
 public struct FocusCardView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.animationsEnabled) private var animationsEnabled
+    @Environment(\.displayScale) private var displayScale
 
     private var effectiveReduceMotion: Bool {
         Motion.isReduced(systemReduceMotion: reduceMotion, animationsEnabled: animationsEnabled)
@@ -115,7 +116,7 @@ public struct FocusCardView: View {
     private var metaHeaderRow: some View {
         HStack(spacing: 8) {
             if let avatar = card.authorAvatar {
-                Image(decorative: avatar.cgImage, scale: 2.0)
+                Image(decorative: avatar.cgImage, scale: displayScale)
                     .resizable()
                     .frame(width: 20, height: 20)
                     .clipShape(Circle())

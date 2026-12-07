@@ -40,12 +40,20 @@ public enum ActiveActionOverlay: Equatable, Sendable {
     case cardInlineAction
 }
 
-/// Thin @MainActor store holding only immutable pre-formatted snapshots and lightweight UI overlay state.
+/// Thin @MainActor store holding fine-grained immutable pre-formatted slices and lightweight UI overlay state.
 @MainActor
 @Observable
 public final class AppUIStore {
-    public private(set) var snapshot: AppDisplaySnapshot = .initial
+    public private(set) var auth: AuthState = .unknown
+    public private(set) var activeScope: WorkspaceScope?
+    public private(set) var workspaces: [WorkspaceSummary] = []
+    public private(set) var workspaceState: AsyncState<FocusQueueSnapshot, UIErrorDisplay> = .initial
+    public private(set) var actionState: ActionState = .idle
+    public private(set) var activityLog: ActivityLogSnapshot = ActivityLogSnapshot()
+    public private(set) var isActivitySidebarVisible: Bool = false
+    public private(set) var preferences: AppPreferences = .default
     public private(set) var activeActionOverlay: ActiveActionOverlay?
+
     public var dismissedWarningSignature: String?
     public var isWorkspaceSwitcherPresented: Bool = false
     public var didRecentlyCopyDeviceCode: Bool = false
@@ -70,31 +78,75 @@ public final class AppUIStore {
         self.dispatchHandler = dispatchHandler
     }
 
+    public var isSignedIn: Bool {
+        if case .signedIn = auth {
+            return true
+        }
+        return false
+    }
+
+    public var snapshot: AppDisplaySnapshot {
+        AppDisplaySnapshot(
+            auth: auth,
+            activeScope: activeScope,
+            workspaces: workspaces,
+            workspaceState: workspaceState,
+            actionState: actionState,
+            activityLog: activityLog,
+            preferences: preferences,
+            snoozedItems: snoozedItems
+        )
+    }
+
     public func actionState(for overlay: ActiveActionOverlay) -> ActionState {
         if activeActionOverlay == overlay || activeActionOverlay == nil {
-            return snapshot.actionState
+            return actionState
         }
         return .idle
     }
 
     public var isSubmittingAction: Bool {
-        if case .submitting = snapshot.actionState {
+        if case .submitting = actionState {
             return true
         }
         return false
     }
 
     public func commit(_ newSnapshot: AppDisplaySnapshot) {
-        guard snapshot != newSnapshot else { return }
         let transitionedToSucceeded: Bool
-        if case .succeeded = newSnapshot.actionState, snapshot.actionState != newSnapshot.actionState {
+        if case .succeeded = newSnapshot.actionState, actionState != newSnapshot.actionState {
             transitionedToSucceeded = true
         } else {
             transitionedToSucceeded = false
         }
 
-        snapshot = newSnapshot
-        snoozedItems = newSnapshot.snoozedItems
+        if auth != newSnapshot.auth {
+            auth = newSnapshot.auth
+        }
+        if activeScope != newSnapshot.activeScope {
+            activeScope = newSnapshot.activeScope
+        }
+        if workspaces != newSnapshot.workspaces {
+            workspaces = newSnapshot.workspaces
+        }
+        if workspaceState != newSnapshot.workspaceState {
+            workspaceState = newSnapshot.workspaceState
+        }
+        if actionState != newSnapshot.actionState {
+            actionState = newSnapshot.actionState
+        }
+        if activityLog != newSnapshot.activityLog {
+            activityLog = newSnapshot.activityLog
+        }
+        if isActivitySidebarVisible != newSnapshot.activityLog.isVisible {
+            isActivitySidebarVisible = newSnapshot.activityLog.isVisible
+        }
+        if preferences != newSnapshot.preferences {
+            preferences = newSnapshot.preferences
+        }
+        if snoozedItems != newSnapshot.snoozedItems {
+            snoozedItems = newSnapshot.snoozedItems
+        }
 
         // Preserve inline composer draft on `.failed`; dismiss only the matching overlay on `.succeeded`.
         if transitionedToSucceeded {
@@ -123,7 +175,7 @@ public final class AppUIStore {
                 copilotDelegation = nil
             }
             activeActionOverlay = nil
-        } else if newSnapshot.actionState == .idle {
+        } else if newSnapshot.actionState == .idle && activeActionOverlay != nil {
             activeActionOverlay = nil
         }
     }
@@ -332,7 +384,7 @@ public final class AppUIStore {
         if activeActionOverlay == source {
             activeActionOverlay = nil
         }
-        switch snapshot.actionState {
+        switch actionState {
         case .idle, .submitting:
             break
         case .confirming, .succeeded, .failed:

@@ -84,8 +84,24 @@ public enum SnapshotFixtures {
         isVisible: true,
         filter: .all,
         entries: [
-            ActivityEntrySnapshot(id: UUID(), timestampText: "12:20:48", categoryLabel: "ACTION", latencyText: "210ms", summary: "Mark read · PR #418", outcome: .ok, redactedDetails: nil),
-            ActivityEntrySnapshot(id: UUID(), timestampText: "12:20:41", categoryLabel: "API 403", latencyText: "142ms", summary: "/notifications (rate limited)", outcome: .warning, redactedDetails: "Reset: 12:34 PM"),
+            ActivityEntrySnapshot(
+                id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+                timestampText: "12:20:48",
+                categoryLabel: "ACTION",
+                latencyText: "210ms",
+                summary: "Mark read · PR #418",
+                outcome: .ok,
+                redactedDetails: nil
+            ),
+            ActivityEntrySnapshot(
+                id: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!,
+                timestampText: "12:20:41",
+                categoryLabel: "API 403",
+                latencyText: "142ms",
+                summary: "/notifications (rate limited)",
+                outcome: .warning,
+                redactedDetails: "Reset: 12:34 PM"
+            ),
         ],
         maxEntries: 500
     )
@@ -158,6 +174,7 @@ public enum SnapshotFixtures {
 }
 
 #if DEBUG
+// Uses PreviewProvider rather than #Preview so SwiftPM builds with CommandLineTools (which lack PreviewsMacros).
 struct RightMeowSnapshots_Previews: PreviewProvider {
     @MainActor
     static var previews: some View {

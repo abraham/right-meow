@@ -32,13 +32,13 @@ public struct SettingsView: View {
     private var accountTab: some View {
         Form {
             Section("GitHub Session") {
-                switch store.snapshot.auth {
+                switch store.auth {
                 case .signedIn(let user):
                     LabeledContent("Signed in as", value: "@\(user.login)")
                     if let name = user.displayName, !name.isEmpty {
                         LabeledContent("Name", value: name)
                     }
-                    LabeledContent("Workspaces", value: "\(store.snapshot.workspaces.count)")
+                    LabeledContent("Workspaces", value: "\(store.workspaces.count)")
                 case .reauthenticationRequired(let user, _):
                     LabeledContent("Session expired", value: "@\(user.login)")
                 default:
@@ -47,9 +47,9 @@ public struct SettingsView: View {
                 }
             }
 
-            if !store.snapshot.workspaces.isEmpty {
+            if !store.workspaces.isEmpty {
                 Section("Organizations & SSO") {
-                    ForEach(store.snapshot.workspaces) { ws in
+                    ForEach(store.workspaces) { ws in
                         HStack {
                             Text(ws.scope.displayTitle)
                             Spacer()
@@ -92,7 +92,7 @@ public struct SettingsView: View {
     // MARK: - Ranking Tab
 
     private var rankingTab: some View {
-        let policy = store.snapshot.preferences.rankingPolicy
+        let policy = store.preferences.rankingPolicy
         return Form {
             Section("Ranking Preset") {
                 Picker(
@@ -215,7 +215,7 @@ public struct SettingsView: View {
     // MARK: - General Tab
 
     private var generalTab: some View {
-        let prefs = store.snapshot.preferences
+        let prefs = store.preferences
         return Form {
             Section("Sync & Motion") {
                 Picker(

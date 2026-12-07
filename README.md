@@ -1,0 +1,55 @@
+# Right Meow
+
+A native macOS app (Swift 6 + SwiftUI) for focusing on the next GitHub task.
+
+Right Meow fetches your issues, pull requests, review requests, mentions, notifications, and Copilot cloud agent sessions from GitHub, deduplicates and ranks them with explainable rules, and presents the single best task to act on next.
+
+## Features
+
+- **Single-task focus:** Surfaces the highest-priority GitHub task with clear, explainable ranking reasons.
+- **Workspace switching:** Filter between `Personal` (repositories you own) and individual GitHub organizations.
+- **In-app actions:** Comment, review pull requests, close or reopen issues and PRs, mark notifications read, snooze or skip items locally, and delegate work to the Copilot cloud agent.
+- **Activity Log sidebar:** Inspect a bounded, secret-redacted log of API requests and actions.
+
+## Requirements
+
+- macOS 26+ (Apple Silicon)
+- Swift 6.2+ (for building from source)
+
+## Development
+
+Sign-in uses GitHub's OAuth Device Flow. Set `RIGHT_MEOW_GITHUB_CLIENT_ID` to a GitHub OAuth App or GitHub App Client ID with Device Flow enabled before launching:
+
+```bash
+export RIGHT_MEOW_GITHUB_CLIENT_ID="<your-client-id>"
+make run
+```
+
+Common commands:
+
+```bash
+make build      # Build all SwiftPM targets
+make test       # Run unit and Cucumber feature tests
+make ui-smoke   # Run the macOS UI smoke suite
+make format     # Format Swift sources with swift-format
+make lint       # Run formatting, actions lockfile, and fixture checks
+```
+
+## Documentation
+
+Subsystem specifications live in [docs/](./docs/):
+
+- [Architecture](./docs/architecture.md)
+- [Core Coordinators](./docs/core.md)
+- [Prioritization Engine](./docs/prioritization-engine.md)
+- [GitHub API](./docs/github-api.md)
+- [Storage](./docs/storage.md)
+- [AI Runtime](./docs/ai.md)
+- [UI](./docs/ui.md)
+- [Design](./docs/design.md)
+- [Testing](./docs/testing.md)
+- [CI/CD & Releases](./docs/ci-cd.md)
+
+## License
+
+MIT — see [LICENSE](./LICENSE).

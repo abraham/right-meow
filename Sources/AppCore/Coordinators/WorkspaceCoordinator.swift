@@ -831,7 +831,7 @@ public actor WorkspaceCoordinator {
         case .error, .ok:
             .error
         }
-        let rawDetails = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        let rawDetails = (error as? any LocalizedError)?.errorDescription ?? error.localizedDescription
         await onActivityEntry(
             ActivityEntry(
                 timestamp: timestamp,

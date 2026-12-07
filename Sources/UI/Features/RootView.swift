@@ -42,6 +42,7 @@ public struct RootView: View {
             }
         }
         .frame(minWidth: 700, minHeight: 540)
+        .toolbar(removing: .title)
     }
 
     private var authenticatedShell: some View {

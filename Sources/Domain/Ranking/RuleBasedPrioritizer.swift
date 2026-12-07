@@ -6,6 +6,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
     private static let secondaryScale: Double = 0.35
     private static let secondaryCap: Double = 35.0
     private static let epicSubIssueBoost: Double = 10.0
+    private static let securityOrBountyBoost: Double = 25.0
     private static let parkedPenalty: Double = -30.0
     private static let blockedPenalty: Double = -30.0
     /// Kanban labels and project columns that mean "not now", in `normalizedWorkflowTerm` form.
@@ -420,6 +421,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
 
         // Modifiers & dampeners (§6.2)
         let isEpicSubIssue = epicHierarchy.isSubIssueOfAssignedEpic(item)
+        let securityOrBounty = Self.securityOrBountyMarker(for: item)
         let modifiers = evaluateModifiers(
             item: item,
             context: context,
@@ -429,7 +431,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             matchedPRBlocker: matchedPRBlocker,
             matchedWorkflowApproval: matchedWorkflowApproval,
             matchedReadyToMerge: matchedReadyToMerge,
-            isEpicSubIssue: isEpicSubIssue
+            isEpicSubIssue: isEpicSubIssue,
+            securityOrBounty: securityOrBounty
         )
         let modifiersSum = modifiers.reduce(0) { $0 + $1.delta }
         components.append(contentsOf: modifiers)
@@ -462,6 +465,17 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
                     Self.epicSubIssueBoost
                 ))
         }
+        if let securityOrBounty {
+            reasonCandidates.append(
+                (
+                    RankingReason(
+                        badgeText: securityOrBounty.badgeText,
+                        severity: .high,
+                        signalID: "mod.security_or_bounty"
+                    ),
+                    Self.securityOrBountyBoost
+                ))
+        }
         reasonCandidates.sort { lhs, rhs in
             if abs(lhs.impact - rhs.impact) > 0.001 {
                 return lhs.impact > rhs.impact
@@ -481,6 +495,71 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             reasons: reasons
         )
         return EvaluatedTask(rankedTask: ranked, primarySignalScore: primaryScore)
+    }
+
+    struct SecurityOrBountyMatch: Equatable {
+        let badgeText: String
+        let explanation: String
+    }
+
+    /// Matches whole alphanumeric words `security` or `bounty` in project Status columns or labels
+    /// (e.g. `security`, `area: security`, `bug-bounty`, `🔒 Security`, `💰 Bounty`), ignoring substrings like `insecurity`.
+    static func securityOrBountyMarker(for item: TaskItem) -> SecurityOrBountyMatch? {
+        let candidates =
+            (item.workflow?.projectStatuses ?? [])
+            + (item.workflow?.labels ?? [])
+            + (item.issueMetadata?.labels ?? [])
+
+        var matchedSecurity = false
+        var matchedBounty = false
+        var firstMarker: String?
+
+        for value in candidates {
+            let words = alphanumericWords(in: value)
+            let hasSecurity = words.contains("security")
+            let hasBounty = words.contains("bounty")
+            guard hasSecurity || hasBounty else { continue }
+            if firstMarker == nil {
+                firstMarker = value
+            }
+            if hasSecurity { matchedSecurity = true }
+            if hasBounty { matchedBounty = true }
+        }
+
+        guard let marker = firstMarker else { return nil }
+        let badgeText: String
+        let prefix: String
+        switch (matchedSecurity, matchedBounty) {
+        case (true, true):
+            badgeText = "Security & bounty"
+            prefix = "Security & bounty"
+        case (true, false):
+            badgeText = "Security"
+            prefix = "Security"
+        case (false, true):
+            badgeText = "Bounty"
+            prefix = "Bounty"
+        case (false, false):
+            return nil
+        }
+        return SecurityOrBountyMatch(badgeText: badgeText, explanation: "\(prefix): \(marker)")
+    }
+
+    private static func alphanumericWords(in text: String) -> Set<String> {
+        var words: Set<String> = []
+        var current = String.UnicodeScalarView()
+        for scalar in text.lowercased().unicodeScalars {
+            if CharacterSet.alphanumerics.contains(scalar) {
+                current.append(scalar)
+            } else if !current.isEmpty {
+                words.insert(String(current))
+                current.removeAll(keepingCapacity: true)
+            }
+        }
+        if !current.isEmpty {
+            words.insert(String(current))
+        }
+        return words
     }
 
     /// First project status or label marking the task as parked, e.g. `Backlog`, `status: on-hold`, `🧊 Icebox`.
@@ -519,7 +598,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         matchedPRBlocker: Bool,
         matchedWorkflowApproval: Bool,
         matchedReadyToMerge: Bool,
-        isEpicSubIssue: Bool
+        isEpicSubIssue: Bool,
+        securityOrBounty: SecurityOrBountyMatch?
     ) -> [ScoreComponent] {
         var result: [ScoreComponent] = []
 
@@ -572,6 +652,17 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
                     signalID: "mod.epic_sub_issue",
                     delta: Self.epicSubIssueBoost,
                     explanation: "Sub-issue of assigned epic",
+                    category: .modifier
+                ))
+        }
+
+        // Security or bounty boost (+25): a security/bounty label or Projects (v2) Status column
+        if let securityOrBounty {
+            result.append(
+                ScoreComponent(
+                    signalID: "mod.security_or_bounty",
+                    delta: Self.securityOrBountyBoost,
+                    explanation: securityOrBounty.explanation,
                     category: .modifier
                 ))
         }

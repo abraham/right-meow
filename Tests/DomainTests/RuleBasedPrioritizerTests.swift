@@ -38,6 +38,7 @@ struct RuleBasedPrioritizerTests {
         additions: Int? = 200,
         deletions: Int? = 50,
         workflowsAwaitingApprovalCount: Int = 0,
+        workflow: WorkflowMetadata? = nil,
         copilotState: CopilotSessionState? = nil,
         notificationThreadID: String? = nil,
         snoozeExpiredAt: Date? = nil
@@ -67,6 +68,7 @@ struct RuleBasedPrioritizerTests {
                 deletions: deletions,
                 workflowsAwaitingApprovalCount: workflowsAwaitingApprovalCount
             ),
+            workflow: workflow,
             copilotState: copilotState,
             linkedPRNumber: copilotState != nil ? number : nil,
             notificationThreadID: notificationThreadID,
@@ -730,5 +732,60 @@ struct RuleBasedPrioritizerTests {
         #expect(idx[contributorPendingCI.canonicalID]! < idx[ciFailing.canonicalID]!)
         #expect(idx[copilotDraftPendingCI.canonicalID]! < idx[ciFailing.canonicalID]!)
         #expect(idx[ciFailing.canonicalID]! < idx[directReview.canonicalID]!)
+    }
+
+    @Test("Security and bounty labels or project columns uprank issues and PRs by 25 without matching substrings")
+    func securityAndBountyWorkIsUpranked() async {
+        let regularIssue = makeIssue(number: 1, workflow: WorkflowMetadata(labels: ["bug"]))
+        let securityLabel = makeIssue(number: 2, workflow: WorkflowMetadata(labels: ["area: Security"]))
+        let bountyColumn = makeIssue(number: 3, workflow: WorkflowMetadata(projectStatuses: ["💰 Bug Bounty"]))
+        let bothMarkers = makeIssue(
+            number: 4,
+            workflow: WorkflowMetadata(labels: ["security"], projectStatuses: ["Bounty"])
+        )
+        let lookalikes = makeIssue(
+            number: 5,
+            workflow: WorkflowMetadata(labels: ["insecurity", "bountiful"], projectStatuses: ["Ready"])
+        )
+        let regularPR = makePR(number: 6, author: "sara", sources: [.reviewRequestedDirectly])
+        let securityPR = makePR(
+            number: 7,
+            author: "sara",
+            sources: [.reviewRequestedDirectly],
+            workflow: WorkflowMetadata(labels: ["🔒 Security"])
+        )
+
+        let ranked = await Task.detached {
+            self.prioritizer.rank(
+                items: [regularIssue, lookalikes, securityLabel, bountyColumn, bothMarkers, regularPR, securityPR],
+                context: self.context(),
+                policy: .balanced
+            )
+        }.value
+        let byID = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0) })
+        func boost(_ item: TaskItem) -> ScoreComponent? {
+            byID[item.canonicalID]?.components.first { $0.signalID == "mod.security_or_bounty" }
+        }
+
+        #expect(boost(regularIssue) == nil)
+        #expect(boost(lookalikes) == nil)
+        #expect(boost(regularPR) == nil)
+
+        #expect(boost(securityLabel)?.delta == 25)
+        #expect(boost(securityLabel)?.explanation == "Security: area: Security")
+        #expect(byID[securityLabel.canonicalID]?.reasons.contains { $0.badgeText == "Security" } == true)
+
+        #expect(boost(bountyColumn)?.delta == 25)
+        #expect(boost(bountyColumn)?.explanation == "Bounty: 💰 Bug Bounty")
+        #expect(byID[bountyColumn.canonicalID]?.reasons.contains { $0.badgeText == "Bounty" } == true)
+
+        // Both security and bounty apply +25 once (no double-stacking).
+        #expect(boost(bothMarkers)?.delta == 25)
+        #expect(byID[bothMarkers.canonicalID]?.reasons.contains { $0.badgeText == "Security & bounty" } == true)
+
+        #expect(
+            abs(byID[securityLabel.canonicalID]!.finalScore - byID[regularIssue.canonicalID]!.finalScore - 25) < 0.01)
+        #expect(abs(byID[securityPR.canonicalID]!.finalScore - byID[regularPR.canonicalID]!.finalScore - 25) < 0.01)
+        #expect(ranked.first?.id == securityPR.canonicalID)
     }
 }

@@ -13,17 +13,21 @@ package actor GitHubSyncClient: GitHubSyncProviding {
     private let maxGraphQLPages: Int
     let maxRESTPages: Int
     let now: @Sendable () -> Date
+    /// OAuth scopes granted to the current token; project board columns are only requested with `read:project`.
+    private let grantedScopes: @Sendable () async -> [String]
 
     package init(
         executor: GitHubRequestExecutor,
         maxGraphQLPages: Int = 3,
         maxRESTPages: Int = 5,
-        now: @escaping @Sendable () -> Date = Date.init
+        now: @escaping @Sendable () -> Date = Date.init,
+        grantedScopes: @escaping @Sendable () async -> [String] = { [] }
     ) {
         self.executor = executor
         self.maxGraphQLPages = maxGraphQLPages
         self.maxRESTPages = maxRESTPages
         self.now = now
+        self.grantedScopes = grantedScopes
     }
 
     // MARK: - Batched GraphQL Work Query (5 aliases for orgs; +namespaceItems for personal repos)
@@ -50,8 +54,11 @@ package actor GitHubSyncClient: GitHubSyncProviding {
             queries["namespaceItemsQuery"] = "is:open archived:false \(qualifier) sort:updated-desc"
         }
 
+        let includeProjectStatus = GitHubAuthClient.canReadProjects(grantedScopes: await grantedScopes())
         let queryDocument =
-            isPersonal ? GitHubGraphQLQueries.batchedPersonalWorkspaceWork : GitHubGraphQLQueries.batchedWorkspaceWork
+            isPersonal
+            ? GitHubGraphQLQueries.batchedPersonalWorkspaceWork(includeProjectStatus: includeProjectStatus)
+            : GitHubGraphQLQueries.batchedWorkspaceWork(includeProjectStatus: includeProjectStatus)
         let payload = GraphQLRequestPayload(query: queryDocument, variables: queries)
         let body = try JSONEncoder().encode(payload)
         let graphqlURL = await executor.baseURL.appendingPathComponent("graphql")
@@ -128,7 +135,8 @@ package actor GitHubSyncClient: GitHubSyncProviding {
                 alias: entry.alias,
                 startCursor: cursor,
                 currentUserLogin: currentUserLogin,
-                graphqlURL: graphqlURL
+                graphqlURL: graphqlURL,
+                includeProjectStatus: includeProjectStatus
             )
             truncated[entry.key] = extra.isTruncated
             partialErrors.append(contentsOf: extra.partialErrors)
@@ -161,7 +169,8 @@ package actor GitHubSyncClient: GitHubSyncProviding {
         alias: WorkAliasKind,
         startCursor: String,
         currentUserLogin: String,
-        graphqlURL: URL
+        graphqlURL: URL,
+        includeProjectStatus: Bool
     ) async throws -> (items: [TaskItem], isTruncated: Bool, partialErrors: [GitHubAPIError]) {
         var cursor: String? = startCursor
         var page = 1  // Page 1 was already fetched in the batched query.
@@ -170,7 +179,7 @@ package actor GitHubSyncClient: GitHubSyncProviding {
 
         while let currentCursor = cursor, page < maxGraphQLPages {
             let payload = GraphQLRequestPayload(
-                query: GitHubGraphQLQueries.singleAliasPage,
+                query: GitHubGraphQLQueries.singleAliasPage(includeProjectStatus: includeProjectStatus),
                 variables: ["searchQuery": searchQuery, "afterCursor": currentCursor]
             )
             let body = try JSONEncoder().encode(payload)

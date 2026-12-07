@@ -3,7 +3,12 @@ package import Foundation
 
 /// Implements GitHub OAuth Device Flow (`github.com`) and user/org discovery (`api.github.com`).
 package actor GitHubAuthClient: GitHubAuthProviding {
-    package static let defaultRequestedScopes = ["repo", "notifications", "read:org"]
+    package static let defaultRequestedScopes = ["repo", "notifications", "read:org", "read:project"]
+
+    /// Whether a token can read Projects (v2) fields; `project` (read/write) implies `read:project`.
+    package static func canReadProjects(grantedScopes: [String]) -> Bool {
+        grantedScopes.contains("read:project") || grantedScopes.contains("project")
+    }
 
     private let transport: any HTTPTransport
     private let clientID: String

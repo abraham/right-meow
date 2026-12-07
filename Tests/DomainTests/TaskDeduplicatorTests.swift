@@ -34,7 +34,8 @@ struct TaskDeduplicatorTests {
                 hasUnresolvedReviewThreads: .known(true),
                 additions: 142,
                 deletions: 38
-            )
+            ),
+            workflow: WorkflowMetadata(labels: ["status: backlog"], projectStatuses: ["Backlog"])
         )
 
         // Notification referencing /issues/418 (shared GitHub numbering!) with synthetic author "github"
@@ -111,6 +112,9 @@ struct TaskDeduplicatorTests {
         #expect(unified.linkedPRNumber == 418)
         #expect(unified.updatedAt == baseTime.addingTimeInterval(200))
         #expect(unified.prHealth?.mergeableState == .known(.conflicting))
+        // Newer copies without workflow data (notification, mention, Copilot) must not drop the PR's labels/statuses.
+        #expect(unified.workflow == prItem.workflow)
+        #expect(reversed[0].workflow == prItem.workflow)
         #expect(
             unified.sources == [
                 .authoredPR,

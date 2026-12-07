@@ -285,6 +285,7 @@ Example: An authored PR with a merge conflict (`90`) + failing checks (`85 * 0.3
 | `mod.bot_author` | `isAuthorBot == true` and not Copilot cloud agent | **-20** | Human teammates take precedence over automated dependency bumps. |
 | `mod.self_last_actor` | `lastActivityByCurrentUser == true` and no failing CI/conflict/review | **-25** | Waiting on someone else's reply, not the user. |
 | `mod.review_ci_failing` | Review requested on someone else's PR whose CI is failing | **-15** | Avoid reviewing broken PRs before the author fixes CI (unless directly mentioned). |
+| `mod.parked` | A Projects (v2) Status column or label marks the issue/PR as parked: `backlog`, `icebox`, `someday`, `later`, `on hold`. Values are split on `:` and `/`; a segment matches when its letters and digits equal a term (so `status: Backlog`, `🧊 Icebox`, and `On-Hold` match, `backlog-cleanup` doesn't). | **-30** | Kanban "not now" columns signal the team has deliberately deferred the work; urgent signals (Copilot waiting, blockers, review requests) still outrank it. |
 
 ### 6.3 Time Dynamics (Recency + Anti-Starvation)
 

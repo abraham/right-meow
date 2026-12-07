@@ -111,6 +111,10 @@ enum SyncMappers {
 
         let prHealth: PRHealth? = isPR ? mapPRHealth(from: node) : nil
         let issueMetadata: IssueMetadata? = isPR ? nil : mapIssueMetadata(from: node)
+        let workflow = WorkflowMetadata(
+            labels: node.labels?.nodes.compactMap { $0?.name } ?? [],
+            projectStatuses: node.projectItems?.nodes.compactMap { $0?.status?.name } ?? []
+        )
 
         return TaskItem(
             canonicalID: canonicalID,
@@ -128,7 +132,8 @@ enum SyncMappers {
             lastHumanActivityAt: lastHumanActivityAt,
             lastActivityByCurrentUser: lastActivityByCurrentUser,
             prHealth: prHealth,
-            issueMetadata: issueMetadata
+            issueMetadata: issueMetadata,
+            workflow: workflow
         )
     }
 

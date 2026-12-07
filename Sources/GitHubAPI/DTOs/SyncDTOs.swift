@@ -142,6 +142,16 @@ struct LabelConnectionDTO: Decodable {
     let nodes: [LabelNodeDTO?]
 }
 
+struct ProjectItemConnectionDTO: Decodable {
+    struct ItemDTO: Decodable {
+        struct StatusDTO: Decodable {
+            let name: String?
+        }
+        let status: StatusDTO?
+    }
+    let nodes: [ItemDTO?]
+}
+
 struct IssueTypeDTO: Decodable {
     let name: String
 }
@@ -172,6 +182,7 @@ struct WorkNodeDTO: Decodable {
     let reviewThreads: ReviewThreadConnectionDTO?
     let comments: CommentConnectionDTO?
     let labels: LabelConnectionDTO?
+    let projectItems: ProjectItemConnectionDTO?
     let issueType: IssueTypeDTO?
     let parent: ParentIssueDTO?
 
@@ -180,7 +191,7 @@ struct WorkNodeDTO: Decodable {
         case number, title, url, state, isDraft, updatedAt, additions, deletions
         case repository, author, mergeable, mergeStateStatus, reviewDecision
         case reviewRequests, commits, reviewThreads, comments
-        case labels, issueType, parent
+        case labels, projectItems, issueType, parent
     }
 }
 

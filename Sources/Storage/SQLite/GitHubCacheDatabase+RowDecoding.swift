@@ -28,6 +28,11 @@ extension GitHubCacheDatabase {
             .flatMap { try? JSONDecoder().decode(CodableIssueMetadata.self, from: $0) }?
             .toDomain()
 
+        let workflow: WorkflowMetadata? = (row["workflow_json"] as String?)
+            .flatMap { $0.data(using: .utf8) }
+            .flatMap { try? JSONDecoder().decode(CodableWorkflowMetadata.self, from: $0) }?
+            .toDomain()
+
         return TaskItem(
             canonicalID: TaskCanonicalID(canonicalID),
             repoOwner: repoOwner,
@@ -45,11 +50,27 @@ extension GitHubCacheDatabase {
             lastActivityByCurrentUser: (row["last_activity_by_current_user"] as Int? ?? 0) != 0,
             prHealth: prHealth,
             issueMetadata: issueMetadata,
+            workflow: workflow,
             copilotState: copilotRaw.flatMap(CopilotSessionState.init(rawValue:)),
             linkedPRNumber: row["linked_pr_number"],
             linkedIssueNumber: row["linked_issue_number"],
             notificationThreadID: row["notification_thread_id"]
         )
+    }
+}
+
+/// JSON form of WorkflowMetadata stored in cached_entities.workflow_json.
+struct CodableWorkflowMetadata: Codable {
+    let labels: [String]
+    let projectStatuses: [String]
+
+    init(_ domain: WorkflowMetadata) {
+        self.labels = domain.labels
+        self.projectStatuses = domain.projectStatuses
+    }
+
+    func toDomain() -> WorkflowMetadata {
+        WorkflowMetadata(labels: labels, projectStatuses: projectStatuses)
     }
 }
 

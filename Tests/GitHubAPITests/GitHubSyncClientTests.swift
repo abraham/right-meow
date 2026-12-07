@@ -285,6 +285,58 @@ struct GitHubSyncClientTests {
         #expect(!batch.partialErrors.isEmpty)
     }
 
+    @Test("Project Status is queried only with read:project, and PR labels and statuses map to workflow metadata")
+    func projectStatusRequiresReadProjectScope() async throws {
+        let json = """
+            {
+              "data": {
+                "authoredPRs": {
+                  "pageInfo": { "hasNextPage": false, "endCursor": null },
+                  "nodes": [
+                    {
+                      "__typename": "PullRequest",
+                      "number": 9,
+                      "title": "Parked PR",
+                      "url": "https://github.com/acme-org/api/pull/9",
+                      "state": "OPEN",
+                      "isDraft": false,
+                      "updatedAt": "2026-12-06T12:00:00Z",
+                      "repository": { "name": "api", "owner": { "login": "acme-org" } },
+                      "author": { "login": "abraham", "__typename": "User" },
+                      "labels": { "nodes": [{ "name": "status: backlog" }] },
+                      "projectItems": { "nodes": [{ "status": { "name": "Backlog" } }, { "status": {} }, null] }
+                    }
+                  ]
+                },
+                "assignedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "reviewRequestedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "assignedIssues": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "mentionedItems": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] }
+              }
+            }
+            """
+        func sentQuery(grantedScopes: [String]) async throws -> (query: String, batch: WorkspaceWorkBatch) {
+            let transport = FakeHTTPTransport(responses: [HTTPResponse(statusCode: 200, body: Data(json.utf8))])
+            let client = GitHubSyncClient(
+                executor: makeExecutor(transport: transport), grantedScopes: { grantedScopes })
+            let batch = try await client.fetchWorkspaceWork(
+                scope: .organization(login: "acme-org"), currentUserLogin: "abraham")
+            let body = try #require(await transport.requests.first?.body)
+            return (String(decoding: body, as: UTF8.self), batch)
+        }
+
+        let withScope = try await sentQuery(grantedScopes: ["repo", "read:project"])
+        #expect(withScope.query.contains("projectItems"))
+        #expect(
+            withScope.batch.authoredPRs.first?.workflow
+                == WorkflowMetadata(labels: ["status: backlog"], projectStatuses: ["Backlog"]))
+
+        // Tokens from before read:project must never request projectItems (GitHub would null the whole node).
+        let legacy = try await sentQuery(grantedScopes: ["repo", "notifications", "read:org"])
+        #expect(!legacy.query.contains("projectItems"))
+        #expect(legacy.query.contains("labels(first: 20)"))
+    }
+
     @Test(
         "Conditional REST GET /notifications sends If-Modified-Since, returns .notModified on 304, and canonicalizes PR/Issue/Discussion subjects"
     )

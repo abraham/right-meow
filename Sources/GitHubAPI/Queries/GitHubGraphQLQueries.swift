@@ -9,7 +9,24 @@ enum GitHubGraphQLQueries {
             "\(indent)parent {\n\(indent)  number\n\(indent)  repository { name owner { login } }\(innerBlock)\n\(indent)}"
     }
 
-    private static let workNodeFragment = """
+    /// Projects (v2) `Status` column per item. Only requested when the token has `read:project`: `projectItems` is
+    /// non-null, so without the scope GitHub nulls the whole issue/PR node and the task would vanish from sync.
+    private static func projectStatusSelection(_ include: Bool) -> String {
+        guard include else { return "" }
+        return """
+
+                projectItems(first: 10, includeArchived: false) {
+                  nodes {
+                    status: fieldValueByName(name: "Status") {
+                      ... on ProjectV2ItemFieldSingleSelectValue { name }
+                    }
+                  }
+                }
+            """
+    }
+
+    private static func workNodeFragment(includeProjectStatus: Bool) -> String {
+        """
         fragment WorkNodeFields on SearchResultItem {
           __typename
           ... on PullRequest {
@@ -54,6 +71,9 @@ enum GitHubGraphQLQueries {
             reviewThreads(first: 20) {
               nodes { isResolved }
             }
+            labels(first: 20) {
+              nodes { name }
+            }\(projectStatusSelection(includeProjectStatus))
             comments(last: 1) {
               nodes { author { login __typename } updatedAt }
             }
@@ -69,7 +89,7 @@ enum GitHubGraphQLQueries {
             issueType { name }
             labels(first: 20) {
               nodes { name }
-            }
+            }\(projectStatusSelection(includeProjectStatus))
         \(parentChainSelection(depth: 7, indent: "    "))
             comments(last: 1) {
               nodes { author { login __typename } updatedAt }
@@ -77,8 +97,10 @@ enum GitHubGraphQLQueries {
           }
         }
         """
+    }
 
-    static let batchedWorkspaceWork = """
+    static func batchedWorkspaceWork(includeProjectStatus: Bool) -> String {
+        """
         query WorkspaceWorkQuery(
           $authoredPRsQuery: String!,
           $assignedPRsQuery: String!,
@@ -108,10 +130,12 @@ enum GitHubGraphQLQueries {
             nodes { ...WorkNodeFields }
           }
         }
-        \(workNodeFragment)
+        \(workNodeFragment(includeProjectStatus: includeProjectStatus))
         """
+    }
 
-    static let batchedPersonalWorkspaceWork = """
+    static func batchedPersonalWorkspaceWork(includeProjectStatus: Bool) -> String {
+        """
         query WorkspaceWorkQuery(
           $authoredPRsQuery: String!,
           $assignedPRsQuery: String!,
@@ -146,10 +170,12 @@ enum GitHubGraphQLQueries {
             nodes { ...WorkNodeFields }
           }
         }
-        \(workNodeFragment)
+        \(workNodeFragment(includeProjectStatus: includeProjectStatus))
         """
+    }
 
-    static let singleAliasPage = """
+    static func singleAliasPage(includeProjectStatus: Bool) -> String {
+        """
         query WorkspaceWorkPage($searchQuery: String!, $afterCursor: String!) {
           rateLimit { cost remaining resetAt }
           search(query: $searchQuery, type: ISSUE, first: 50, after: $afterCursor) {
@@ -157,8 +183,9 @@ enum GitHubGraphQLQueries {
             nodes { ...WorkNodeFields }
           }
         }
-        \(workNodeFragment)
+        \(workNodeFragment(includeProjectStatus: includeProjectStatus))
         """
+    }
 
     static let repoCopilotCapability = """
         query RepoCopilotCapability($owner: String!, $name: String!) {

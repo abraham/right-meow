@@ -102,15 +102,18 @@ extension GitHubCacheDatabase {
                 let issueMetadataJSON: String? = item.issueMetadata.flatMap { metadata in
                     try? String(data: encoder.encode(CodableIssueMetadata(metadata)), encoding: .utf8)
                 }
+                let workflowJSON: String? = item.workflow.flatMap { workflow in
+                    try? String(data: encoder.encode(CodableWorkflowMetadata(workflow)), encoding: .utf8)
+                }
                 try db.execute(
                     sql: """
                             INSERT INTO cached_entities (
                                 canonical_id, account_login, repo_owner, repo_name, kind, number, title, url,
                                 author_login, is_author_bot, is_open, updated_at, last_human_activity_at,
-                                last_activity_by_current_user, pr_health_json, issue_metadata_json, copilot_state,
+                                last_activity_by_current_user, pr_health_json, issue_metadata_json, workflow_json, copilot_state,
                                 linked_pr_number, linked_issue_number, notification_thread_id, fetched_at
                             )
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             ON CONFLICT(canonical_id) DO UPDATE SET
                                 account_login = excluded.account_login,
                                 title = excluded.title,
@@ -121,6 +124,7 @@ extension GitHubCacheDatabase {
                                 last_activity_by_current_user = excluded.last_activity_by_current_user,
                                 pr_health_json = COALESCE(excluded.pr_health_json, cached_entities.pr_health_json),
                                 issue_metadata_json = COALESCE(excluded.issue_metadata_json, cached_entities.issue_metadata_json),
+                                workflow_json = COALESCE(excluded.workflow_json, cached_entities.workflow_json),
                                 copilot_state = COALESCE(excluded.copilot_state, cached_entities.copilot_state),
                                 linked_pr_number = COALESCE(excluded.linked_pr_number, cached_entities.linked_pr_number),
                                 linked_issue_number = COALESCE(excluded.linked_issue_number, cached_entities.linked_issue_number),
@@ -144,6 +148,7 @@ extension GitHubCacheDatabase {
                         item.lastActivityByCurrentUser ? 1 : 0,
                         prHealthJSON,
                         issueMetadataJSON,
+                        workflowJSON,
                         item.copilotState?.rawValue,
                         item.linkedPRNumber,
                         item.linkedIssueNumber,

@@ -37,6 +37,7 @@ package actor AuthCoordinator {
         ("repo", "Read/act on issues, PRs, reviews & Copilot"),
         ("notifications", "Read and mark notifications as read"),
         ("read:org", "List organizations for the workspace switcher"),
+        ("read:project", "Read project board columns to rank Backlog items lower"),
     ]
 
     private let authClient: any GitHubAuthProviding

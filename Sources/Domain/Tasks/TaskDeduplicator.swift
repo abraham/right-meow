@@ -108,6 +108,7 @@ package struct TaskDeduplicator: Sendable {
             lastActivityByCurrentUser: item.lastActivityByCurrentUser,
             prHealth: item.prHealth,
             issueMetadata: resolvedKind == .issue ? item.issueMetadata : nil,
+            workflow: item.workflow,
             copilotState: item.copilotState,
             linkedPRNumber: item.linkedPRNumber,
             linkedIssueNumber: item.linkedIssueNumber,
@@ -133,6 +134,7 @@ package struct TaskDeduplicator: Sendable {
             resolvedKind == .issue
             ? mergeIssueMetadata(lhs.issueMetadata, lhsDate: lhs.updatedAt, rhs.issueMetadata, rhsDate: rhs.updatedAt)
             : nil
+        let workflow = mergeWorkflow(lhs.workflow, lhsDate: lhs.updatedAt, rhs.workflow, rhsDate: rhs.updatedAt)
         let copilotState = pickHigherPriorityCopilotState(lhs.copilotState, rhs.copilotState)
 
         let lastHumanActivityAt = [lhs.lastHumanActivityAt, rhs.lastHumanActivityAt].compactMap { $0 }.max()
@@ -155,6 +157,7 @@ package struct TaskDeduplicator: Sendable {
             lastActivityByCurrentUser: lastActivityByCurrentUser,
             prHealth: prHealth,
             issueMetadata: issueMetadata,
+            workflow: workflow,
             copilotState: copilotState,
             linkedPRNumber: lhs.linkedPRNumber ?? rhs.linkedPRNumber,
             linkedIssueNumber: lhs.linkedIssueNumber ?? rhs.linkedIssueNumber,
@@ -321,6 +324,28 @@ package struct TaskDeduplicator: Sendable {
         case (.known, .known), (.unknown, .unknown):
             return preferRight ? rhs : lhs
         }
+    }
+
+    /// Newest copy wins; on equal dates prefer the richer copy, then a stable order so merging stays commutative.
+    private func mergeWorkflow(
+        _ lhs: WorkflowMetadata?,
+        lhsDate: Date,
+        _ rhs: WorkflowMetadata?,
+        rhsDate: Date
+    ) -> WorkflowMetadata? {
+        guard let l = lhs else { return rhs }
+        guard let r = rhs else { return l }
+        if lhsDate != rhsDate {
+            return rhsDate > lhsDate ? r : l
+        }
+        let lRichness = (l.projectStatuses.count, l.labels.count)
+        let rRichness = (r.projectStatuses.count, r.labels.count)
+        if lRichness != rRichness {
+            return lRichness > rRichness ? l : r
+        }
+        let lKey = (l.projectStatuses + ["|"] + l.labels).joined(separator: ",")
+        let rKey = (r.projectStatuses + ["|"] + r.labels).joined(separator: ",")
+        return lKey <= rKey ? l : r
     }
 
     private func mergeIssueMetadata(

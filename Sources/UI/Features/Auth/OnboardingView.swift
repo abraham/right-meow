@@ -27,6 +27,7 @@ package struct OnboardingView: View {
                 scopeRow("repo", "Read/act on issues, PRs, reviews & Copilot")
                 scopeRow("notifications", "Read and mark notifications as read")
                 scopeRow("read:org", "List organizations for the workspace switcher")
+                scopeRow("read:project", "Read project board columns to rank Backlog items lower")
 
                 Divider()
                     .padding(.vertical, 4)

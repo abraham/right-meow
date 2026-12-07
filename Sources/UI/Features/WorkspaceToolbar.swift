@@ -39,6 +39,10 @@ struct WorkspaceToolbar: ToolbarContent {
             .accessibilityIdentifier(UIAccessibilityID.toolbarWorkspaceSwitcher)
         }
 
+        // `.toolbar(removing: .title)` removes the default title spacer, so insert a flexible
+        // spacer explicitly to keep sync status and action buttons aligned to the trailing edge.
+        ToolbarSpacer(.flexible)
+
         ToolbarItem(placement: .primaryAction) {
             headerSyncStatus
         }

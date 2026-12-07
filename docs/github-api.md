@@ -233,7 +233,7 @@ package enum GitHubAPIError: Error, Equatable, Sendable {
 ### SAML SSO Detection
 GitHub signals SAML SSO authorization requirements in two ways that `GitHubRequestExecutor` inspects automatically:
 1. **REST:** `403` response containing `X-GitHub-SSO: required; url=https://github.com/orgs/.../sso?...` — parse the authorization URL so the UI can offer a direct click-through to authorize the token for that org.
-2. **GraphQL:** Response contains `errors[]` with `type == "FORBIDDEN"` and message mentioning SAML SSO, potentially alongside partial `data` — return **both** the valid partial data and an `.ssoRequired` warning so non-SSO repos still render!
+2. **GraphQL:** Response contains `errors[]` with `type == "FORBIDDEN"` and message mentioning SAML SSO, potentially alongside partial `data` — return **both** the valid partial data and an `.ssoRequired` warning so non-SSO repos still render! An alias that comes back `null` or missing is reported as truncated (`isTruncatedBySource[key] == true`), so storage keeps its previously cached slice instead of pruning it.
 
 ---
 

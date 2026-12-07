@@ -258,6 +258,33 @@ struct GitHubSyncClientTests {
         #expect(batch.partialErrors == [.ssoRequired(organization: nil, authorizationURL: nil)])
     }
 
+    @Test("A null GraphQL alias is marked truncated so its cached slice is not pruned")
+    func nullAliasIsMarkedTruncated() async throws {
+        let json = """
+            {
+              "data": {
+                "authoredPRs": null,
+                "assignedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "reviewRequestedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "assignedIssues": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "mentionedItems": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] }
+              },
+              "errors": [
+                { "type": "SERVICE_UNAVAILABLE", "message": "Search timed out.", "path": ["authoredPRs"] }
+              ]
+            }
+            """
+        let transport = FakeHTTPTransport(responses: [HTTPResponse(statusCode: 200, body: Data(json.utf8))])
+        let client = GitHubSyncClient(executor: makeExecutor(transport: transport))
+
+        let batch = try await client.fetchWorkspaceWork(
+            scope: .organization(login: "acme-org"), currentUserLogin: "abraham")
+        #expect(batch.authoredPRs.isEmpty)
+        #expect(batch.isTruncatedBySource["authored_pr"] == true)
+        #expect(batch.isTruncatedBySource["assigned_pr"] == false)
+        #expect(!batch.partialErrors.isEmpty)
+    }
+
     @Test(
         "Conditional REST GET /notifications sends If-Modified-Since, returns .notModified on 304, and canonicalizes PR/Issue/Discussion subjects"
     )

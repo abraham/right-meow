@@ -113,7 +113,13 @@ package actor GitHubSyncClient: GitHubSyncProviding {
         }
 
         for entry in followUps {
-            guard let conn = entry.connection, conn.pageInfo.hasNextPage, let cursor = conn.pageInfo.endCursor else {
+            guard let conn = entry.connection else {
+                // A null/missing alias is a failed search, not an empty one: mark it incomplete so storage
+                // keeps the previously cached slice instead of pruning it.
+                truncated[entry.key] = true
+                continue
+            }
+            guard conn.pageInfo.hasNextPage, let cursor = conn.pageInfo.endCursor else {
                 truncated[entry.key] = false
                 continue
             }

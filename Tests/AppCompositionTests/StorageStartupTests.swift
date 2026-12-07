@@ -8,17 +8,6 @@ import UI
 import TestSupport
 @testable import AppComposition
 
-private struct OKTransport: HTTPTransport {
-    func send(_ request: HTTPRequest) async throws -> HTTPResponse {
-        HTTPResponse(statusCode: 200)
-    }
-}
-
-private struct NoOpSystemIO: URLOpening, ClipboardCopying {
-    func openExternalURL(_ url: URL) async throws {}
-    func copyString(_ value: String) async {}
-}
-
 private actor FlakyStorage {
     private(set) var attempts = 0
     private let failuresBeforeSuccess: Int
@@ -40,7 +29,7 @@ private actor FlakyStorage {
         let userDB = try UserStateDatabase(inMemory: true)
         return AppDependencies(
             configuration: AppConfiguration(oauthClientID: "test", enableBackgroundPolling: false),
-            transport: OKTransport(),
+            transport: FakeHTTPTransport(),
             cacheStore: cacheDB,
             validatorStore: cacheDB,
             blobStore: InMemoryArtifactBlobStore(),
@@ -48,8 +37,8 @@ private actor FlakyStorage {
             activityLogStore: userDB,
             tokenStore: InMemoryTokenStore(),
             preferencesStore: UserDefaultsPreferencesStore(suiteName: preferencesSuite),
-            urlOpener: NoOpSystemIO(),
-            clipboardCopier: NoOpSystemIO()
+            urlOpener: RecordingSystemIO(),
+            clipboardCopier: RecordingSystemIO()
         )
     }
 }

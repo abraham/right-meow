@@ -1,3 +1,4 @@
+#if UITesting
 import Foundation
 
 /// Deterministic UI testing scenarios aligned with `docs/testing.md` §4.
@@ -81,3 +82,4 @@ struct UITestingLaunchOptions: Equatable, Sendable {
         )
     }
 }
+#endif

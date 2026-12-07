@@ -7,20 +7,6 @@ import TestSupport
 import AI
 import AppCore
 
-private struct NoOpHTTPTransport: HTTPTransport {
-    func send(_ request: HTTPRequest) async throws -> HTTPResponse {
-        HTTPResponse(statusCode: 200)
-    }
-}
-
-private struct SpyURLOpener: URLOpening {
-    func openExternalURL(_ url: URL) async throws {}
-}
-
-private struct SpyClipboard: ClipboardCopying {
-    func copyString(_ value: String) async {}
-}
-
 @Suite("AppCore Scaffold Tests")
 struct AppCoreScaffoldTests {
     @Test("AppContainer bootstraps signedOut when no token is stored and toggles sidebar")
@@ -30,7 +16,7 @@ struct AppCoreScaffoldTests {
         let prefs = UserDefaultsPreferencesStore(suiteName: suite)
         await prefs.resetToDefaults()
 
-        let github = GitHubClient(transport: NoOpHTTPTransport(), clientID: "test")
+        let github = GitHubClient(transport: FakeHTTPTransport(), clientID: "test")
         let container = AppContainer(
             configuration: AppConfiguration(oauthClientID: "test"),
             authClient: github,
@@ -43,8 +29,8 @@ struct AppCoreScaffoldTests {
             preferencesStore: prefs,
             activityLogStore: InMemoryActivityLogStore(),
             tokenStore: InMemoryTokenStore(),
-            urlOpener: SpyURLOpener(),
-            clipboardCopier: SpyClipboard(),
+            urlOpener: RecordingSystemIO(),
+            clipboardCopier: RecordingSystemIO(),
             aiPipeline: DisabledAIPipeline()
         )
 

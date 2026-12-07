@@ -4,71 +4,7 @@ import Domain
 import GitHubAPI
 import Storage
 import AppCore
-
-private actor ControllableSyncClient: GitHubSyncProviding {
-    var workHandler: @Sendable (WorkspaceScope, String) async throws -> WorkspaceWorkBatch
-    var notificationsHandler: @Sendable (HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
-    var copilotHandler: @Sendable (WorkspaceScope, HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
-    var focusedDetailsHandler: @Sendable (String, String, Int) async throws -> FocusedPRDetails
-    private(set) var workCallCount = 0
-    private(set) var notificationsCallCount = 0
-    private(set) var copilotCallCount = 0
-
-    init(
-        workHandler: @escaping @Sendable (WorkspaceScope, String) async throws -> WorkspaceWorkBatch = { _, _ in WorkspaceWorkBatch() },
-        notificationsHandler: @escaping @Sendable (HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> = { _ in
-            .modified(PaginatedItems(items: []), validator: nil)
-        },
-        copilotHandler: @escaping @Sendable (WorkspaceScope, HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> = { _, _ in
-            .modified(PaginatedItems(items: []), validator: nil)
-        },
-        focusedDetailsHandler: @escaping @Sendable (String, String, Int) async throws -> FocusedPRDetails = { _, _, _ in FocusedPRDetails() }
-    ) {
-        self.workHandler = workHandler
-        self.notificationsHandler = notificationsHandler
-        self.copilotHandler = copilotHandler
-        self.focusedDetailsHandler = focusedDetailsHandler
-    }
-
-    func setWorkHandler(_ handler: @escaping @Sendable (WorkspaceScope, String) async throws -> WorkspaceWorkBatch) {
-        self.workHandler = handler
-    }
-
-    func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch {
-        workCallCount += 1
-        return try await workHandler(scope, currentUserLogin)
-    }
-
-    func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> {
-        notificationsCallCount += 1
-        return try await notificationsHandler(validator)
-    }
-
-    func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> {
-        copilotCallCount += 1
-        return try await copilotHandler(scope, validator)
-    }
-
-    func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws -> FocusedPRDetails {
-        try await focusedDetailsHandler(owner, repo, number)
-    }
-
-    func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary] {
-        []
-    }
-
-    func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability {
-        RepoCapability(repoFullName: "\(owner)/\(repo)".lowercased(), copilotAvailable: false)
-    }
-
-    func fetchWorkspaceRepositories(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<[RepositorySummary]> {
-        .modified([], validator: nil)
-    }
-
-    func fetchRepoBranches(owner: String, repo: String, validator: HTTPValidator?) async throws -> ConditionalResponse<[String]> {
-        .modified([], validator: nil)
-    }
-}
+import TestSupport
 
 private actor StateRecorder {
     private(set) var states: [WorkspaceCoreState] = []
@@ -93,18 +29,6 @@ private actor Gate {
         continuation?.resume()
         continuation = nil
     }
-}
-
-private actor MutableClock {
-    private var current: Date
-    init(_ start: Date) { self.current = start }
-    func now() -> Date { current }
-    func advance(by seconds: TimeInterval) { current = current.addingTimeInterval(seconds) }
-}
-
-private actor Counter {
-    private(set) var value = 0
-    func increment() { value += 1 }
 }
 
 @Suite("WorkspaceCoordinator & SyncScheduler Tests")
@@ -157,7 +81,7 @@ struct WorkspaceAndSchedulerTests {
 
         let gate = Gate()
         let freshNew = makeTask(number: 42, title: "Brand new issue", now: now)
-        let syncClient = ControllableSyncClient(
+        let syncClient = StubGitHubSyncClient(
             workHandler: { _, _ in
                 await gate.wait()
                 return WorkspaceWorkBatch(assignedIssues: [freshNew])
@@ -212,7 +136,7 @@ struct WorkspaceAndSchedulerTests {
         await prefs.resetToDefaults()
 
         let issue = makeTask(owner: "acme-org", repo: "api", number: 700, title: "Healthy GraphQL issue", now: now)
-        let syncClient = ControllableSyncClient(
+        let syncClient = StubGitHubSyncClient(
             workHandler: { _, _ in WorkspaceWorkBatch(assignedIssues: [issue]) },
             notificationsHandler: { _ in
                 throw GitHubAPIError.rateLimited(resource: "core", resetAt: now.addingTimeInterval(600), isSecondary: false)
@@ -282,7 +206,7 @@ struct WorkspaceAndSchedulerTests {
             )
         )
 
-        let syncClient = ControllableSyncClient(
+        let syncClient = StubGitHubSyncClient(
             notificationsHandler: { validator in
                 #expect(validator?.lastModified == "Tue, 14 Nov 2023 22:00:00 GMT")
                 return .notModified
@@ -337,7 +261,7 @@ struct WorkspaceAndSchedulerTests {
         let collector = ActivityCollector()
 
         let issue = makeTask(owner: "abraham", repo: "right-meow", number: 42, title: "Healthy PR", now: now)
-        let syncClient = ControllableSyncClient(
+        let syncClient = StubGitHubSyncClient(
             workHandler: { _, _ in WorkspaceWorkBatch(assignedIssues: [issue]) },
             copilotHandler: { _, _ in
                 throw GitHubAPIError.decoding(
@@ -385,7 +309,7 @@ struct WorkspaceAndSchedulerTests {
         let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.sso.\(UUID().uuidString)")
         await prefs.resetToDefaults()
 
-        let syncClient = ControllableSyncClient(
+        let syncClient = StubGitHubSyncClient(
             workHandler: { _, _ in throw GitHubAPIError.ssoRequired(organization: "corp", authorizationURL: ssoURL) },
             notificationsHandler: { _ in throw GitHubAPIError.ssoRequired(organization: "corp", authorizationURL: ssoURL) },
             copilotHandler: { _, _ in throw GitHubAPIError.ssoRequired(organization: "corp", authorizationURL: ssoURL) }
@@ -425,7 +349,7 @@ struct WorkspaceAndSchedulerTests {
         let issue1 = makeTask(number: 1, title: "Currently composing on #1", now: now)
         let urgentCopilot = makeTask(number: 2, title: "Urgent Copilot task", copilotState: .waitingForUser, now: now)
 
-        let syncClient = ControllableSyncClient(
+        let syncClient = StubGitHubSyncClient(
             workHandler: { _, _ in WorkspaceWorkBatch(assignedIssues: [issue1]) }
         )
         let coordinator = WorkspaceCoordinator(
@@ -459,26 +383,26 @@ struct WorkspaceAndSchedulerTests {
     @Test("SyncScheduler enforces 10s foreground debounce, 15s active Copilot cadence, and local snooze wakeup")
     func schedulerDebounceCopilotAndSnoozeWake() async {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
-        let clock = MutableClock(start)
+        let clock = TestClock(start)
         let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.sched.\(UUID().uuidString)")
         await prefs.resetToDefaults()
         _ = await prefs.update { $0.autoRefreshSeconds = 60 }
 
-        let refreshCounter = Counter()
-        let snoozeCounter = Counter()
-        let copilotFlag = Counter() // 0 = false, >0 = true
+        let refreshCounter = CallCounter()
+        let snoozeCounter = CallCounter()
+        let copilotFlag = CallCounter() // 0 = false, >0 = true
 
         let scheduler = SyncScheduler(
             preferencesStore: prefs,
             onBackgroundRefresh: { await refreshCounter.increment() },
             onSnoozeWake: { await snoozeCounter.increment() },
-            hasActiveCopilotSession: { await copilotFlag.value > 0 },
+            hasActiveCopilotSession: { await copilotFlag.count > 0 },
             earliestSnoozeWakeDate: {
                 // Snooze wakes 25s after start.
                 start.addingTimeInterval(25)
             },
             sleep: { seconds in
-                await clock.advance(by: seconds)
+                clock.advance(by: seconds)
             },
             now: {
                 // Synchronous snapshot safe for testing via non-blocking advance pattern:
@@ -499,46 +423,46 @@ struct WorkspaceAndSchedulerTests {
         #expect(copilotPlan.delaySeconds == 15)
 
         // Verify foreground debounce with a stateful date box.
-        let dateBox = LockedDate(start)
-        let debouncedRefreshCount = Counter()
+        let dateBox = TestClock(start)
+        let debouncedRefreshCount = CallCounter()
         let debouncedScheduler = SyncScheduler(
             preferencesStore: prefs,
             onBackgroundRefresh: { await debouncedRefreshCount.increment() },
             onSnoozeWake: {},
             sleep: { _ in try await Task.sleep(for: .seconds(3600)) },
-            now: { dateBox.get() }
+            now: { dateBox.now() }
         )
         await debouncedScheduler.setAuthenticated(true)
 
         await debouncedScheduler.handleLifecycle(.didBecomeActive)
-        #expect(await debouncedRefreshCount.value == 1)
+        #expect(await debouncedRefreshCount.count == 1)
 
         // 5s later -> debounced!
         dateBox.advance(by: 5)
         await debouncedScheduler.handleLifecycle(.didBecomeActive)
-        #expect(await debouncedRefreshCount.value == 1)
+        #expect(await debouncedRefreshCount.count == 1)
 
         // +6s (11s total) -> allowed!
         dateBox.advance(by: 6)
         await debouncedScheduler.handleLifecycle(.didWakeFromSleep)
-        #expect(await debouncedRefreshCount.value == 2)
+        #expect(await debouncedRefreshCount.count == 2)
 
         // Offline -> no refresh on foreground.
         dateBox.advance(by: 20)
         await debouncedScheduler.handleLifecycle(.networkChanged(isOnline: false))
         await debouncedScheduler.handleLifecycle(.didBecomeActive)
-        #expect(await debouncedRefreshCount.value == 2)
+        #expect(await debouncedRefreshCount.count == 2)
 
         // Back online -> immediate debounced refresh fires!
         await debouncedScheduler.handleLifecycle(.networkChanged(isOnline: true))
-        #expect(await debouncedRefreshCount.value == 3)
+        #expect(await debouncedRefreshCount.count == 3)
 
         await debouncedScheduler.stop()
         await scheduler.stop()
         await prefs.resetToDefaults()
-        _ = await clock.now()
-        _ = await refreshCounter.value
-        _ = await snoozeCounter.value
+        _ = clock.now()
+        _ = await refreshCounter.count
+        _ = await snoozeCounter.count
     }
 
     @Test("Monotonic epoch cancellation discards stale workspace responses after rapid workspace switching")
@@ -573,7 +497,7 @@ struct WorkspaceAndSchedulerTests {
         )
 
         let slowPersonalGate = Gate()
-        let syncClient = ControllableSyncClient(
+        let syncClient = StubGitHubSyncClient(
             workHandler: { scope, _ in
                 if scope == personal {
                     await slowPersonalGate.wait()
@@ -659,7 +583,7 @@ struct WorkspaceAndSchedulerTests {
         )
         let nextIssue = makeTask(number: 101, title: "Next issue", now: now)
 
-        let syncClient = ControllableSyncClient(
+        let syncClient = StubGitHubSyncClient(
             workHandler: { _, _ in WorkspaceWorkBatch(authoredPRs: [pr], assignedIssues: [nextIssue]) },
             focusedDetailsHandler: { _, _, _ in
                 FocusedPRDetails(
@@ -717,17 +641,3 @@ struct WorkspaceAndSchedulerTests {
     }
 }
 
-private final class LockedDate: @unchecked Sendable {
-    private let lock = NSLock()
-    private var date: Date
-
-    init(_ initial: Date) { self.date = initial }
-
-    func get() -> Date {
-        lock.withLock { date }
-    }
-
-    func advance(by seconds: TimeInterval) {
-        lock.withLock { date = date.addingTimeInterval(seconds) }
-    }
-}

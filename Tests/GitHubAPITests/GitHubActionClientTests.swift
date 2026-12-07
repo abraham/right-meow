@@ -2,23 +2,7 @@ import Foundation
 import Testing
 import Domain
 import GitHubAPI
-
-private actor ActionMockTransport: HTTPTransport {
-    private var responses: [HTTPResponse]
-    private(set) var requests: [HTTPRequest] = []
-
-    init(responses: [HTTPResponse]) {
-        self.responses = responses
-    }
-
-    func send(_ request: HTTPRequest) async throws -> HTTPResponse {
-        requests.append(request)
-        guard !responses.isEmpty else {
-            return HTTPResponse(statusCode: 500)
-        }
-        return responses.removeFirst()
-    }
-}
+import TestSupport
 
 @Suite("GitHubActionClient Tests")
 struct GitHubActionClientTests {
@@ -42,7 +26,7 @@ struct GitHubActionClientTests {
           "updated_at": "2026-12-06T15:00:00Z"
         }
         """
-        let transport = ActionMockTransport(responses: [
+        let transport = FakeHTTPTransport(responses: [
             HTTPResponse(statusCode: 201), // postComment
             HTTPResponse(statusCode: 200), // updateIssueState (close)
             HTTPResponse(statusCode: 200), // updatePullRequestState (reopen)
@@ -126,7 +110,7 @@ struct GitHubActionClientTests {
 
     @Test("Write mutations make strictly 1 attempt on HTTP 503 (zero auto-retries)")
     func zeroRetriesOnMutations() async {
-        let transport = ActionMockTransport(responses: [
+        let transport = FakeHTTPTransport(responses: [
             HTTPResponse(statusCode: 503),
             HTTPResponse(statusCode: 201),
         ])

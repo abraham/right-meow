@@ -55,7 +55,7 @@ Cucumber scenarios live in `Features/*.feature` and execute against a fresh, iso
 - Real `Domain` deduplicator & prioritization engine
 - Real `GitHubAPI` REST/GraphQL clients & mappers over `MockHTTPTransport`
 - Real `Storage` (`:memory:` `github-cache.sqlite` + `:memory:` `user-state.sqlite` + temp blob dir)
-- Injectable `TestClock` and `InMemoryTokenStore` (from the `TestSupport` target; caches use `GitHubCacheDatabase(inMemory:)`)
+- Shared doubles from the `TestSupport` target: `FakeHTTPTransport` (queued/handler/fixed responses, records requests), `RecordingSystemIO`, `TestClock`, `CallCounter`, `StubGitHubSyncClient`, and in-memory token/user-state/blob stores. Caches use `GitHubCacheDatabase(inMemory:)`. Add new reusable doubles there instead of redeclaring them per test file.
 
 *Why target `AppCore` rather than driving every Cucumber scenario through macOS `XCUITest`?*
 - Tests the real vertical slice (wire JSON decoding → SQLite transactions → ranking rules → `AsyncState`/`ActionState` transitions → redacted Activity Log) in milliseconds.
@@ -204,7 +204,7 @@ Feature: Taking GitHub actions and delegating to Copilot in-app
 ## 4. UI Smoke Suite (`XCUITest`)
 
 Keep `XCUITest` intentionally small (5–9 high-signal scenarios) so it validates real macOS `.app` wiring without slowing down PRs:
-- Launch `RightMeow.app` with `--uitesting --scenario=<name>` to inject `MockHTTPTransport`, an ephemeral temporary storage directory, and a deterministic pre-seeded auth/cache state.
+- Build with the opt-in `UITesting` package trait (`swift build --traits UITesting`, done by `scripts/run-ui-smoke.sh`), then launch `RightMeow.app` with `--uitesting --scenario=<name>` to inject a scripted `FakeHTTPTransport`, in-memory storage, and a deterministic pre-seeded auth/cache state. Release builds omit the trait, so the fixtures, smoke driver, and `TestSupport` are not compiled in; `build-release-app.sh` fails if `--uitesting` code is present.
 - **Required smoke scenarios:**
   1. Unauthenticated launch shows Onboarding + scope explanation; clicking Sign In transitions to the Device Flow verification view.
   2. Authenticated launch renders the Focus Card with ranking reasons and primary actions.

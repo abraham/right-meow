@@ -2,20 +2,7 @@ import Foundation
 import Testing
 import Domain
 import GitHubAPI
-
-private actor RoutingHTTPTransport: HTTPTransport {
-    private let handler: @Sendable (HTTPRequest) throws -> HTTPResponse
-    private(set) var requests: [HTTPRequest] = []
-
-    init(handler: @escaping @Sendable (HTTPRequest) throws -> HTTPResponse) {
-        self.handler = handler
-    }
-
-    func send(_ request: HTTPRequest) async throws -> HTTPResponse {
-        requests.append(request)
-        return try handler(request)
-    }
-}
+import TestSupport
 
 @Suite("GitHub Lazy Enrichment & Delegation Picker Tests")
 struct GitHubEnrichmentTests {
@@ -70,7 +57,7 @@ struct GitHubEnrichmentTests {
         ]
         """
 
-        let transport = RoutingHTTPTransport { request in
+        let transport = FakeHTTPTransport { request in
             let path = request.url.path
             if path.hasSuffix("/pulls/418") {
                 return HTTPResponse(statusCode: 200, body: Data(prJSON.utf8))
@@ -106,7 +93,7 @@ struct GitHubEnrichmentTests {
 
     @Test("fetchFocusedPRDetails skips PR endpoint when headSHA is already known")
     func focusedPRDetailsWithKnownHeadSHA() async throws {
-        let transport = RoutingHTTPTransport { request in
+        let transport = FakeHTTPTransport { request in
             if request.url.path.hasSuffix("/check-runs") {
                 return HTTPResponse(statusCode: 200, body: Data(#"{"check_runs":[]}"#.utf8))
             }
@@ -167,7 +154,7 @@ struct GitHubEnrichmentTests {
         }
         """
 
-        let transport = RoutingHTTPTransport { request in
+        let transport = FakeHTTPTransport { request in
             let bodyText = String(decoding: request.body ?? Data(), as: UTF8.self)
             if bodyText.contains("payments") {
                 return HTTPResponse(statusCode: 200, body: Data(enabledJSON.utf8))
@@ -205,7 +192,7 @@ struct GitHubEnrichmentTests {
         ]
         """
 
-        let transport = RoutingHTTPTransport { request in
+        let transport = FakeHTTPTransport { request in
             if request.headers["If-None-Match"] == "\"repos-v1\"" {
                 return HTTPResponse(statusCode: 304)
             }
@@ -240,7 +227,7 @@ struct GitHubEnrichmentTests {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let branchesJSON = #"[{"name":"main"},{"name":"release/v1"}]"#
 
-        let transport = RoutingHTTPTransport { request in
+        let transport = FakeHTTPTransport { request in
             if request.headers["If-None-Match"] == "\"br-1\"" {
                 return HTTPResponse(statusCode: 304)
             }

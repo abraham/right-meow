@@ -4,6 +4,7 @@ import Domain
 import GitHubAPI
 import Storage
 import AppCore
+import TestSupport
 
 private actor ActivityStateRecorder {
     private(set) var snapshots: [ActivityLogCoreState] = []
@@ -15,13 +16,6 @@ private actor ActivityStateRecorder {
     }
 }
 
-private actor ClipboardSpy: ClipboardCopying {
-    private(set) var copied: [String] = []
-    func copyString(_ value: String) async {
-        copied.append(value)
-    }
-}
-
 @Suite("ActivityCoordinator Tests")
 struct ActivityCoordinatorTests {
     @Test("Lazy emission skips UI updates for .ok entries while collapsed, emits badge counts for warnings, and loads all rows when toggled open")
@@ -30,7 +24,7 @@ struct ActivityCoordinatorTests {
         let db = try await Task.detached { try UserStateDatabase(inMemory: true, maxActivityEntries: 500) }.value
         let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.act.\(UUID().uuidString)")
         await prefs.resetToDefaults()
-        let clipboard = ClipboardSpy()
+        let clipboard = RecordingSystemIO()
         let recorder = ActivityStateRecorder()
 
         let coordinator = ActivityCoordinator(
@@ -99,7 +93,7 @@ struct ActivityCoordinatorTests {
         let db = try await Task.detached { try UserStateDatabase(inMemory: true, maxActivityEntries: 500) }.value
         let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.act2.\(UUID().uuidString)")
         await prefs.resetToDefaults()
-        let clipboard = ClipboardSpy()
+        let clipboard = RecordingSystemIO()
         let recorder = ActivityStateRecorder()
 
         let coordinator = ActivityCoordinator(
@@ -125,7 +119,7 @@ struct ActivityCoordinatorTests {
         )
 
         await coordinator.copyRedactedLog()
-        let copiedText = try #require(await clipboard.copied.last)
+        let copiedText = try #require(await clipboard.copiedStrings.last)
         #expect(copiedText.contains("Assign to Copilot"))
         #expect(copiedText.contains("[REDACTED]"))
         #expect(!copiedText.contains(syntheticToken))

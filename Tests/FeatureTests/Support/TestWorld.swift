@@ -1,25 +1,10 @@
-public import Foundation
+import Foundation
 import Domain
 public import GitHubAPI
 public import Storage
 public import TestSupport
 import AI
 public import AppCore
-
-public actor SpySystemIO: URLOpening, ClipboardCopying {
-    public private(set) var openedURLs: [URL] = []
-    public private(set) var copiedStrings: [String] = []
-
-    public init() {}
-
-    public func openExternalURL(_ url: URL) async throws {
-        openedURLs.append(url)
-    }
-
-    public func copyString(_ value: String) async {
-        copiedStrings.append(value)
-    }
-}
 
 public actor SnapshotHistory {
     public private(set) var snapshots: [AppCoreSnapshot] = []
@@ -38,7 +23,7 @@ public final class TestWorld: Sendable {
     public let blobStore: InMemoryArtifactBlobStore
     public let preferencesStore: UserDefaultsPreferencesStore
     public let tokenStore: InMemoryTokenStore
-    public let systemIO: SpySystemIO
+    public let systemIO: RecordingSystemIO
     public let githubClient: GitHubClient
     public let container: AppContainer
     public let history: SnapshotHistory
@@ -51,7 +36,7 @@ public final class TestWorld: Sendable {
         blobStore: InMemoryArtifactBlobStore,
         preferencesStore: UserDefaultsPreferencesStore,
         tokenStore: InMemoryTokenStore,
-        systemIO: SpySystemIO,
+        systemIO: RecordingSystemIO,
         githubClient: GitHubClient,
         container: AppContainer,
         history: SnapshotHistory
@@ -78,7 +63,7 @@ public final class TestWorld: Sendable {
         let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.cucumber.\(UUID().uuidString)")
         await prefs.resetToDefaults()
         let tokenStore = InMemoryTokenStore()
-        let systemIO = SpySystemIO()
+        let systemIO = RecordingSystemIO()
         let history = SnapshotHistory()
 
         let rateLimitTracker = RateLimitTracker()

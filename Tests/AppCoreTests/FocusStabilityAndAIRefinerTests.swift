@@ -5,37 +5,7 @@ import GitHubAPI
 import Storage
 import AI
 import AppCore
-
-private actor SwappableWorkSyncClient: GitHubSyncProviding {
-    private var batch: WorkspaceWorkBatch
-
-    init(batch: WorkspaceWorkBatch) {
-        self.batch = batch
-    }
-
-    func setBatch(_ newBatch: WorkspaceWorkBatch) {
-        self.batch = newBatch
-    }
-
-    func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch { batch }
-    func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> {
-        .modified(PaginatedItems(items: []), validator: nil)
-    }
-    func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>> {
-        .modified(PaginatedItems(items: []), validator: nil)
-    }
-    func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws -> FocusedPRDetails { FocusedPRDetails() }
-    func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary] { [] }
-    func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability {
-        RepoCapability(repoFullName: "\(owner)/\(repo)".lowercased(), copilotAvailable: false)
-    }
-    func fetchWorkspaceRepositories(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<[RepositorySummary]> {
-        .modified([], validator: nil)
-    }
-    func fetchRepoBranches(owner: String, repo: String, validator: HTTPValidator?) async throws -> ConditionalResponse<[String]> {
-        .modified([], validator: nil)
-    }
-}
+import TestSupport
 
 private struct StubAIPipeline: AIPipelineExecuting {
     let rawRefinements: [AIRefinement]
@@ -107,7 +77,7 @@ struct FocusStabilityAndAIRefinerTests {
         // #3: Failing CI (85 + 15 freshness = 100, severity: .critical -> only +10 pts ahead, BUT higher critical tier!)
         let pr3 = makePR(number: 3, sources: [.authoredPR], checks: .known(.failing(count: 1)))
 
-        let syncClient = SwappableWorkSyncClient(batch: WorkspaceWorkBatch(reviewRequestedPRs: [pr1]))
+        let syncClient = StubGitHubSyncClient(workHandler: { _, _ in WorkspaceWorkBatch(reviewRequestedPRs: [pr1]) })
         let coordinator = WorkspaceCoordinator(
             syncClient: syncClient,
             cacheStore: cacheDB,
@@ -121,7 +91,7 @@ struct FocusStabilityAndAIRefinerTests {
         await coordinator.waitForActiveSync()
 
         // Background refresh adds pr2 (+5 pts, same .high tier) -> hysteresis keeps pr1 focused!
-        await syncClient.setBatch(WorkspaceWorkBatch(authoredPRs: [pr2], reviewRequestedPRs: [pr1]))
+        await syncClient.setWorkBatch(WorkspaceWorkBatch(authoredPRs: [pr2], reviewRequestedPRs: [pr1]))
         await coordinator.refresh(trigger: .background)
         await coordinator.waitForActiveSync()
         if case .success(let queue, _) = await coordinator.currentState().loadState {
@@ -140,7 +110,7 @@ struct FocusStabilityAndAIRefinerTests {
         }
 
         // Background refresh adds pr3 (+5 pts above pr2, BUT enters .critical tier) -> promotes pr3 immediately!
-        await syncClient.setBatch(WorkspaceWorkBatch(authoredPRs: [pr2, pr3], reviewRequestedPRs: [pr1]))
+        await syncClient.setWorkBatch(WorkspaceWorkBatch(authoredPRs: [pr2, pr3], reviewRequestedPRs: [pr1]))
         await coordinator.refresh(trigger: .background)
         await coordinator.waitForActiveSync()
         if case .success(let queue, _) = await coordinator.currentState().loadState {

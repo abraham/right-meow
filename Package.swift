@@ -21,6 +21,12 @@ let package = Package(
         .library(name: "AppCore", targets: ["AppCore"]),
         .library(name: "UI", targets: ["UI"]),
     ],
+    traits: [
+        .trait(
+            name: "UITesting",
+            description: "Compiles the --uitesting fixtures and smoke driver into RightMeow. Used only by scripts/run-ui-smoke.sh; never enabled for release builds."
+        ),
+    ],
     dependencies: [
         .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.12.1"),
     ],
@@ -60,7 +66,7 @@ let package = Package(
         ),
         .target(
             name: "TestSupport",
-            dependencies: ["Domain", "Storage"],
+            dependencies: ["Domain", "GitHubAPI", "Storage"],
             swiftSettings: strictConcurrencySettings
         ),
         .target(
@@ -70,7 +76,10 @@ let package = Package(
         ),
         .executableTarget(
             name: "RightMeowApp",
-            dependencies: ["Domain", "GitHubAPI", "Storage", "AI", "AppCore", "UI", "AppComposition", "TestSupport"],
+            dependencies: [
+                "Domain", "GitHubAPI", "Storage", "AI", "AppCore", "UI", "AppComposition",
+                .target(name: "TestSupport", condition: .when(traits: ["UITesting"])),
+            ],
             swiftSettings: strictConcurrencySettings
         ),
         .testTarget(
@@ -80,7 +89,7 @@ let package = Package(
         ),
         .testTarget(
             name: "GitHubAPITests",
-            dependencies: ["GitHubAPI", "Domain"],
+            dependencies: ["GitHubAPI", "Domain", "TestSupport"],
             swiftSettings: strictConcurrencySettings
         ),
         .testTarget(

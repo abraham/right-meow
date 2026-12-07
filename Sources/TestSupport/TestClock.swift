@@ -1,5 +1,6 @@
 public import Foundation
 
+/// Manually advanced clock whose `now()` is synchronous, so it can back `@Sendable () -> Date` dependencies.
 public final class TestClock: @unchecked Sendable {
     private let lock = NSLock()
     private var current: Date
@@ -16,16 +17,18 @@ public final class TestClock: @unchecked Sendable {
         lock.withLock { current = date }
     }
 
-    public func setISO8601(_ raw: String) throws {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        guard let date = formatter.date(from: raw) else {
-            throw StepError.assertionFailed("Invalid ISO-8601 date: \(raw)")
-        }
-        set(date)
-    }
-
     public func advance(by seconds: TimeInterval) {
         lock.withLock { current = current.addingTimeInterval(seconds) }
+    }
+}
+
+/// Counts calls to an async callback (e.g. `onPostActionAdvance`, scheduler refreshes).
+public actor CallCounter {
+    public private(set) var count = 0
+
+    public init() {}
+
+    public func increment() {
+        count += 1
     }
 }

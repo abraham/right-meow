@@ -203,7 +203,7 @@ Single-letter shortcuts are active on the Focus Stage and **automatically suppre
 
 ### 3c. Issue / Mention / Notification
 
-- Same Focus Card anatomy with issue-specific actions: `[ Comment ]`, `[ Close Issue ]` (or `[ Reopen Issue ]` when a closed issue is surfaced via an unread notification/mention), `[ ✦ Assign to Copilot ]`, `[ ✓ Mark Read ]` (shown only when `notificationThreadID != nil`), `[ ◷ Snooze ▾ ]`, and `[ Skip → ]`.
+- Same Focus Card anatomy with issue-specific actions: `[ Comment ]`, `[ Close Issue ]` (or `[ Reopen Issue ]` when a closed issue is surfaced via an unread notification/mention), `[ ✦ Assign to Copilot ]`, `[ ✓ Mark Done ]` (shown only when `notificationThreadID != nil`), `[ ◷ Snooze ▾ ]`, and `[ Skip → ]`.
 
 ---
 

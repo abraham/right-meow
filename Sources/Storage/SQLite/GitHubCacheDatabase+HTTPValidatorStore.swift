@@ -64,10 +64,17 @@ extension GitHubCacheDatabase {
     package func invalidate(scope: WorkspaceScope, sourceKind: SourceKind) async throws {
         assertNotMainThread()
         try await writer.write { db in
-            try db.execute(
-                sql: "DELETE FROM http_validators WHERE scope_key = ? AND source_kind = ?",
-                arguments: [scope.scopeKey, sourceKind.rawValue]
-            )
+            if sourceKind == .notifications {
+                try db.execute(
+                    sql: "DELETE FROM http_validators WHERE scope_key IN (?, 'global') AND source_kind = ?",
+                    arguments: [scope.scopeKey, sourceKind.rawValue]
+                )
+            } else {
+                try db.execute(
+                    sql: "DELETE FROM http_validators WHERE scope_key = ? AND source_kind = ?",
+                    arguments: [scope.scopeKey, sourceKind.rawValue]
+                )
+            }
         }
     }
 

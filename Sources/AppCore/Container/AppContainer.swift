@@ -235,7 +235,7 @@ package actor AppContainer: AppCoreDriving {
             .submitPRReview,
             .closeOrReopenTask,
             .undoCloseReopen,
-            .markNotificationRead,
+            .markNotificationDone,
             .assignIssueToCopilot,
             .startStandaloneCopilotTask,
             .snoozeTask,

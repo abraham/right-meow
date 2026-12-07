@@ -56,8 +56,8 @@ extension KeyboardShortcutRouter {
             if let card = focusedCard {
                 store.openInlineComposer(for: card, mode: mode)
             }
-        case .markNotificationRead(let taskID):
-            store.send(.markNotificationRead(taskID: taskID))
+        case .markNotificationDone(let taskID):
+            store.send(.markNotificationDone(taskID: taskID))
         case .openCopilotDelegation:
             store.openCopilotDelegation(for: focusedCard)
         case .toggleSnoozePopover:

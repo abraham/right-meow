@@ -24,11 +24,20 @@ Feature: Performing In-App GitHub Actions
     When I undo closing issue #101
     Then the focused task should be issue #101
 
-  Scenario: Marking a notification-only task read removes it from the queue
+  Scenario: Marking a notification-only task done removes it from the queue
     Given "Personal" has a standalone unread notification "thread-90" titled "Release discussion"
     When I load the "Personal" workspace
-    And I mark the focused notification read
-    Then GitHub received PATCH "/notifications/threads/thread-90"
+    And I mark the focused notification done
+    Then GitHub received DELETE "/notifications/threads/thread-90"
+    And the load state should be "success" with an empty queue
+
+  Scenario: Reviewing a PR with an active notification marks the notification done
+    Given "Personal" contains a direct review request PR #418 "Fix org switch race"
+    And "Personal" has an unread mention notification "thread-418" for PR #418
+    When I load the "Personal" workspace
+    And I submit a "APPROVE" review on PR #418 with body "Looks good!"
+    Then GitHub received POST "/repos/abraham/right-meow/pulls/418/reviews"
+    And GitHub received DELETE "/notifications/threads/thread-418"
     And the load state should be "success" with an empty queue
 
   Scenario: Skipping the focused task advances immediately without hitting GitHub

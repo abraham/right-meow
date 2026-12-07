@@ -283,7 +283,7 @@ struct ActionFlowsUITests {
         #expect(store.undoReopenToast?.message == "Closed #884")
     }
 
-    @Test("Cancelling a failed composer resets ActionState, and card-level Mark Read does not dismiss open overlays")
+    @Test("Cancelling a failed composer resets ActionState, and card-level Mark Done does not dismiss open overlays")
     @MainActor
     func staleActionStateResetAndOverlayIsolation() {
         final class IntentBox: @unchecked Sendable {
@@ -310,7 +310,7 @@ struct ActionFlowsUITests {
         #expect(store.inlineComposer == nil)
         #expect(box.intents.last == .resetActionState)
 
-        // Reset to idle, open composer, then simulate card-level Mark Read succeeding: composer must stay open.
+        // Reset to idle, open composer, then simulate card-level Mark Done succeeding: composer must stay open.
         store.commit(
             AppDisplaySnapshot(
                 auth: .signedIn(AuthenticatedUser(login: "abraham")),
@@ -323,14 +323,14 @@ struct ActionFlowsUITests {
         )
         store.openInlineComposer(for: prCard, mode: .commentOnly)
         store.updateInlineComposerDraft("In-progress comment")
-        store.send(.markNotificationRead(taskID: prCard.id))
+        store.send(.markNotificationDone(taskID: prCard.id))
         store.commit(
             AppDisplaySnapshot(
                 auth: .signedIn(AuthenticatedUser(login: "abraham")),
                 activeScope: .organization(login: "acme-org"),
                 workspaces: [],
                 workspaceState: .initial,
-                actionState: .succeeded(SuccessFeedback(message: "Marked read")),
+                actionState: .succeeded(SuccessFeedback(message: "Marked done")),
                 activityLog: ActivityLogSnapshot()
             )
         )

@@ -32,7 +32,7 @@ struct GitHubActionClientTests {
             HTTPResponse(statusCode: 200),  // updateIssueState (close)
             HTTPResponse(statusCode: 200),  // updatePullRequestState (reopen)
             HTTPResponse(statusCode: 200),  // submitPullRequestReview
-            HTTPResponse(statusCode: 205),  // markNotificationRead
+            HTTPResponse(statusCode: 204),  // markNotificationDone
             HTTPResponse(statusCode: 201),  // assignIssueToCopilot
             HTTPResponse(statusCode: 201, body: Data(taskCreatedJSON.utf8)),  // startCopilotTask
         ])
@@ -44,7 +44,7 @@ struct GitHubActionClientTests {
         try await client.updatePullRequestState(owner: "acme-org", repo: "payments", number: 418, state: .open)
         try await client.submitPullRequestReview(
             owner: "acme-org", repo: "payments", number: 418, event: .requestChanges, body: "Cancel prior Task")
-        try await client.markNotificationRead(threadID: "thread_99")
+        try await client.markNotificationDone(threadID: "thread_99")
         try await client.assignIssueToCopilot(
             owner: "acme-org",
             repo: "payments",
@@ -89,8 +89,8 @@ struct GitHubActionClientTests {
         #expect(reqs[3].url.path == "/repos/acme-org/payments/pulls/418/reviews")
         #expect(String(decoding: reqs[3].body ?? Data(), as: UTF8.self).contains("REQUEST_CHANGES"))
 
-        // 5. Mark Read (205 Reset Content)
-        #expect(reqs[4].method == "PATCH")
+        // 5. Mark Done (204 No Content)
+        #expect(reqs[4].method == "DELETE")
         #expect(reqs[4].url.path == "/notifications/threads/thread_99")
 
         // 6. Assign Issue to Copilot (omits blank custom_agent & nil model)

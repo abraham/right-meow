@@ -235,7 +235,7 @@ package protocol GitHubActionProviding: Sendable {
     func updatePullRequestState(owner: String, repo: String, number: Int, state: PRState) async throws
     func submitPullRequestReview(owner: String, repo: String, number: Int, event: ReviewEvent, body: String?)
         async throws
-    func markNotificationRead(threadID: String) async throws
+    func markNotificationDone(threadID: String) async throws
     func assignIssueToCopilot(owner: String, repo: String, number: Int, assignment: CopilotIssueAssignment) async throws
     func startCopilotTask(owner: String, repo: String, request: StartCopilotTaskRequest) async throws -> TaskItem
 }

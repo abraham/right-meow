@@ -90,6 +90,7 @@ package actor ActionCoordinator {
                 start: start,
                 primarySignalID: primarySignalID
             )
+            await markActiveNotificationDoneIfNeeded(for: task, scope: scope)
             await emit(.succeeded(SuccessFeedback(message: "Comment posted on #\(number)")))
             await onPostActionAdvance()
         } catch {
@@ -142,6 +143,7 @@ package actor ActionCoordinator {
                 start: start,
                 primarySignalID: primarySignalID
             )
+            await markActiveNotificationDoneIfNeeded(for: task, scope: scope)
             await emit(.succeeded(SuccessFeedback(message: "Review submitted on PR #\(number)")))
             await onPostActionAdvance()
         } catch {
@@ -160,7 +162,8 @@ package actor ActionCoordinator {
         scope: WorkspaceScope,
         isClosing: Bool,
         issueReason: IssueStateReason?,
-        primarySignalID: String? = nil
+        primarySignalID: String? = nil,
+        shouldMarkNotificationDone: Bool = true
     ) async {
         assertNotMainThread()
         guard !isSubmitting, let number = task.number else { return }
@@ -205,6 +208,9 @@ package actor ActionCoordinator {
                 start: start,
                 primarySignalID: primarySignalID
             )
+            if shouldMarkNotificationDone {
+                await markActiveNotificationDoneIfNeeded(for: task, scope: scope)
+            }
             await emit(
                 .succeeded(
                     SuccessFeedback(
@@ -225,31 +231,31 @@ package actor ActionCoordinator {
         }
     }
 
-    package func markNotificationRead(task: TaskItem, scope: WorkspaceScope, primarySignalID: String? = nil) async {
+    package func markNotificationDone(task: TaskItem, scope: WorkspaceScope, primarySignalID: String? = nil) async {
         assertNotMainThread()
-        guard !isSubmitting, let threadID = task.notificationThreadID else { return }
+        guard !isSubmitting, let threadID = task.notificationThreadID, !threadID.isEmpty else { return }
         isSubmitting = true
         defer { isSubmitting = false }
 
-        await emit(.submitting(label: "Marking read..."))
+        await emit(.submitting(label: "Marking done..."))
         let start = ContinuousClock.now
-        let endpoint = "PATCH /notifications/threads/\(threadID)"
+        let endpoint = "DELETE /notifications/threads/\(threadID)"
         do {
-            try await actionClient.markNotificationRead(threadID: threadID)
+            try await actionClient.markNotificationDone(threadID: threadID)
             try? await cacheStore.applyOptimisticPatch(
-                .markNotificationRead(canonicalID: task.canonicalID, scope: scope))
+                .markNotificationDone(canonicalID: task.canonicalID, scope: scope))
             try? await validatorStore.invalidate(scope: scope, sourceKind: .notifications)
             await recordActionSuccess(
-                summary: "Marked notification read (\(task.canonicalID.rawValue))",
+                summary: "Marked notification done (\(task.canonicalID.rawValue))",
                 endpoint: endpoint,
                 start: start,
                 primarySignalID: primarySignalID
             )
-            await emit(.succeeded(SuccessFeedback(message: "Marked read")))
+            await emit(.succeeded(SuccessFeedback(message: "Marked done")))
             await onPostActionAdvance()
         } catch {
             await handleMutationFailure(
-                error, summary: "Mark read failed", endpoint: endpoint, start: start, preservedDraft: nil)
+                error, summary: "Mark done failed", endpoint: endpoint, start: start, preservedDraft: nil)
         }
     }
 
@@ -386,6 +392,7 @@ package actor ActionCoordinator {
                 start: start,
                 primarySignalID: primarySignalID
             )
+            await markActiveNotificationDoneIfNeeded(for: task, scope: scope)
             await emit(.succeeded(SuccessFeedback(message: "Assigned Issue #\(number) to Copilot")))
             await onPostActionAdvance()
         } catch {
@@ -618,6 +625,61 @@ package actor ActionCoordinator {
         )
     }
 
+    /// Best-effort follow-up after a task write action succeeds: marks the task's active
+    /// notification thread as Done on GitHub and clears it from the local cache.
+    private func markActiveNotificationDoneIfNeeded(for task: TaskItem, scope: WorkspaceScope) async {
+        guard let threadID = task.notificationThreadID, !threadID.isEmpty else { return }
+        let start = ContinuousClock.now
+        let endpoint = "DELETE /notifications/threads/\(threadID)"
+        do {
+            try await actionClient.markNotificationDone(threadID: threadID)
+            try? await cacheStore.applyOptimisticPatch(
+                .markNotificationDone(canonicalID: task.canonicalID, scope: scope))
+            try? await validatorStore.invalidate(scope: scope, sourceKind: .notifications)
+            await recordActionSuccess(
+                summary: "Marked notification done (\(task.canonicalID.rawValue))",
+                endpoint: endpoint,
+                start: start,
+                primarySignalID: nil
+            )
+        } catch {
+            let (httpStatus, message) = await classifyMutationError(error)
+            await activityLogStore.append(
+                ActivityEntry(
+                    timestamp: now(),
+                    category: .action,
+                    summary: "Mark notification done failed (\(task.canonicalID.rawValue))",
+                    endpointOrAction: endpoint,
+                    httpStatus: httpStatus,
+                    durationMilliseconds: Self.elapsedMilliseconds(since: start),
+                    outcome: .warning,
+                    redactedDetails: message
+                )
+            )
+        }
+    }
+
+    private func classifyMutationError(_ error: any Error) async -> (httpStatus: Int?, message: String) {
+        if let apiError = error as? GitHubAPIError {
+            switch apiError {
+            case .unauthorized(let msg):
+                await onUnauthorized(.tokenExpiredOrRevoked)
+                return (401, "HTTP 401: \(msg)")
+            case .validationFailed(let msg, _):
+                return (422, "HTTP 422: \(msg)")
+            case .forbidden(let msg, _):
+                return (403, "HTTP 403: \(msg)")
+            case .rateLimited(_, _, _):
+                return (429, "GitHub rate limit exceeded. Try again shortly.")
+            case .serverError(let code, let msg):
+                return (code, "HTTP \(code): \(msg ?? "GitHub server error")")
+            default:
+                return (nil, "\(apiError)")
+            }
+        }
+        return (nil, error.localizedDescription)
+    }
+
     private func handleMutationFailure(
         _ error: any Error,
         summary: String,
@@ -626,32 +688,7 @@ package actor ActionCoordinator {
         preservedDraft: String?
     ) async {
         let elapsedMs = Self.elapsedMilliseconds(since: start)
-        let message: String
-        var httpStatus: Int?
-        if let apiError = error as? GitHubAPIError {
-            switch apiError {
-            case .unauthorized(let msg):
-                httpStatus = 401
-                message = "HTTP 401: \(msg)"
-                await onUnauthorized(.tokenExpiredOrRevoked)
-            case .validationFailed(let msg, _):
-                httpStatus = 422
-                message = "HTTP 422: \(msg)"
-            case .forbidden(let msg, _):
-                httpStatus = 403
-                message = "HTTP 403: \(msg)"
-            case .rateLimited(_, _, _):
-                httpStatus = 429
-                message = "GitHub rate limit exceeded. Try again shortly."
-            case .serverError(let code, let msg):
-                httpStatus = code
-                message = "HTTP \(code): \(msg ?? "GitHub server error")"
-            default:
-                message = "\(apiError)"
-            }
-        } else {
-            message = error.localizedDescription
-        }
+        let (httpStatus, message) = await classifyMutationError(error)
 
         await activityLogStore.append(
             ActivityEntry(

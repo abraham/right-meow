@@ -192,7 +192,7 @@ All tests run off-main using `:memory:` `Storage`, `MockHTTPTransport`, `TestClo
 2. **Focus Pin & Hysteresis:** Open inline composer (`actionState == .confirming` / `.idle` draft) while a higher-scoring task arrives on background refresh → assert `#1` remains pinned until composer finishes or cancels.
 3. **Mid-Session `401` Recovery:** Return HTTP `401` during a PR review submission → assert composer draft is preserved, `user-state.sqlite` snoozes survive intact, `SyncScheduler` pauses, and re-authenticating as the same user resumes seamlessly.
 4. **Account-Switch Wipe:** Sign out or re-authenticate as a different GitHub login → assert `github-cache.sqlite`, `blobs/`, and HTTP validators are completely purged before loading the new account.
-5. **Write-Through Advance:** Confirm Close Issue / Approve PR / Mark Read / Assign to Copilot → assert optimistic cache patch runs immediately, validator is invalidated, and `#2` becomes `#1` without waiting for a full workspace poll.
+5. **Write-Through Advance:** Confirm Close Issue / Approve PR / Mark Done / Assign to Copilot → assert optimistic cache patch runs immediately, validator is invalidated, and `#2` becomes `#1` without waiting for a full workspace poll.
 6. **Scheduler & Snooze Wake:** Advance `TestClock` past `snoozed_until` → assert snoozed task resurfaces via local re-rank; simulate `.didBecomeActive` twice within `5 s` → assert `10 s` debounce prevents duplicate network fetches; simulate `.didResignActive` + sleep → assert polling pauses.
 7. **Sidebar Lazy Emission:** Verify `ActivityCoordinator` persists entries while sidebar is closed without emitting full list snapshots until toggled open.
 

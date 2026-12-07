@@ -47,7 +47,7 @@ package enum IntentTranslator {
         case .confirmCloseOrReopen(let taskID, let isClosing, let reason):
             .core(.closeOrReopenTask(taskID: taskID, isClosing: isClosing, issueReason: reason))
         case .undoCloseReopen(let taskID): .core(.undoCloseReopen(taskID: taskID))
-        case .markNotificationRead(let taskID): .core(.markNotificationRead(taskID: taskID))
+        case .markNotificationDone(let taskID): .core(.markNotificationDone(taskID: taskID))
         case .submitCopilotDelegation(let submission): .core(copilotDelegationIntent(for: submission))
         case .snoozeFocusedTask(let taskID, let until): .core(.snoozeTask(taskID: taskID, until: until))
         case .unsnoozeTask(let taskID): .core(.unsnoozeTask(taskID))

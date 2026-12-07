@@ -25,7 +25,7 @@ package enum UIIntent: Equatable, Sendable {
     case submitPRReview(taskID: TaskCanonicalID, event: ReviewEvent, body: String)
     case confirmCloseOrReopen(taskID: TaskCanonicalID, isClosing: Bool, reason: IssueStateReason?)
     case undoCloseReopen(taskID: TaskCanonicalID)
-    case markNotificationRead(taskID: TaskCanonicalID)
+    case markNotificationDone(taskID: TaskCanonicalID)
     case prepareCopilotDelegation(owner: String, repo: String)
     case loadCopilotRepositories
     case submitCopilotDelegation(CopilotDelegationSubmission)
@@ -108,7 +108,7 @@ package final class AppUIStore {
         return .idle
     }
 
-    /// A failed action that no open overlay renders (snooze, mark read, sign out, clear cache, ...), shown as a banner.
+    /// A failed action that no open overlay renders (snooze, mark done, sign out, clear cache, ...), shown as a banner.
     package var unhandledActionFailure: ActionErrorDisplay? {
         guard case .failed(let error, _) = actionState else { return nil }
         switch activeActionOverlay {
@@ -515,7 +515,7 @@ package final class AppUIStore {
             activeActionOverlay = .closeReopen
         case .submitCopilotDelegation:
             activeActionOverlay = .copilotDelegation
-        case .markNotificationRead:
+        case .markNotificationDone:
             activeActionOverlay = .cardInlineAction
         case .snoozeFocusedTask, .unsnoozeTask, .unsnoozeAll, .signOut, .clearLocalCache, .clearActivityLog,
             .openExternalURL:

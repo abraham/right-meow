@@ -26,7 +26,7 @@ package struct ShortcutRoutingContext: Equatable, Sendable {
 package enum TriageShortcutCommand: Equatable, Sendable {
     case openOnGitHub(URL)
     case openComposer(InlineComposerMode)
-    case markNotificationRead(TaskCanonicalID)
+    case markNotificationDone(TaskCanonicalID)
     case openCopilotDelegation
     case toggleSnoozePopover
     case skipFocusedTask
@@ -71,7 +71,7 @@ package enum KeyboardShortcutRouter {
                 return .openComposer(.requestChanges)
             case "m":
                 guard let card = context.focusedCard, card.hasUnreadNotification else { return nil }
-                return .markNotificationRead(card.id)
+                return .markNotificationDone(card.id)
             case "d":
                 return .openCopilotDelegation
             case "s":

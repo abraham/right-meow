@@ -8,10 +8,19 @@ import Testing
 
 private actor StubActionClient: GitHubActionProviding {
     var errorToThrow: (any Error)?
+    var markDoneError: (any Error)?
     private(set) var calls: [String] = []
 
     func setError(_ error: (any Error)?) {
         self.errorToThrow = error
+    }
+
+    func setMarkDoneError(_ error: (any Error)?) {
+        self.markDoneError = error
+    }
+
+    func clearCalls() {
+        calls.removeAll()
     }
 
     func postComment(owner: String, repo: String, number: Int, body: String) async throws {
@@ -38,9 +47,9 @@ private actor StubActionClient: GitHubActionProviding {
         if let err = errorToThrow { throw err }
     }
 
-    func markNotificationRead(threadID: String) async throws {
-        calls.append("read:\(threadID)")
-        if let err = errorToThrow { throw err }
+    func markNotificationDone(threadID: String) async throws {
+        calls.append("done:\(threadID)")
+        if let err = markDoneError ?? errorToThrow { throw err }
     }
 
     func assignIssueToCopilot(owner: String, repo: String, number: Int, assignment: CopilotIssueAssignment) async throws
@@ -228,9 +237,9 @@ struct ActionCoordinatorTests {
     }
 
     @Test(
-        "Close/Reopen, Mark Read, Copilot delegation + suggestedActors caching, and Snooze/Unsnooze update stores cleanly"
+        "Close/Reopen, Mark Done, Copilot delegation + suggestedActors caching, and Snooze/Unsnooze update stores cleanly"
     )
-    func closeReopenMarkReadCopilotAndSnooze() async throws {
+    func closeReopenMarkDoneCopilotAndSnooze() async throws {
         let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
         let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
         let actionClient = StubActionClient()
@@ -273,11 +282,11 @@ struct ActionCoordinatorTests {
         await coordinator.closeOrReopen(task: issue, scope: scope, isClosing: false, issueReason: nil)
         #expect(try await cacheDB.loadWorkspaceSnapshot(scope: scope).items.first?.isOpen == true)
 
-        // Mark Notification Read clears notificationThreadID while keeping issue alive (still has assigned_issue source).
-        await coordinator.markNotificationRead(task: issue, scope: scope)
-        let afterRead = try await cacheDB.loadWorkspaceSnapshot(scope: scope).items.first
-        #expect(afterRead != nil)
-        #expect(afterRead?.notificationThreadID == nil)
+        // Mark Notification Done clears notificationThreadID while keeping issue alive (still has assigned_issue source).
+        await coordinator.markNotificationDone(task: issue, scope: scope)
+        let afterDone = try await cacheDB.loadWorkspaceSnapshot(scope: scope).items.first
+        #expect(afterDone != nil)
+        #expect(afterDone?.notificationThreadID == nil)
 
         // Copilot availability probe caches suggestedActors result (2nd call hits cache!).
         let cap1 = try await coordinator.prepareCopilotDelegation(owner: "acme-org", repo: "payments")
@@ -382,5 +391,142 @@ struct ActionCoordinatorTests {
         #expect(wakeError.message.contains("Couldn't wake 1 of 2"))
         #expect(await advances.count == 1)
         #expect(try await userState.allActiveSnoozes(now: now).map(\.canonicalID) == [issue.canonicalID])
+    }
+
+    @Test(
+        "Handling a task with an active notification marks the thread done on GitHub, clears cache and global validator, and logs warning without failing the primary action on follow-up error"
+    )
+    func handlingTaskWithActiveNotificationMarksDone() async throws {
+        let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let actionClient = StubActionClient()
+        let syncClient = StubGitHubSyncClient(capabilityHandler: { _, _ in
+            RepoCapability(repoFullName: "acme-org/payments", copilotAvailable: true)
+        })
+        let advances = CallCounter()
+        let coordinator = ActionCoordinator(
+            actionClient: actionClient,
+            syncClient: syncClient,
+            cacheStore: cacheDB,
+            validatorStore: cacheDB,
+            userStateStore: userDB,
+            activityLogStore: userDB,
+            onPostActionAdvance: { await advances.increment() },
+            now: { self.now }
+        )
+
+        func seedIssueAndValidator(number: Int, threadID: String) async throws -> TaskItem {
+            let item = makeIssue(number: number, threadID: threadID)
+            try await cacheDB.applySourceSync(
+                accountLogin: "abraham",
+                scope: scope,
+                sourceKind: .assignedIssue,
+                items: [item],
+                syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now)
+            )
+            try await cacheDB.applySourceSync(
+                accountLogin: "abraham",
+                scope: scope,
+                sourceKind: .notifications,
+                items: [item],
+                syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now)
+            )
+            try await cacheDB.upsert(
+                HTTPValidatorRecord(
+                    cacheKey: "global|notifications",
+                    scopeKey: "global",
+                    sourceKind: .notifications,
+                    requestFingerprint: "GET /notifications",
+                    etag: "\"notif-etag\"",
+                    fetchedAt: now,
+                    nextEligibleAt: now.addingTimeInterval(60)
+                )
+            )
+            return item
+        }
+
+        // 1. Commenting on an issue with an active notification marks it done and clears the global validator.
+        let commented = try await seedIssueAndValidator(number: 101, threadID: "t-101")
+        await coordinator.postComment(task: commented, scope: scope, body: "On it!")
+        #expect(await actionClient.calls == ["comment:101", "done:t-101"])
+        let afterComment = try await cacheDB.loadWorkspaceSnapshot(scope: scope).items.first {
+            $0.canonicalID == commented.canonicalID
+        }
+        #expect(afterComment?.notificationThreadID == nil)
+        #expect(try await cacheDB.validator(for: "global|notifications") == nil)
+
+        // 2. Submitting a PR review with an active notification marks it done.
+        await actionClient.clearCalls()
+        let prWithNotif = TaskItem(
+            canonicalID: TaskCanonicalID("pr:acme-org/payments#418"),
+            repoOwner: "acme-org",
+            repoName: "payments",
+            kind: .pullRequest,
+            number: 418,
+            title: "Fix race",
+            url: URL(string: "https://github.com/acme-org/payments/pull/418")!,
+            authorLogin: "sara",
+            sources: [.reviewRequestedDirectly, .unreadNotification(reason: .reviewRequested)],
+            isOpen: true,
+            updatedAt: now,
+            notificationThreadID: "t-418"
+        )
+        try await cacheDB.applySourceSync(
+            accountLogin: "abraham",
+            scope: scope,
+            sourceKind: .reviewRequested,
+            items: [prWithNotif],
+            syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now)
+        )
+        try await cacheDB.applySourceSync(
+            accountLogin: "abraham",
+            scope: scope,
+            sourceKind: .notifications,
+            items: [prWithNotif],
+            syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now)
+        )
+        await coordinator.submitPRReview(task: prWithNotif, scope: scope, event: .approve, body: "LGTM")
+        #expect(await actionClient.calls == ["review:approve:418", "done:t-418"])
+        let afterReview = try await cacheDB.loadWorkspaceSnapshot(scope: scope).items.first {
+            $0.canonicalID == prWithNotif.canonicalID
+        }
+        #expect(afterReview == nil)  // Both reviewRequested and notifications slices cleared -> removed cleanly.
+
+        // 3. Assigning to Copilot marks the active notification done.
+        await actionClient.clearCalls()
+        let copilotIssue = try await seedIssueAndValidator(number: 102, threadID: "t-102")
+        await coordinator.assignIssueToCopilot(
+            task: copilotIssue,
+            scope: scope,
+            assignment: CopilotIssueAssignment(targetRepo: "acme-org/payments", baseBranch: "main")
+        )
+        #expect(await actionClient.calls == ["copilot-assign:102", "done:t-102"])
+
+        // 4. Closing an issue marks the notification done; snooze does NOT touch GitHub notifications.
+        await actionClient.clearCalls()
+        let closeIssue = try await seedIssueAndValidator(number: 103, threadID: "t-103")
+        await coordinator.snooze(task: closeIssue, scope: scope, until: now.addingTimeInterval(3_600))
+        #expect(await actionClient.calls.isEmpty)
+        await coordinator.closeOrReopen(task: closeIssue, scope: scope, isClosing: true, issueReason: .completed)
+        #expect(await actionClient.calls == ["issue:closed:103", "done:t-103"])
+
+        // 5. If marking done fails after the primary action succeeded, the primary action still succeeds
+        //    and a warning is recorded in the Activity Log while keeping notificationThreadID intact.
+        await actionClient.clearCalls()
+        await actionClient.setMarkDoneError(GitHubAPIError.serverError(statusCode: 503, message: "Unavailable"))
+        let warnIssue = try await seedIssueAndValidator(number: 104, threadID: "t-104")
+        await coordinator.postComment(task: warnIssue, scope: scope, body: "Posted anyway")
+        if case .succeeded = await coordinator.currentState() {
+            #expect(true)
+        } else {
+            Issue.record("Primary action should remain .succeeded when follow-up mark-done fails")
+        }
+        let afterWarn = try await cacheDB.loadWorkspaceSnapshot(scope: scope).items.first {
+            $0.canonicalID == warnIssue.canonicalID
+        }
+        #expect(afterWarn?.notificationThreadID == "t-104")
+        let errors = try await userDB.recentEntries(filter: .errors, limit: 10)
+        #expect(
+            errors.contains { $0.endpointOrAction == "DELETE /notifications/threads/t-104" && $0.outcome == .warning })
     }
 }

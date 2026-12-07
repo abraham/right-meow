@@ -443,7 +443,7 @@ package protocol ClipboardCopying: Sendable {
 3. **Per-source replacement & ghost-task cleanup:** Sync `assigned_issues` with `[#1, #2]`, then sync again with `[#2]` → `#1` is removed; if `#1` still has an active `mention` source slice, `#1` stays with only the `mention` slice.
 4. **Truncated sync protection:** Verify `isTruncated == true` upserts fetched items without deleting older rows.
 5. **Partial-failure preservation:** Simulate `403` rate-limit on `notifications` while `authored_prs` succeeds → cached notifications survive and `WorkspaceCacheSnapshot.partialErrors` reports the rate limit + reset time.
-6. **Optimistic write-through patches:** Verify Mark Read, Close Issue, Approve PR, and Assign to Copilot update snapshots immediately and invalidate the matching validators.
+6. **Optimistic write-through patches:** Verify Mark Done, Close Issue, Approve PR, and Assign to Copilot update snapshots immediately and invalidate the matching validators.
 7. **LRU blob eviction & orphan cleanup:** Exceed `maxBytes` cap and verify oldest-accessed blobs are deleted from both disk and `artifact_index`.
 8. **Activity log bounds & secret redaction:** Insert 600 rows → assert exact count `500` (newest retained); pass raw `Bearer gho_secret123` → assert `[REDACTED]` in persisted row.
 9. **Corruption recovery & account switch wipe:** Corrupt `github-cache.sqlite` bytes on disk → assert store self-heals cleanly without losing `user-state.sqlite` snoozes.

@@ -223,7 +223,7 @@ extension GitHubCacheDatabase {
         assertNotMainThread()
         try await writer.write { db in
             switch patch {
-            case .markNotificationRead(let canonicalID, let scope):
+            case .markNotificationDone(let canonicalID, let scope):
                 try db.execute(
                     sql: "DELETE FROM entity_sources WHERE canonical_id = ? AND scope_key = ? AND source_kind = ?",
                     arguments: [canonicalID.rawValue, scope.scopeKey, SourceKind.notifications.rawValue]

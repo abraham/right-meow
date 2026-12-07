@@ -156,7 +156,7 @@ Right Meow explicitly models three trust zones:
 ### 4.3 Unified Observability Bus
 Every subsystem feeds the user-visible **Activity Log Sidebar** (`⌘L`, Screen 13 in [design.md](./design.md)) through a single `ActivityEntry` model stored in `user-state.sqlite` (bounded FIFO at 500 redacted rows):
 - `GitHubAPI` → HTTP/GraphQL status, `304` cache hits, latency, rate-limit budgets, SSO warnings.
-- `AppCore` → User actions (Mark Read, Close, Review, Assign to Copilot, Snooze) and outcomes.
+- `AppCore` → User actions (Mark Done, Close, Review, Assign to Copilot, Snooze) and outcomes.
 - `Storage` → Cache corruption self-heal or purge events.
 - `AI` → Tier, model ID, cache hit/miss, latency, circuit-breaker or validation outcomes (never prompt content).
 

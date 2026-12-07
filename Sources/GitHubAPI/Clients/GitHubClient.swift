@@ -113,8 +113,8 @@ package actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActi
             owner: owner, repo: repo, number: number, event: event, body: body)
     }
 
-    package func markNotificationRead(threadID: String) async throws {
-        try await actionClient.markNotificationRead(threadID: threadID)
+    package func markNotificationDone(threadID: String) async throws {
+        try await actionClient.markNotificationDone(threadID: threadID)
     }
 
     package func assignIssueToCopilot(owner: String, repo: String, number: Int, assignment: CopilotIssueAssignment)

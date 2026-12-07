@@ -214,7 +214,7 @@ A single unit of work frequently arrives from multiple endpoints (e.g., an autho
 - `updatedAt` / `lastHumanActivityAt`: Maximum (most recent) timestamp.
 - `prHealth`: Prefer enriched GraphQL/PR-endpoint `.known` values over `.unknown`.
 - `copilotState`: Retain the most recent session state; if multiple sessions target the same PR, prefer active/actionable states (`waiting_for_user` > `failed` > `completed` > `in_progress`).
-- `notificationThreadID`: Preserve so "Mark Read" works directly from the unified card.
+- `notificationThreadID`: Preserve so "Mark Done" (and automatic mark-done when handling a task) works directly from the unified card.
 
 ---
 
@@ -315,7 +315,7 @@ Rapid background refreshes should feel crisp, never disorienting:
 
 1. **Active Action Lock:** While the user has an open inline composer, confirmation sheet, or in-flight action (`actionState != .idle`) on the currently focused task, **pin the current task as #1** until the action completes or is cancelled. Queue updates apply cleanly beneath it.
 2. **Switch Hysteresis (Passive Background Refresh):** During automatic background polling (not an explicit manual `[↻]` refresh or post-action advance), only replace the currently displayed #1 task if a new contender beats it by at least **`+12` points** *or* belongs to a higher critical tier (e.g., a new `waiting_for_user` Copilot session or CI failure arrives).
-3. **Immediate Advance on User Action:** Completing a consequential action (Approve, Request Changes, Close, Mark Read on notification-only, Snooze, Skip, Assign to Copilot) immediately transitions to the next ranked task using the snappy directional spring animation (`Motion.cardSwap`) defined in [ui.md](./ui.md) and [design.md](./design.md).
+3. **Immediate Advance on User Action:** Completing a consequential action (Approve, Request Changes, Close, Mark Done on notification-only, Snooze, Skip, Assign to Copilot) immediately transitions to the next ranked task using the snappy directional spring animation (`Motion.cardSwap`) defined in [ui.md](./ui.md) and [design.md](./design.md).
 
 ---
 

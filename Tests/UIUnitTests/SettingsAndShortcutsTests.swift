@@ -29,7 +29,7 @@ struct SettingsAndShortcutsTests {
                 == .openComposer(.requestChanges))
         #expect(
             KeyboardShortcutRouter.resolve(key: .character("m"), hasCommandOrControl: false, context: prContext)
-                == .markNotificationRead(prCard.id))
+                == .markNotificationDone(prCard.id))
         #expect(
             KeyboardShortcutRouter.resolve(key: .character("d"), hasCommandOrControl: false, context: prContext)
                 == .openCopilotDelegation)
@@ -50,7 +50,7 @@ struct SettingsAndShortcutsTests {
             KeyboardShortcutRouter.resolve(key: .character("r"), hasCommandOrControl: false, context: issueContext)
                 == nil)
 
-        // Mark Read (M) ignored when card has no unread notification!
+        // Mark Done (M) ignored when card has no unread notification!
         let noNotifContext = ShortcutRoutingContext(
             isEditingText: false, hasOpenOverlayOrComposer: false,
             focusedCard: SnapshotFixtures.sampleCopilotSessionCard)

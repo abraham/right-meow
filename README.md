@@ -8,7 +8,7 @@ Right Meow fetches your issues, pull requests, review requests, mentions, notifi
 
 - **Single-task focus:** Surfaces the highest-priority GitHub task with clear, explainable ranking reasons.
 - **Workspace switching:** Filter between `Personal` (repositories you own) and individual GitHub organizations.
-- **In-app actions:** Comment, review pull requests, close or reopen issues and PRs, mark notifications read, snooze or skip items locally, and delegate work to the Copilot cloud agent.
+- **In-app actions:** Comment, review pull requests, close or reopen issues and PRs, mark notifications done, snooze or skip items locally, and delegate work to the Copilot cloud agent.
 - **Activity Log sidebar:** Inspect a bounded, secret-redacted log of API requests and actions.
 
 ## Requirements

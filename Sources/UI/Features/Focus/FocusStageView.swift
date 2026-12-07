@@ -109,6 +109,9 @@ struct FocusStageView: View {
                                 onCloseOrReopen: {
                                     store.openCloseReopenConfirmation(for: card)
                                 },
+                                onMerge: {
+                                    store.openMergeConfirmation(for: card)
+                                },
                                 onMarkDone: {
                                     store.send(.markNotificationDone(taskID: card.id))
                                 },

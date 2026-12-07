@@ -24,6 +24,8 @@ package enum UIIntent: Equatable, Sendable {
     case submitComment(taskID: TaskCanonicalID, body: String)
     case submitPRReview(taskID: TaskCanonicalID, event: ReviewEvent, body: String)
     case confirmCloseOrReopen(taskID: TaskCanonicalID, isClosing: Bool, reason: IssueStateReason?)
+    case preparePullRequestMerge(taskID: TaskCanonicalID, owner: String, repo: String, number: Int)
+    case confirmMerge(taskID: TaskCanonicalID, method: MergeMethod, expectedHeadSHA: String)
     case undoCloseReopen(taskID: TaskCanonicalID)
     case markNotificationDone(taskID: TaskCanonicalID)
     case prepareCopilotDelegation(owner: String, repo: String)
@@ -37,6 +39,7 @@ package enum UIIntent: Equatable, Sendable {
 package enum ActiveActionOverlay: Equatable, Sendable {
     case inlineComposer
     case closeReopen
+    case merge
     case copilotDelegation
     case cardInlineAction
 }
@@ -66,6 +69,7 @@ package final class AppUIStore {
     /// Composer whose unsaved draft Esc asked to discard; the prompt only shows while that composer is still open.
     private var pendingDraftDiscardTaskID: TaskCanonicalID?
     package private(set) var closeReopenConfirmation: CloseReopenConfirmationState?
+    package private(set) var mergeConfirmation: MergeConfirmationState?
     package private(set) var undoReopenToast: UndoReopenToastState?
     package private(set) var copilotDelegation: CopilotDelegationSheetState?
     package private(set) var isSnoozePopoverPresented: Bool = false
@@ -116,7 +120,7 @@ package final class AppUIStore {
         switch activeActionOverlay {
         case nil, .cardInlineAction:
             return error
-        case .inlineComposer, .closeReopen, .copilotDelegation:
+        case .inlineComposer, .closeReopen, .merge, .copilotDelegation:
             return nil
         }
     }
@@ -177,6 +181,8 @@ package final class AppUIStore {
                     }
                     closeReopenConfirmation = nil
                 }
+            case .merge:
+                mergeConfirmation = nil
             case .copilotDelegation:
                 copilotDelegation = nil
             case .cardInlineAction:
@@ -188,6 +194,7 @@ package final class AppUIStore {
                 }
                 inlineComposer = nil
                 closeReopenConfirmation = nil
+                mergeConfirmation = nil
                 copilotDelegation = nil
             }
             activeActionOverlay = nil
@@ -262,6 +269,7 @@ package final class AppUIStore {
     private func dismissAllOverlaysDiscardingDraft() {
         closeInlineComposer()
         closeCloseReopenConfirmation()
+        closeMergeConfirmation()
         closeCopilotDelegation()
         isWorkspaceSwitcherPresented = false
         isSnoozePopoverPresented = false
@@ -324,6 +332,57 @@ package final class AppUIStore {
         guard !(activeActionOverlay == .closeReopen && isSubmittingAction) else { return }
         closeReopenConfirmation = nil
         resetStaleActionStateIfNeeded(for: .closeReopen)
+    }
+
+    /// Opens the merge sheet and loads the repo's merge options (allowed methods, default, head commit).
+    package func openMergeConfirmation(for card: FocusCardSnapshot) {
+        guard card.canMerge, let number = card.number else { return }
+        resetStaleActionStateIfNeeded(for: .merge)
+        mergeConfirmation = MergeConfirmationState(
+            taskID: card.id,
+            number: number,
+            title: card.title,
+            repositoryFullName: card.repositoryFullName
+        )
+        requestMergeOptions()
+    }
+
+    package func retryMergeOptions() {
+        guard mergeConfirmation != nil else { return }
+        mergeConfirmation?.availability = .loading
+        requestMergeOptions()
+    }
+
+    package func applyMergeOptions(_ options: PullRequestMergeOptions, for taskID: TaskCanonicalID) {
+        guard mergeConfirmation?.taskID == taskID else { return }
+        mergeConfirmation?.availability = .ready(options)
+        mergeConfirmation?.selectedMethod = options.defaultMethod
+    }
+
+    package func applyMergeOptionsError(_ message: String, for taskID: TaskCanonicalID) {
+        guard mergeConfirmation?.taskID == taskID else { return }
+        mergeConfirmation?.availability = .failed(message: message)
+    }
+
+    package func setMergeMethod(_ method: MergeMethod) {
+        guard mergeConfirmation?.allowedMethods.contains(method) == true else { return }
+        mergeConfirmation?.selectedMethod = method
+    }
+
+    package func closeMergeConfirmation() {
+        guard !(activeActionOverlay == .merge && isSubmittingAction) else { return }
+        mergeConfirmation = nil
+        resetStaleActionStateIfNeeded(for: .merge)
+    }
+
+    private func requestMergeOptions() {
+        guard let state = mergeConfirmation else { return }
+        let parts = state.repositoryFullName.split(separator: "/", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else {
+            mergeConfirmation?.availability = .failed(message: "Unrecognized repository \(state.repositoryFullName)")
+            return
+        }
+        send(.preparePullRequestMerge(taskID: state.taskID, owner: parts[0], repo: parts[1], number: state.number))
     }
 
     package func showUndoReopenToast(for taskID: TaskCanonicalID, label: String, duration: Duration = .seconds(5)) {
@@ -541,6 +600,8 @@ package final class AppUIStore {
             activeActionOverlay = .inlineComposer
         case .confirmCloseOrReopen:
             activeActionOverlay = .closeReopen
+        case .confirmMerge:
+            activeActionOverlay = .merge
         case .submitCopilotDelegation:
             activeActionOverlay = .copilotDelegation
         case .markNotificationDone:

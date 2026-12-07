@@ -23,6 +23,7 @@ package struct FocusCardView: View {
     private let onSubmitComposer: @MainActor () -> Void
     private let onCloseComposer: @MainActor () -> Void
     private let onCloseOrReopen: () -> Void
+    private let onMerge: () -> Void
     private let onMarkDone: () -> Void
     private let onDelegateToCopilot: () -> Void
     private let onSnoozePreset: (SnoozePreset) -> Void
@@ -42,6 +43,7 @@ package struct FocusCardView: View {
         onSubmitComposer: @escaping @MainActor () -> Void = {},
         onCloseComposer: @escaping @MainActor () -> Void = {},
         onCloseOrReopen: @escaping () -> Void = {},
+        onMerge: @escaping () -> Void = {},
         onMarkDone: @escaping () -> Void = {},
         onDelegateToCopilot: @escaping () -> Void = {},
         onSnoozePreset: @escaping (SnoozePreset) -> Void = { _ in },
@@ -60,6 +62,7 @@ package struct FocusCardView: View {
         self.onSubmitComposer = onSubmitComposer
         self.onCloseComposer = onCloseComposer
         self.onCloseOrReopen = onCloseOrReopen
+        self.onMerge = onMerge
         self.onMarkDone = onMarkDone
         self.onDelegateToCopilot = onDelegateToCopilot
         self.onSnoozePreset = onSnoozePreset
@@ -312,6 +315,18 @@ package struct FocusCardView: View {
         .accessibilityIdentifier(UIAccessibilityID.focusCardCommentButton)
 
         if card.kind == .pullRequest {
+            if card.canMerge {
+                Button {
+                    onMerge()
+                } label: {
+                    Label("Merge", systemImage: "arrow.triangle.merge")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.success)
+                .help("Merge pull request")
+                .accessibilityIdentifier(UIAccessibilityID.focusCardMergeButton)
+            }
+
             Button {
                 onOpenComposer(.approve)
             } label: {

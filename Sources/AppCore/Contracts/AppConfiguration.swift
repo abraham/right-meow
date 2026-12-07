@@ -53,6 +53,7 @@ package enum AppIntent: Equatable, Sendable {
     case submitComment(taskID: TaskCanonicalID, body: String)
     case submitPRReview(taskID: TaskCanonicalID, event: ReviewEvent, body: String?)
     case closeOrReopenTask(taskID: TaskCanonicalID, isClosing: Bool, issueReason: IssueStateReason?)
+    case mergePullRequest(taskID: TaskCanonicalID, method: MergeMethod, expectedHeadSHA: String)
     case undoCloseReopen(taskID: TaskCanonicalID)
     case markNotificationDone(taskID: TaskCanonicalID)
     case assignIssueToCopilot(taskID: TaskCanonicalID, assignment: CopilotIssueAssignment)

@@ -107,6 +107,7 @@ struct UIFoundationTests {
             card.contextBullets.contains { $0.id == "branch" && $0.plainText.contains("fix/org-switch-race → main") })
         #expect(card.contextBullets.contains { $0.id == "failing-checks" && $0.tone == .critical })
         #expect(card.contextBullets.contains { $0.id == "latest-comment" && $0.markdownText != nil })
+        #expect(card.canMerge == false)
         #expect(card.authorAvatar?.pixelWidth == 64)
         #expect(card.authorAvatar?.pixelHeight == 64)
     }
@@ -380,5 +381,48 @@ struct UIFoundationTests {
             throw NSError(domain: "TestPNG", code: 3)
         }
         return mutableData as Data
+    }
+
+    @Test(
+        "Merge is offered only for open, non-draft PRs GitHub reports as cleanly mergeable",
+        arguments: [
+            (MergeableState.clean, false, true, true),
+            (MergeableState.blocked, false, true, false),
+            (MergeableState.behind, false, true, false),
+            (MergeableState.clean, true, true, false),
+            (MergeableState.clean, false, false, false),
+        ]
+    )
+    func canMergeRequiresCleanOpenNonDraftPR(state: MergeableState, isDraft: Bool, isOpen: Bool, expected: Bool) async {
+        let item = TaskItem(
+            canonicalID: TaskCanonicalID("pr:acme-org/payments#418"),
+            repoOwner: "acme-org",
+            repoName: "payments",
+            kind: .pullRequest,
+            number: 418,
+            title: "Fix race",
+            url: URL(string: "https://github.com/acme-org/payments/pull/418")!,
+            authorLogin: "abraham",
+            sources: [.authoredPR],
+            isOpen: isOpen,
+            updatedAt: now,
+            prHealth: PRHealth(
+                isDraft: isDraft,
+                mergeableState: .known(state),
+                checksState: .known(.passing),
+                reviewDecision: .known(.approved),
+                hasUnresolvedReviewThreads: .known(false)
+            )
+        )
+        let queue = await Task.detached {
+            self.builder.buildFocusQueue(
+                scope: .organization(login: "acme-org"),
+                rankedTasks: [RankedTask(item: item, deterministicScore: 100)],
+                snoozedCount: 0,
+                focusedDetail: nil,
+                now: self.now
+            )
+        }.value
+        #expect(queue.focusedCard?.canMerge == expected)
     }
 }

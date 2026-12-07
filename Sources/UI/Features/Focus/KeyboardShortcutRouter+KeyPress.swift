@@ -21,6 +21,7 @@ extension KeyboardShortcutRouter {
         let hasOverlay =
             store.inlineComposer != nil
             || store.closeReopenConfirmation != nil
+            || store.mergeConfirmation != nil
             || store.copilotDelegation != nil
             || store.isWorkspaceSwitcherPresented
             || store.isSnoozePopoverPresented

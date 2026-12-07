@@ -191,6 +191,13 @@ package actor AppContainer: AppCoreDriving {
         return try await actionCoordinator.prepareCopilotDelegation(owner: owner, repo: repo)
     }
 
+    package func preparePullRequestMerge(owner: String, repo: String, number: Int) async throws
+        -> PullRequestMergeOptions
+    {
+        assertNotMainThread()
+        return try await actionCoordinator.preparePullRequestMerge(owner: owner, repo: repo, number: number)
+    }
+
     package func loadWorkspaceRepositories() async -> [String] {
         assertNotMainThread()
         guard let scope = currentState.workspace.activeScope else { return [] }
@@ -234,6 +241,7 @@ package actor AppContainer: AppCoreDriving {
         case .submitComment,
             .submitPRReview,
             .closeOrReopenTask,
+            .mergePullRequest,
             .undoCloseReopen,
             .markNotificationDone,
             .assignIssueToCopilot,

@@ -69,6 +69,26 @@ package actor GitHubActionClient: GitHubActionProviding {
         )
     }
 
+    /// `expectedHeadSHA` makes GitHub reject the merge (`409`) if the PR changed after the user confirmed it.
+    package func mergePullRequest(
+        owner: String,
+        repo: String,
+        number: Int,
+        method: MergeMethod,
+        expectedHeadSHA: String
+    ) async throws {
+        assertNotMainThread()
+        let url = await executor.baseURL.appendingPathComponent("repos/\(owner)/\(repo)/pulls/\(number)/merge")
+        let payload = try JSONEncoder().encode(MergePullRequestDTO(mergeMethod: method.apiValue, sha: expectedHeadSHA))
+        _ = try await executor.execute(
+            method: "PUT",
+            url: url,
+            operation: "PUT /repos/\(owner)/\(repo)/pulls/\(number)/merge",
+            body: payload,
+            isIdempotentRead: false
+        )
+    }
+
     package func submitPullRequestReview(
         owner: String,
         repo: String,
@@ -191,6 +211,17 @@ package actor GitHubActionClient: GitHubActionProviding {
             return nil
         }
         return trimmed
+    }
+}
+
+extension MergeMethod {
+    /// `merge_method` value for `PUT /repos/{owner}/{repo}/pulls/{number}/merge`.
+    var apiValue: String {
+        switch self {
+        case .merge: "merge"
+        case .squash: "squash"
+        case .rebase: "rebase"
+        }
     }
 }
 

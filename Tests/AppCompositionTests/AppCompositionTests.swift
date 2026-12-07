@@ -57,6 +57,20 @@ struct IntentTranslatorTests {
         )
     }
 
+    @Test("Merge option lookups route to the bridge; confirmed merges pass through to AppCore")
+    func mergeRoutes() {
+        let taskID = TaskCanonicalID("pr:acme-org/payments#418")
+        #expect(
+            IntentTranslator.route(
+                for: .preparePullRequestMerge(taskID: taskID, owner: "acme-org", repo: "payments", number: 418))
+                == .preparePullRequestMerge(taskID: taskID, owner: "acme-org", repo: "payments", number: 418)
+        )
+        #expect(
+            IntentTranslator.route(for: .confirmMerge(taskID: taskID, method: .rebase, expectedHeadSHA: "abc123"))
+                == .core(.mergePullRequest(taskID: taskID, method: .rebase, expectedHeadSHA: "abc123"))
+        )
+    }
+
     @Test("Assigning an issue to Copilot carries every sheet field")
     func assignIssueCarriesFields() {
         let route = IntentTranslator.route(

@@ -77,6 +77,12 @@ package actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActi
         try await syncClient.fetchRepoCopilotCapability(owner: owner, repo: repo)
     }
 
+    package func fetchPullRequestMergeOptions(owner: String, repo: String, number: Int) async throws
+        -> PullRequestMergeOptions
+    {
+        try await syncClient.fetchPullRequestMergeOptions(owner: owner, repo: repo, number: number)
+    }
+
     package func fetchWorkspaceRepositories(
         scope: WorkspaceScope,
         validator: HTTPValidator?
@@ -104,6 +110,17 @@ package actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActi
 
     package func updatePullRequestState(owner: String, repo: String, number: Int, state: PRState) async throws {
         try await actionClient.updatePullRequestState(owner: owner, repo: repo, number: number, state: state)
+    }
+
+    package func mergePullRequest(
+        owner: String,
+        repo: String,
+        number: Int,
+        method: MergeMethod,
+        expectedHeadSHA: String
+    ) async throws {
+        try await actionClient.mergePullRequest(
+            owner: owner, repo: repo, number: number, method: method, expectedHeadSHA: expectedHeadSHA)
     }
 
     package func submitPullRequestReview(owner: String, repo: String, number: Int, event: ReviewEvent, body: String?)

@@ -1,5 +1,5 @@
 package import AppCore
-import Domain
+package import Domain
 package import UI
 
 /// Where a `UIIntent` goes once it leaves the UI layer.
@@ -9,6 +9,7 @@ package enum IntentRoute: Equatable, Sendable {
     /// Request/response lookups whose results are applied straight back onto the UI store.
     case prepareCopilotDelegation(owner: String, repo: String)
     case loadCopilotRepositories
+    case preparePullRequestMerge(taskID: TaskCanonicalID, owner: String, repo: String, number: Int)
     /// Re-attempts opening local storage after a startup failure; handled before any container exists.
     case retryStartup
 }
@@ -21,6 +22,8 @@ package enum IntentTranslator {
             .prepareCopilotDelegation(owner: owner, repo: repo)
         case .loadCopilotRepositories:
             .loadCopilotRepositories
+        case .preparePullRequestMerge(let taskID, let owner, let repo, let number):
+            .preparePullRequestMerge(taskID: taskID, owner: owner, repo: repo, number: number)
         case .retryStartup:
             .retryStartup
         case .startDeviceSignIn: .core(.startDeviceSignIn)
@@ -46,6 +49,8 @@ package enum IntentTranslator {
             .core(.submitPRReview(taskID: taskID, event: event, body: body))
         case .confirmCloseOrReopen(let taskID, let isClosing, let reason):
             .core(.closeOrReopenTask(taskID: taskID, isClosing: isClosing, issueReason: reason))
+        case .confirmMerge(let taskID, let method, let expectedHeadSHA):
+            .core(.mergePullRequest(taskID: taskID, method: method, expectedHeadSHA: expectedHeadSHA))
         case .undoCloseReopen(let taskID): .core(.undoCloseReopen(taskID: taskID))
         case .markNotificationDone(let taskID): .core(.markNotificationDone(taskID: taskID))
         case .submitCopilotDelegation(let submission): .core(copilotDelegationIntent(for: submission))

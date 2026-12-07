@@ -40,6 +40,13 @@ private actor StubActionClient: GitHubActionProviding {
         if let err = errorToThrow { throw err }
     }
 
+    func mergePullRequest(owner: String, repo: String, number: Int, method: MergeMethod, expectedHeadSHA: String)
+        async throws
+    {
+        calls.append("merge:\(method):\(number):\(expectedHeadSHA)")
+        if let err = errorToThrow { throw err }
+    }
+
     func submitPullRequestReview(owner: String, repo: String, number: Int, event: ReviewEvent, body: String?)
         async throws
     {
@@ -585,5 +592,51 @@ struct ActionCoordinatorTests {
         )
         let legacy = try await coordinator.prepareCopilotDelegation(owner: "acme-org", repo: "legacy")
         #expect(legacy.branches == ["trunk"])
+    }
+
+    @Test(
+        "Merging closes the PR in the cache, logs success, and advances; a moved head (409) fails with a clear message")
+    func mergePullRequestSuccessAndStaleHead() async throws {
+        let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let actionClient = StubActionClient()
+        let advances = CallCounter()
+        let pr = makePR()
+        try await cacheDB.applySourceSync(
+            accountLogin: "abraham",
+            scope: scope,
+            sourceKind: .reviewRequested,
+            items: [pr],
+            syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now)
+        )
+        let coordinator = ActionCoordinator(
+            actionClient: actionClient,
+            syncClient: StubGitHubSyncClient(),
+            cacheStore: cacheDB,
+            validatorStore: cacheDB,
+            userStateStore: userDB,
+            activityLogStore: userDB,
+            onPostActionAdvance: { await advances.increment() },
+            now: { self.now }
+        )
+
+        await actionClient.setError(GitHubAPIError.serverError(statusCode: 409, message: "Head branch was modified."))
+        await coordinator.mergePullRequest(task: pr, scope: scope, method: .squash, expectedHeadSHA: "stale")
+        guard case .failed(let error, _) = await coordinator.currentState() else {
+            Issue.record("Expected .failed, got \(await coordinator.currentState())")
+            return
+        }
+        #expect(error.message.contains("changed after you opened it"))
+        #expect(try await cacheDB.loadWorkspaceSnapshot(scope: scope).items.first?.isOpen == true)
+        #expect(await advances.count == 0)
+
+        await actionClient.setError(nil)
+        await coordinator.mergePullRequest(task: pr, scope: scope, method: .squash, expectedHeadSHA: "abc123")
+        #expect(await actionClient.calls.last == "merge:squash:418:abc123")
+        #expect(await coordinator.currentState() == .succeeded(SuccessFeedback(message: "Merged #418")))
+        #expect(try await cacheDB.loadWorkspaceSnapshot(scope: scope).items.first?.isOpen == false)
+        #expect(await advances.count == 1)
+        let entries = try await userDB.recentEntries(filter: .actions, limit: 10)
+        #expect(entries.contains { $0.summary == "Merged PR #418" && $0.outcome == .ok })
     }
 }

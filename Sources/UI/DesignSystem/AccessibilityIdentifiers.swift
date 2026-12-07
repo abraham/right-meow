@@ -1,5 +1,7 @@
 /// Stable macOS Accessibility / XCUITest identifiers for core Right Meow surfaces.
 package enum UIAccessibilityID {
+    package static let focusCardMergeButton = "focusCard.mergeButton"
+    package static let mergeConfirmationRoot = "mergeConfirmation.root"
     package static let startupFailureRoot = "startupFailure.root"
     package static let startupFailureRetryButton = "startupFailure.retryButton"
     package static let actionFailureBanner = "actionFailure.banner"

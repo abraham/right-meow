@@ -168,6 +168,19 @@ package actor AppCoreBridge {
             await applyToStore { store in
                 store.applyCopilotRepositories(repos)
             }
+
+        case .preparePullRequestMerge(let taskID, let owner, let repo, let number):
+            do {
+                let options = try await container.preparePullRequestMerge(owner: owner, repo: repo, number: number)
+                await applyToStore { store in
+                    store.applyMergeOptions(options, for: taskID)
+                }
+            } catch {
+                let message = (error as? any LocalizedError)?.errorDescription ?? error.localizedDescription
+                await applyToStore { store in
+                    store.applyMergeOptionsError(message, for: taskID)
+                }
+            }
         }
     }
 

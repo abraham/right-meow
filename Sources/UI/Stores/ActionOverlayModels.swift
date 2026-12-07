@@ -57,6 +57,72 @@ package struct InlineComposerState: Equatable, Sendable {
     }
 }
 
+extension MergeMethod {
+    /// Picker label, matching GitHub's merge button wording.
+    package var displayName: String {
+        switch self {
+        case .merge: "Create a merge commit"
+        case .squash: "Squash and merge"
+        case .rebase: "Rebase and merge"
+        }
+    }
+
+    package var confirmButtonTitle: String {
+        switch self {
+        case .merge: "Merge PR"
+        case .squash: "Squash and Merge"
+        case .rebase: "Rebase and Merge"
+        }
+    }
+}
+
+package enum MergeOptionsAvailability: Equatable, Sendable {
+    case loading
+    case ready(PullRequestMergeOptions)
+    case failed(message: String)
+}
+
+/// Merge confirmation sheet. Options (allowed methods, the viewer's default, head commit) load when it opens.
+package struct MergeConfirmationState: Equatable, Sendable {
+    package let taskID: TaskCanonicalID
+    package let number: Int
+    package let title: String
+    package let repositoryFullName: String
+    package var availability: MergeOptionsAvailability
+    package var selectedMethod: MergeMethod?
+
+    package init(
+        taskID: TaskCanonicalID,
+        number: Int,
+        title: String,
+        repositoryFullName: String,
+        availability: MergeOptionsAvailability = .loading,
+        selectedMethod: MergeMethod? = nil
+    ) {
+        self.taskID = taskID
+        self.number = number
+        self.title = title
+        self.repositoryFullName = repositoryFullName
+        self.availability = availability
+        self.selectedMethod = selectedMethod
+    }
+
+    package var heading: String { "Merge PR #\(number)?" }
+
+    package var allowedMethods: [MergeMethod] {
+        if case .ready(let options) = availability {
+            return options.allowedMethods
+        }
+        return []
+    }
+
+    /// The intent to send on confirm, or `nil` until options have loaded and a method is chosen.
+    package var confirmIntent: UIIntent? {
+        guard case .ready(let options) = availability, let method = selectedMethod else { return nil }
+        return .confirmMerge(taskID: taskID, method: method, expectedHeadSHA: options.headSHA)
+    }
+}
+
 package struct CloseReopenConfirmationState: Equatable, Sendable {
     package let taskID: TaskCanonicalID
     package let kind: TaskKind

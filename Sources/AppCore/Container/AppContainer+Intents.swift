@@ -162,6 +162,16 @@ extension AppContainer {
                 primarySignalID: ranked.reasons.first?.signalID
             )
 
+        case .mergePullRequest(let taskID, let method, let expectedHeadSHA):
+            guard let scope = currentState.workspace.activeScope, let ranked = findTask(by: taskID) else { return }
+            await actionCoordinator.mergePullRequest(
+                task: ranked.item,
+                scope: scope,
+                method: method,
+                expectedHeadSHA: expectedHeadSHA,
+                primarySignalID: ranked.reasons.first?.signalID
+            )
+
         case .undoCloseReopen(let taskID):
             guard let scope = currentState.workspace.activeScope,
                 let target = lastClosedTask,

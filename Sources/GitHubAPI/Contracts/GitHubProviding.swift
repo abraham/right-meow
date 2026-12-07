@@ -64,64 +64,9 @@ public enum IssueState: String, Sendable {
     case closed
 }
 
-public enum IssueStateReason: String, Sendable {
-    case completed
-    case notPlanned = "not_planned"
-}
-
 public enum PRState: String, Sendable {
     case open
     case closed
-}
-
-public enum ReviewEvent: String, Sendable {
-    case approve = "APPROVE"
-    case requestChanges = "REQUEST_CHANGES"
-    case comment = "COMMENT"
-}
-
-public struct CopilotIssueAssignment: Equatable, Sendable {
-    public let targetRepo: String
-    public let baseBranch: String?
-    public let customInstructions: String?
-    public let customAgent: String?
-    public let model: String?
-
-    public init(
-        targetRepo: String,
-        baseBranch: String? = nil,
-        customInstructions: String? = nil,
-        customAgent: String? = nil,
-        model: String? = nil
-    ) {
-        self.targetRepo = targetRepo
-        self.baseBranch = baseBranch
-        self.customInstructions = customInstructions
-        self.customAgent = customAgent
-        self.model = model
-    }
-}
-
-public struct StartCopilotTaskRequest: Equatable, Sendable {
-    public let prompt: String
-    public let baseRef: String?
-    public let model: String?
-    public let customAgent: String?
-    public let createPullRequest: Bool
-
-    public init(
-        prompt: String,
-        baseRef: String? = nil,
-        model: String? = nil,
-        customAgent: String? = nil,
-        createPullRequest: Bool = true
-    ) {
-        self.prompt = prompt
-        self.baseRef = baseRef
-        self.model = model
-        self.customAgent = customAgent
-        self.createPullRequest = createPullRequest
-    }
 }
 
 public enum DeviceTokenPollResult: Equatable, Sendable {

@@ -124,17 +124,17 @@ public actor ActionCoordinator {
                 body: body
             )
             let timestamp = now()
-            let decision: ReviewDecision = switch event {
-            case .approve: .approved
-            case .requestChanges: .changesRequested
-            case .comment: .reviewRequired
+            let (decision, reviewLabel): (ReviewDecision, String) = switch event {
+            case .approve: (.approved, "approving")
+            case .requestChanges: (.changesRequested, "change-request")
+            case .comment: (.reviewRequired, "comment")
             }
             try? await cacheStore.applyOptimisticPatch(
                 .markReviewed(canonicalID: task.canonicalID, scope: scope, decision: decision, updatedAt: timestamp)
             )
             try? await validatorStore.invalidate(scope: scope, sourceKind: .reviewRequested)
             await recordActionSuccess(
-                summary: "Submitted \(event.rawValue) review on PR #\(number)",
+                summary: "Submitted \(reviewLabel) review on PR #\(number)",
                 endpoint: "POST /repos/\(task.repoOwner)/\(task.repoName)/pulls/\(number)/reviews",
                 start: start,
                 primarySignalID: primarySignalID

@@ -54,7 +54,7 @@ struct GitHubActionClientTests {
         let client = makeClient(transport: transport)
 
         try await client.postComment(owner: "acme-org", repo: "payments", number: 884, body: "LGTM!")
-        try await client.updateIssueState(owner: "acme-org", repo: "payments", number: 884, state: .closed, reason: .completed)
+        try await client.updateIssueState(owner: "acme-org", repo: "payments", number: 884, state: .closed, reason: .notPlanned)
         try await client.updatePullRequestState(owner: "acme-org", repo: "payments", number: 418, state: .open)
         try await client.submitPullRequestReview(owner: "acme-org", repo: "payments", number: 418, event: .requestChanges, body: "Cancel prior Task")
         try await client.markNotificationRead(threadID: "thread_99")
@@ -89,7 +89,7 @@ struct GitHubActionClientTests {
         #expect(reqs[1].url.path == "/repos/acme-org/payments/issues/884")
         let issueBody = String(decoding: reqs[1].body ?? Data(), as: UTF8.self)
         #expect(issueBody.contains(#""state":"closed""#))
-        #expect(issueBody.contains(#""state_reason":"completed""#))
+        #expect(issueBody.contains(#""state_reason":"not_planned""#))
 
         // 3. Reopen PR
         #expect(reqs[2].method == "PATCH")

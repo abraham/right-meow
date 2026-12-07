@@ -267,6 +267,8 @@ public protocol GitHubActionProviding: Sendable {
 }
 ```
 
+`ReviewEvent`, `IssueStateReason`, `CopilotIssueAssignment`, and `StartCopilotTaskRequest` are `Domain` types, so `UI`, `AppCore`, and `GitHubAPI` share one definition and UI intents pass them straight through to AppCore. Only `GitHubActionClient` knows their wire encodings (`apiValue`, e.g. `"REQUEST_CHANGES"`, `"not_planned"`).
+
 ### Activity Log Trace Hook
 `GitHubRequestExecutor` accepts a lightweight `traceHandler: @Sendable (APITraceEvent) async -> Void` so `AppCore` forwards every request to `ActivityLogStore` without `GitHubAPI` depending on `Storage`. Tokens are never included in `APITraceEvent`.
 

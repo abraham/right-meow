@@ -5,11 +5,27 @@ public enum InlineComposerMode: String, CaseIterable, Equatable, Sendable {
     case commentOnly = "Comment Only"
     case approve = "Approve"
     case requestChanges = "Request Changes"
+
+    /// Review event submitted when this mode is used on a pull request.
+    public var reviewEvent: ReviewEvent {
+        switch self {
+        case .commentOnly: .comment
+        case .approve: .approve
+        case .requestChanges: .requestChanges
+        }
+    }
 }
 
 public enum CloseReasonOption: String, CaseIterable, Equatable, Sendable {
     case completed = "Completed"
     case notPlanned = "Not planned"
+
+    public var issueStateReason: IssueStateReason {
+        switch self {
+        case .completed: .completed
+        case .notPlanned: .notPlanned
+        }
+    }
 }
 
 public struct InlineComposerState: Equatable, Sendable {

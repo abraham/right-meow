@@ -4,9 +4,20 @@ import GitHubAPI
 import AppCore
 
 enum ActionSteps {
+    /// Feature specs name reviews and close reasons by their GitHub API values.
+    private static let reviewEvents: [String: ReviewEvent] = [
+        "APPROVE": .approve,
+        "REQUEST_CHANGES": .requestChanges,
+        "COMMENT": .comment,
+    ]
+    private static let issueStateReasons: [String: IssueStateReason] = [
+        "completed": .completed,
+        "not_planned": .notPlanned,
+    ]
+
     static func register(into registry: StepRegistry) {
         registry.register(#"I submit a "([^"]+)" review on PR #(\d+) with body "([^"]+)""#) { world, match in
-            guard let event = ReviewEvent(rawValue: match[0]) else {
+            guard let event = reviewEvents[match[0]] else {
                 throw StepError.assertionFailed("Unknown ReviewEvent: \(match[0])")
             }
             let num = Int(match[1])!
@@ -17,7 +28,7 @@ enum ActionSteps {
 
         registry.register(#"I close issue #(\d+) as "([^"]+)""#) { world, match in
             let num = Int(match[0])!
-            let reason = IssueStateReason(rawValue: match[1])
+            let reason = issueStateReasons[match[1]]
             let taskID = try await findTaskID(number: num, in: world)
             await world.container.handle(.closeOrReopenTask(taskID: taskID, isClosing: true, issueReason: reason))
         }

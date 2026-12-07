@@ -93,7 +93,7 @@ struct FocusStageView: View {
                                 onSubmitComposer: {
                                     guard let composer = store.inlineComposer else { return }
                                     if composer.isPR && composer.mode != .commentOnly {
-                                        store.send(.submitPRReview(taskID: composer.taskID, mode: composer.mode, body: composer.draftText))
+                                        store.send(.submitPRReview(taskID: composer.taskID, event: composer.mode.reviewEvent, body: composer.draftText))
                                     } else {
                                         store.send(.submitComment(taskID: composer.taskID, body: composer.draftText))
                                     }

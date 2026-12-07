@@ -418,7 +418,7 @@ package protocol ClipboardCopying: Sendable {
 
 ## 6. Security, Privacy & Failure Recovery
 
-1. **Mandatory Redaction in `ActivityLogStore`:** Before persisting any log entry, run a centralized redactor that strips/replaces `Authorization` headers, `Bearer ...`, `gho_`/`ghp_`/`ghu_`/`github_pat_` token prefixes, and cookie values with `[REDACTED]`.
+1. **Mandatory Redaction in `ActivityLogStore`:** Before persisting any log entry, run a centralized redactor that strips/replaces `Authorization` headers, `Bearer ...`, `gho_`/`ghp_`/`ghu_`/`github_pat_` token prefixes, secret query/JSON params (`access_token`, `client_secret`, `password`, … in `key=value` and `"key":"value"` form), passwords in URLs (`https://user:[REDACTED]@host`), and cookie values with `[REDACTED]`.
 2. **Account Isolation & Sign-Out Wipe:**
    - Store `account_login` on cached data; if the authenticated user changes, automatically run `purgeAllCachedData()`, `HTTPValidatorStore.purgeAll()`, and `ArtifactBlobStore.purgeAll()` before loading the new account.
    - Sign-out clears Keychain, wipes `~/Library/Caches/RightMeow/`, and optionally clears `activity_log` & `snoozed_tasks`. A failed purge or Keychain removal aborts the sign-out (or account switch) and is reported to the user rather than ignored.

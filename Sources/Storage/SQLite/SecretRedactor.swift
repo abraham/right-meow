@@ -11,8 +11,10 @@ package enum SecretRedactor {
         // Authorization headers
         #"(?i)(Authorization\s*:\s*(?:Bearer|Basic|token)\s+)[^\s,;\"']+"#,
         #"(?i)\b(Bearer\s+)[A-Za-z0-9._\-]{12,}"#,
-        // Query/JSON token & api_key params
-        #"(?i)((?:access_token|refresh_token|device_code|api_key|token)\s*[=:]\s*[\"']?)[^\s&\"',}]+"#,
+        // Query/JSON secret params (`key=value`, `key: value`, `"key":"value"`)
+        #"(?i)((?:access_token|refresh_token|device_code|api_key|client_secret|password|passwd|secret|token)[\"']?\s*[=:]\s*[\"']?)[^\s&\"',}]+"#,
+        // Passwords embedded in URLs (`scheme://user:password@host`)
+        #"(?i)(\b[a-z][a-z0-9+.\-]*://[^\s/:@]+:)[^\s/@]+(?=@)"#,
         // JWTs
         #"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b"#,
         // AWS Access Key IDs & OpenAI/Slack-style keys

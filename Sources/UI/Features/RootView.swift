@@ -185,10 +185,15 @@ public struct RootView: View {
                 .accessibilityIdentifier(UIAccessibilityID.toolbarWorkspaceSwitcher)
             }
 
-            ToolbarItemGroup(placement: .primaryAction) {
+            ToolbarItem(placement: .primaryAction) {
                 headerSyncStatus
+            }
+            .sharedBackgroundVisibility(.hidden)
 
-                if headerWarningCount > 0 {
+            if headerWarningCount > 0 {
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+
+                ToolbarItem(placement: .primaryAction) {
                     Button {
                         openActivityLogErrors()
                     } label: {
@@ -201,7 +206,11 @@ public struct RootView: View {
                     }
                     .accessibilityLabel("View \(headerWarningCount) sync warnings")
                 }
+            }
 
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+
+            ToolbarItem(placement: .primaryAction) {
                 Button {
                     store.send(.refreshWorkspace)
                 } label: {
@@ -210,13 +219,21 @@ public struct RootView: View {
                 .accessibilityLabel("Refresh workspace tasks")
                 .accessibilityHint("Fetches latest updates from GitHub")
                 .accessibilityIdentifier(UIAccessibilityID.toolbarRefresh)
+            }
 
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+
+            ToolbarItem(placement: .primaryAction) {
                 SettingsLink {
                     Image(systemName: "gearshape")
                 }
                 .accessibilityLabel("Open Settings")
                 .accessibilityHint("Configure account, ranking rules, snoozed tasks, and preferences")
+            }
 
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+
+            ToolbarItem(placement: .primaryAction) {
                 Button {
                     store.send(.toggleSidebar)
                 } label: {
@@ -366,7 +383,7 @@ public struct RootView: View {
         @ViewBuilder content: () -> Content
     ) -> some View {
         content()
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 4)
             .fixedSize()
     }
 

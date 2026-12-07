@@ -197,7 +197,7 @@ enum UITestingSmokeDriver {
                 store.inlineComposer?.draftText = draft
                 renderPass(hostingView)
 
-                store.send(.submitPRReview(taskID: card.id, mode: .requestChanges, body: draft))
+                store.send(.submitPRReview(taskID: card.id, event: .requestChanges, body: draft))
                 try await waitUntil("action failed 422") {
                     if case .failed(let error, _) = store.snapshot.actionState {
                         return error.message.localizedCaseInsensitiveContains("already closed")

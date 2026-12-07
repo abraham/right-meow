@@ -39,7 +39,7 @@ public actor GitHubActionClient: GitHubActionProviding {
         let payload = try JSONEncoder().encode(
             UpdateIssueStateDTO(
                 state: state.rawValue,
-                stateReason: state == .closed ? reason?.rawValue : nil
+                stateReason: state == .closed ? reason?.apiValue : nil
             )
         )
         _ = try await executor.execute(
@@ -80,7 +80,7 @@ public actor GitHubActionClient: GitHubActionProviding {
         let url = await executor.baseURL.appendingPathComponent("repos/\(owner)/\(repo)/pulls/\(number)/reviews")
         let trimmed = body?.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedBody = (trimmed?.isEmpty == false) ? trimmed : nil
-        let payload = try JSONEncoder().encode(SubmitPRReviewDTO(event: event.rawValue, body: resolvedBody))
+        let payload = try JSONEncoder().encode(SubmitPRReviewDTO(event: event.apiValue, body: resolvedBody))
         _ = try await executor.execute(
             method: "POST",
             url: url,
@@ -190,6 +190,27 @@ public actor GitHubActionClient: GitHubActionProviding {
             return nil
         }
         return trimmed
+    }
+}
+
+extension ReviewEvent {
+    /// `event` value for `POST /repos/{owner}/{repo}/pulls/{number}/reviews`.
+    var apiValue: String {
+        switch self {
+        case .approve: "APPROVE"
+        case .requestChanges: "REQUEST_CHANGES"
+        case .comment: "COMMENT"
+        }
+    }
+}
+
+extension IssueStateReason {
+    /// `state_reason` value for `PATCH /repos/{owner}/{repo}/issues/{number}`.
+    var apiValue: String {
+        switch self {
+        case .completed: "completed"
+        case .notPlanned: "not_planned"
+        }
     }
 }
 

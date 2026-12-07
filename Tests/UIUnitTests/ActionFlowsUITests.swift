@@ -317,6 +317,20 @@ struct ActionFlowsUITests {
         #expect(store.inlineComposer?.draftText == "In-progress comment")
     }
 
+    @Test(
+        "Composer modes and close reasons map to the domain requests sent to GitHub",
+        arguments: [
+            (InlineComposerMode.approve, ReviewEvent.approve),
+            (.requestChanges, .requestChanges),
+            (.commentOnly, .comment),
+        ]
+    )
+    func composerModesMapToReviewEvents(mode: InlineComposerMode, event: ReviewEvent) {
+        #expect(mode.reviewEvent == event)
+        #expect(CloseReasonOption.completed.issueStateReason == .completed)
+        #expect(CloseReasonOption.notPlanned.issueStateReason == .notPlanned)
+    }
+
     @Test("Failures no overlay renders (snooze, Settings actions) surface as a banner; composer failures stay in the composer")
     @MainActor
     func unhandledActionFailureBanner() {

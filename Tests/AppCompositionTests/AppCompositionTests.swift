@@ -36,22 +36,15 @@ struct IntentTranslatorTests {
         #expect(IntentTranslator.route(for: .loadCopilotRepositories) == .loadCopilotRepositories)
     }
 
-    @Test(
-        "PR review composer modes map to GitHub review events",
-        arguments: [
-            (InlineComposerMode.approve, ReviewEvent.approve),
-            (.requestChanges, .requestChanges),
-            (.commentOnly, .comment),
-        ]
-    )
-    func reviewModesMapToEvents(mode: InlineComposerMode, event: ReviewEvent) {
+    @Test("PR reviews pass straight through to AppCore")
+    func reviewPassesThrough() {
         #expect(
-            IntentTranslator.route(for: .submitPRReview(taskID: taskID, mode: mode, body: "LGTM"))
-                == .core(.submitPRReview(taskID: taskID, event: event, body: "LGTM"))
+            IntentTranslator.route(for: .submitPRReview(taskID: taskID, event: .requestChanges, body: "Needs tests"))
+                == .core(.submitPRReview(taskID: taskID, event: .requestChanges, body: "Needs tests"))
         )
     }
 
-    @Test("Close reasons map to issue state reasons")
+    @Test("Close/reopen requests pass straight through to AppCore")
     func closeReasonsMap() {
         #expect(
             IntentTranslator.route(for: .confirmCloseOrReopen(taskID: taskID, isClosing: true, reason: .notPlanned))

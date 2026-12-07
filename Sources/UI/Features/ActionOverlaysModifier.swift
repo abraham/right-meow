@@ -53,7 +53,7 @@ struct ActionOverlaysModifier: ViewModifier {
                                 .confirmCloseOrReopen(
                                     taskID: confirmation.taskID,
                                     isClosing: confirmation.isClosing,
-                                    reason: confirmation.kind == .issue && confirmation.isClosing ? confirmation.issueCloseReason : nil
+                                    reason: confirmation.kind == .issue && confirmation.isClosing ? confirmation.issueCloseReason.issueStateReason : nil
                                 )
                             )
                         },

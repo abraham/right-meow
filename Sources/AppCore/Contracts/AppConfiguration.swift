@@ -1,6 +1,5 @@
 public import Foundation
 public import Domain
-public import GitHubAPI
 
 public struct AppConfiguration: Equatable, Sendable {
     /// Public GitHub OAuth Device Flow Client ID for Right Meow (no client secret is used).

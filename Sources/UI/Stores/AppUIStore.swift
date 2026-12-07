@@ -22,8 +22,8 @@ public enum UIIntent: Equatable, Sendable {
     case skipFocusedTask
     case openExternalURL(URL)
     case submitComment(taskID: TaskCanonicalID, body: String)
-    case submitPRReview(taskID: TaskCanonicalID, mode: InlineComposerMode, body: String)
-    case confirmCloseOrReopen(taskID: TaskCanonicalID, isClosing: Bool, reason: CloseReasonOption?)
+    case submitPRReview(taskID: TaskCanonicalID, event: ReviewEvent, body: String)
+    case confirmCloseOrReopen(taskID: TaskCanonicalID, isClosing: Bool, reason: IssueStateReason?)
     case undoCloseReopen(taskID: TaskCanonicalID)
     case markNotificationRead(taskID: TaskCanonicalID)
     case prepareCopilotDelegation(owner: String, repo: String)

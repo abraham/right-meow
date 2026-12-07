@@ -30,7 +30,7 @@ private actor StubActionClient: GitHubActionProviding {
     }
 
     func submitPullRequestReview(owner: String, repo: String, number: Int, event: ReviewEvent, body: String?) async throws {
-        calls.append("review:\(event.rawValue):\(number)")
+        calls.append("review:\(event):\(number)")
         if let err = errorToThrow { throw err }
     }
 

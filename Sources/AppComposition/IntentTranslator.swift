@@ -1,6 +1,6 @@
 public import AppCore
 public import UI
-import GitHubAPI
+import Domain
 
 /// Where a `UIIntent` goes once it leaves the UI layer.
 public enum IntentRoute: Equatable, Sendable {
@@ -42,31 +42,16 @@ public enum IntentTranslator {
         case .openExternalURL(let url): .core(.openExternalURL(url))
         case .submitComment(let taskID, let body):
             .core(.submitComment(taskID: taskID, body: body))
-        case .submitPRReview(let taskID, let mode, let body):
-            .core(.submitPRReview(taskID: taskID, event: reviewEvent(for: mode), body: body))
+        case .submitPRReview(let taskID, let event, let body):
+            .core(.submitPRReview(taskID: taskID, event: event, body: body))
         case .confirmCloseOrReopen(let taskID, let isClosing, let reason):
-            .core(.closeOrReopenTask(taskID: taskID, isClosing: isClosing, issueReason: reason.map(issueStateReason)))
+            .core(.closeOrReopenTask(taskID: taskID, isClosing: isClosing, issueReason: reason))
         case .undoCloseReopen(let taskID): .core(.undoCloseReopen(taskID: taskID))
         case .markNotificationRead(let taskID): .core(.markNotificationRead(taskID: taskID))
         case .submitCopilotDelegation(let submission): .core(copilotDelegationIntent(for: submission))
         case .snoozeFocusedTask(let taskID, let until): .core(.snoozeTask(taskID: taskID, until: until))
         case .unsnoozeTask(let taskID): .core(.unsnoozeTask(taskID))
         case .resetActionState: .core(.resetActionState)
-        }
-    }
-
-    static func reviewEvent(for mode: InlineComposerMode) -> ReviewEvent {
-        switch mode {
-        case .approve: .approve
-        case .requestChanges: .requestChanges
-        case .commentOnly: .comment
-        }
-    }
-
-    static func issueStateReason(for option: CloseReasonOption) -> IssueStateReason {
-        switch option {
-        case .completed: .completed
-        case .notPlanned: .notPlanned
         }
     }
 

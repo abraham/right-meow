@@ -57,10 +57,12 @@ struct WorkspaceWorkGraphQLResponseDTO: Decodable {
 struct ActorDTO: Decodable {
     let login: String?
     let typeName: String?
+    let avatarUrl: String?
 
     enum CodingKeys: String, CodingKey {
         case login
         case typeName = "__typename"
+        case avatarUrl
     }
 }
 

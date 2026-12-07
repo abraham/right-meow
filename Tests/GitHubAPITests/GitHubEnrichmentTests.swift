@@ -338,4 +338,136 @@ struct GitHubEnrichmentTests {
                 )
         )
     }
+
+    @Test("fetchFocusedTaskActors resolves PR author, review requester initiator, and Issue assigner")
+    func focusedTaskActorsAndAvatarFetchSecurity() async throws {
+        let prActorsJSON = """
+            {
+              "data": {
+                "repository": {
+                  "pullRequest": {
+                    "author": {
+                      "login": "alice",
+                      "__typename": "User",
+                      "avatarUrl": "https://avatars.githubusercontent.com/u/10?s=64"
+                    },
+                    "reviews": { "nodes": [] },
+                    "timelineItems": {
+                      "nodes": [
+                        {
+                          "__typename": "ReviewRequestedEvent",
+                          "actor": {
+                            "login": "carol",
+                            "__typename": "User",
+                            "avatarUrl": "https://avatars.githubusercontent.com/u/30?s=64"
+                          },
+                          "requestedReviewer": { "__typename": "User", "login": "someone-else" }
+                        },
+                        {
+                          "__typename": "ReviewRequestedEvent",
+                          "actor": {
+                            "login": "bob",
+                            "__typename": "User",
+                            "avatarUrl": "https://avatars.githubusercontent.com/u/20?s=64"
+                          },
+                          "requestedReviewer": { "__typename": "User", "login": "abraham" }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+            """
+        let issueActorsJSON = """
+            {
+              "data": {
+                "repository": {
+                  "issue": {
+                    "author": {
+                      "login": "sara",
+                      "__typename": "User",
+                      "avatarUrl": "https://avatars.githubusercontent.com/u/40?s=64"
+                    },
+                    "body": "Fix webhook parsing",
+                    "timelineItems": {
+                      "nodes": [
+                        {
+                          "__typename": "AssignedEvent",
+                          "actor": {
+                            "login": "alex",
+                            "__typename": "User",
+                            "avatarUrl": "https://avatars.githubusercontent.com/u/50?s=64"
+                          },
+                          "assignee": { "__typename": "User", "login": "abraham" }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+            """
+        let avatarBytes = Data([0x89, 0x50, 0x4E, 0x47])
+        let transport = FakeHTTPTransport(responses: [
+            HTTPResponse(statusCode: 200, body: Data(prActorsJSON.utf8)),
+            HTTPResponse(statusCode: 200, body: Data(issueActorsJSON.utf8)),
+            HTTPResponse(statusCode: 200, body: avatarBytes),
+        ])
+        let client = makeClient(transport: transport)
+
+        let prTask = TaskItem(
+            canonicalID: TaskCanonicalID("pr:acme-org/api#55"),
+            repoOwner: "acme-org",
+            repoName: "api",
+            kind: .pullRequest,
+            number: 55,
+            title: "Review me",
+            url: URL(string: "https://github.com/acme-org/api/pull/55")!,
+            authorLogin: "alice",
+            sources: [.reviewRequestedDirectly],
+            updatedAt: Date()
+        )
+        let prActors = try await client.fetchFocusedTaskActors(task: prTask, currentUserLogin: "abraham")
+        #expect(
+            prActors.author
+                == TaskActor(login: "alice", avatarURL: URL(string: "https://avatars.githubusercontent.com/u/10?s=64")))
+        #expect(
+            prActors.initiator
+                == TaskInitiator(
+                    role: .reviewRequested,
+                    actor: TaskActor(
+                        login: "bob", avatarURL: URL(string: "https://avatars.githubusercontent.com/u/20?s=64"))
+                )
+        )
+
+        let issueTask = TaskItem(
+            canonicalID: TaskCanonicalID("issue:acme-org/api#77"),
+            repoOwner: "acme-org",
+            repoName: "api",
+            kind: .issue,
+            number: 77,
+            title: "Webhook bug",
+            url: URL(string: "https://github.com/acme-org/api/issues/77")!,
+            authorLogin: "sara",
+            sources: [.assignedIssue],
+            updatedAt: Date()
+        )
+        let issueActors = try await client.fetchFocusedTaskActors(task: issueTask, currentUserLogin: "abraham")
+        #expect(issueActors.author?.login == "sara")
+        #expect(issueActors.initiator?.role == .assigned)
+        #expect(issueActors.initiator?.actor.login == "alex")
+        #expect(issueActors.body == "Fix webhook parsing")
+
+        // Avatar fetch sends NO Authorization header and rejects non-GitHub hosts.
+        let fetched = try await client.fetchAvatarData(
+            url: URL(string: "https://avatars.githubusercontent.com/u/20?s=64")!)
+        #expect(fetched == avatarBytes)
+        let avatarRequest = try #require(await transport.requests.last)
+        #expect(avatarRequest.headers["Authorization"] == nil)
+
+        await #expect(throws: GitHubAPIError.validationFailed(message: "Disallowed avatar host", details: [])) {
+            _ = try await client.fetchAvatarData(url: URL(string: "https://evil.example.com/avatar.png")!)
+        }
+    }
 }

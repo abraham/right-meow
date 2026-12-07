@@ -79,7 +79,12 @@ package struct FocusCardView: View {
     package var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             metaHeaderRow
-            titleSection
+            VStack(alignment: .leading, spacing: 8) {
+                titleSection
+                if card.author != nil || card.initiator != nil {
+                    peopleSection
+                }
+            }
             if !card.reasons.isEmpty {
                 reasonsSection
             }
@@ -133,13 +138,6 @@ package struct FocusCardView: View {
 
     private var metaHeaderRow: some View {
         HStack(spacing: 8) {
-            if let avatar = card.authorAvatar {
-                Image(decorative: avatar.cgImage, scale: displayScale)
-                    .resizable()
-                    .frame(width: 20, height: 20)
-                    .clipShape(Circle())
-            }
-
             if card.copilotState != nil {
                 Image(systemName: "sparkles")
                     .font(.caption.weight(.semibold))
@@ -190,6 +188,58 @@ package struct FocusCardView: View {
             .lineLimit(3)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier(UIAccessibilityID.focusCardTitle)
+    }
+
+    private var peopleSection: some View {
+        FlowLayout(horizontalSpacing: 10, verticalSpacing: 6) {
+            if let author = card.author {
+                personChip(author)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Author @\(author.login)")
+                    .accessibilityIdentifier(UIAccessibilityID.focusCardAuthor)
+            }
+
+            if let initiator = card.initiator {
+                HStack(spacing: 6) {
+                    if card.author != nil {
+                        Text("·")
+                            .font(.subheadline)
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
+                    }
+                    Text(initiator.roleLabel)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    personChip(initiator.person)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(initiator.roleLabel) @\(initiator.person.login)")
+                .accessibilityIdentifier(UIAccessibilityID.focusCardInitiator)
+            }
+        }
+    }
+
+    private func personChip(_ person: TaskPersonSnapshot) -> some View {
+        HStack(spacing: 5) {
+            if let avatar = person.avatar {
+                Image(decorative: avatar.cgImage, scale: displayScale)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 18, height: 18)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(Theme.hairline, lineWidth: 0.5))
+            } else {
+                let isCopilot = person.login.lowercased().hasPrefix("copilot-swe-agent")
+                Image(systemName: isCopilot ? "sparkles" : "person.crop.circle.fill")
+                    .font(.system(size: isCopilot ? 12 : 16))
+                    .foregroundStyle(isCopilot ? Theme.copilot : .secondary)
+                    .frame(width: 18, height: 18)
+            }
+
+            Text("@\(person.login)")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+        }
     }
 
     private var reasonsSection: some View {

@@ -100,6 +100,7 @@ package struct TaskDeduplicator: Sendable {
             title: item.title,
             url: item.url,
             authorLogin: item.authorLogin,
+            authorAvatarURL: item.authorAvatarURL,
             isAuthorBot: item.isAuthorBot,
             sources: item.sources,
             isOpen: item.isOpen,
@@ -140,6 +141,15 @@ package struct TaskDeduplicator: Sendable {
         let lastHumanActivityAt = [lhs.lastHumanActivityAt, rhs.lastHumanActivityAt].compactMap { $0 }.max()
         let lastActivityByCurrentUser = pickLastActivityByCurrentUser(lhs, rhs)
 
+        let authorAvatarURL: URL? =
+            if let preferred = authorSource.authorAvatarURL {
+                preferred
+            } else if lhs.authorLogin.caseInsensitiveCompare(rhs.authorLogin) == .orderedSame {
+                lhs.authorAvatarURL ?? rhs.authorAvatarURL
+            } else {
+                nil
+            }
+
         return TaskItem(
             canonicalID: resolvedID,
             repoOwner: primary.repoOwner,
@@ -149,6 +159,7 @@ package struct TaskDeduplicator: Sendable {
             title: title,
             url: url,
             authorLogin: authorSource.authorLogin,
+            authorAvatarURL: authorAvatarURL,
             isAuthorBot: authorSource.isAuthorBot,
             sources: lhs.sources.union(rhs.sources),
             isOpen: isOpen,

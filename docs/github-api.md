@@ -98,7 +98,7 @@ Each workspace refresh runs **3 independent concurrent source groups** (`async l
 - **Inline `PullRequest` Fields Fetched:**
   - `number`, `title`, `url`, `state`, `isDraft`, `updatedAt`, `additions`, `deletions`
   - `repository { name isArchived owner { login } viewerPermission }`
-  - `author { login __typename }` (detects bots via `__typename == "Bot"`)
+  - `author { login __typename avatarUrl(size: 64) }` (detects bots via `__typename == "Bot"`)
   - `mergeable` (`MERGEABLE` | `CONFLICTING` | `UNKNOWN`), `mergeStateStatus` (`CLEAN` | `DIRTY` | `BEHIND` | `BLOCKED` | `UNSTABLE`)
   - `reviewDecision` (`APPROVED` | `CHANGES_REQUESTED` | `REVIEW_REQUIRED` | `null`)
   - `reviewRequests(first: 20)` → distinguishes **direct** user review request (`requestedReviewer.User.login == @me`) from **team-only** request (`requestedReviewer.Team.slug`)
@@ -130,6 +130,7 @@ Each workspace refresh runs **3 independent concurrent source groups** (`async l
 #### Focused #1 Task Detail Enrichment (Lazy On-Demand)
 To avoid burning rate limits on queued items `#2..N`, richer context is fetched lazily only when an item is displayed as the focused `#1` card (and cached in `Storage` / `ArtifactBlobStore`):
 - **Failing Check Names (PR):** `GET /repos/{owner}/{repo}/commits/{head_sha}/check-runs?per_page=30` (extracts exact names of failed checks for the Focus Card, e.g., `swift-test (macOS 26), lint-check`).
+- **Author, Task Initiator & Avatars (PR or Issue):** GraphQL `FocusedPullRequestActors` / `FocusedIssueActors` fetches `author { login __typename avatarUrl(size: 64) }`, `reviews(states: [CHANGES_REQUESTED])`, and `timelineItems` (`REVIEW_REQUESTED_EVENT`, `ASSIGNED_EVENT`) to identify who initiated the task for the current user (e.g., review requester, assigner, change requester, or mentioning commenter). Avatar images are fetched without an `Authorization` header from allowed HTTPS GitHub avatar hosts and cached in memory.
 - **Recent Comments / Body:** `GET /repos/{owner}/{repo}/issues/{number}/comments?per_page=10&sort=updated&direction=desc` (and issue/PR `body` stored in `ArtifactBlobStore` if large).
 - **Repo Copilot Capability & Custom Agents (Cached 24h):** `POST /graphql` querying:
   ```graphql

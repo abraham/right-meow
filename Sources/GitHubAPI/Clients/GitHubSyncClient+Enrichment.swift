@@ -1,5 +1,5 @@
 package import Domain
-import Foundation
+package import Foundation
 
 // MARK: - Lazy focused-#1 enrichment & Copilot delegation pickers
 
@@ -122,16 +122,159 @@ extension GitHubSyncClient {
         return dtos.compactMap { comment in
             guard let updatedAt = SyncMappers.parseISO8601(comment.updatedAt) else { return nil }
             let login = comment.user?.login ?? "unknown"
+            let avatarURL = comment.user?.avatarURL.flatMap(URL.init(string:))
             let isBot = (comment.user?.type?.lowercased() == "bot") || login.hasSuffix("[bot]")
             return TaskCommentSummary(
                 id: comment.id,
                 authorLogin: login,
+                authorAvatarURL: avatarURL,
                 isAuthorBot: isBot,
                 body: comment.body ?? "",
                 updatedAt: updatedAt,
                 url: comment.htmlURL.flatMap(URL.init(string:))
             )
         }
+    }
+
+    package func fetchFocusedTaskActors(task: TaskItem, currentUserLogin: String) async throws -> FocusedTaskActors {
+        assertNotMainThread()
+        guard let number = task.number, task.kind == .pullRequest || task.kind == .issue else {
+            return FocusedTaskActors()
+        }
+        let query =
+            task.kind == .pullRequest
+            ? GitHubGraphQLQueries.focusedPullRequestActors(number: number)
+            : GitHubGraphQLQueries.focusedIssueActors(number: number)
+        let operation =
+            task.kind == .pullRequest ? "GraphQL FocusedPullRequestActors" : "GraphQL FocusedIssueActors"
+        let payload = GraphQLRequestPayload(
+            query: query,
+            variables: ["owner": task.repoOwner, "name": task.repoName]
+        )
+        let response = try await executor.execute(
+            method: "POST",
+            url: await executor.baseURL.appendingPathComponent("graphql"),
+            operation: operation,
+            body: try JSONEncoder().encode(payload),
+            isIdempotentRead: true
+        )
+        let decoded: FocusedItemActorsResponseDTO
+        do {
+            decoded = try JSONDecoder().decode(FocusedItemActorsResponseDTO.self, from: response.body)
+        } catch {
+            throw GitHubAPIError.decoding(
+                endpoint: operation,
+                message: GitHubAPIError.describeDecodingError(error)
+            )
+        }
+        guard let repo = decoded.data?.repository else {
+            if let first = SyncMappers.mapGraphQLErrors(decoded.errors ?? []).first {
+                throw first
+            }
+            return FocusedTaskActors()
+        }
+
+        let authorDTO: ActorDTO?
+        let timelineEvents: [FocusedItemActorsResponseDTO.DataDTO.RepositoryDTO.TimelineDTO.EventDTO]
+        let changesRequestedAuthors: [ActorDTO]
+        let body: String?
+
+        if task.kind == .pullRequest, let pr = repo.pullRequest {
+            authorDTO = pr.author
+            timelineEvents = pr.timelineItems?.nodes.compactMap { $0 } ?? []
+            changesRequestedAuthors = pr.reviews?.nodes.compactMap { $0?.author } ?? []
+            body = nil
+        } else if task.kind == .issue, let issue = repo.issue {
+            authorDTO = issue.author
+            timelineEvents = issue.timelineItems?.nodes.compactMap { $0 } ?? []
+            changesRequestedAuthors = []
+            body = issue.body
+        } else {
+            return FocusedTaskActors()
+        }
+
+        let author = Self.makeTaskActor(from: authorDTO)
+        let initiator = Self.resolveInitiator(
+            for: task,
+            currentUserLogin: currentUserLogin,
+            timelineEvents: timelineEvents,
+            changesRequestedAuthors: changesRequestedAuthors
+        )
+        return FocusedTaskActors(author: author, initiator: initiator, body: body)
+    }
+
+    package func fetchAvatarData(url: URL) async throws -> Data {
+        assertNotMainThread()
+        return try await executor.fetchPublicImageData(url: url)
+    }
+
+    private static func makeTaskActor(from dto: ActorDTO?) -> TaskActor? {
+        guard let login = dto?.login, !login.isEmpty else { return nil }
+        return TaskActor(login: login, avatarURL: dto?.avatarUrl.flatMap(URL.init(string:)))
+    }
+
+    private static func resolveInitiator(
+        for task: TaskItem,
+        currentUserLogin: String,
+        timelineEvents: [FocusedItemActorsResponseDTO.DataDTO.RepositoryDTO.TimelineDTO.EventDTO],
+        changesRequestedAuthors: [ActorDTO]
+    ) -> TaskInitiator? {
+        let teamSlugs: Set<String> = Set(
+            task.sources.compactMap { source in
+                if case .reviewRequestedViaTeam(let slug) = source {
+                    return slug.lowercased()
+                }
+                return nil
+            }
+        )
+
+        var latestReviewRequester: TaskActor?
+        var latestAssigner: TaskActor?
+        for event in timelineEvents {
+            guard let actor = makeTaskActor(from: event.actor) else { continue }
+            if event.typeName == "ReviewRequestedEvent", let reviewer = event.requestedReviewer {
+                let matchesDirectUser =
+                    reviewer.typeName == "User"
+                    && reviewer.login?.caseInsensitiveCompare(currentUserLogin) == .orderedSame
+                let matchesTeam =
+                    reviewer.typeName == "Team"
+                    && reviewer.slug.map { teamSlugs.contains($0.lowercased()) } == true
+                if matchesDirectUser || matchesTeam {
+                    latestReviewRequester = actor
+                }
+            } else if event.typeName == "AssignedEvent",
+                event.assignee?.login?.caseInsensitiveCompare(currentUserLogin) == .orderedSame
+            {
+                latestAssigner = actor
+            }
+        }
+
+        let latestChangesRequester = changesRequestedAuthors.compactMap(makeTaskActor).last
+        let hasReviewRequest = task.sources.contains { source in
+            switch source {
+            case .reviewRequestedDirectly, .reviewRequestedViaTeam: true
+            default: false
+            }
+        }
+        let hasChangesRequested = task.prHealth?.reviewDecision == .known(.changesRequested)
+        let isAssigned = task.sources.contains(.assignedIssue) || task.sources.contains(.assignedPR)
+
+        if hasReviewRequest, let requester = latestReviewRequester {
+            return TaskInitiator(role: .reviewRequested, actor: requester)
+        }
+        if hasChangesRequested, let reviewer = latestChangesRequester {
+            return TaskInitiator(role: .changesRequested, actor: reviewer)
+        }
+        if isAssigned, let assigner = latestAssigner {
+            return TaskInitiator(role: .assigned, actor: assigner)
+        }
+        if let requester = latestReviewRequester {
+            return TaskInitiator(role: .reviewRequested, actor: requester)
+        }
+        if let assigner = latestAssigner {
+            return TaskInitiator(role: .assigned, actor: assigner)
+        }
+        return nil
     }
 
     package func fetchPullRequestMergeOptions(owner: String, repo: String, number: Int) async throws

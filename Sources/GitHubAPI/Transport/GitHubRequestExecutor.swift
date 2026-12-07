@@ -149,6 +149,29 @@ package actor GitHubRequestExecutor {
         throw GitHubAPIError.network(code: -1, message: lastError?.localizedDescription ?? "Request failed")
     }
 
+    /// Fetches avatar bytes from allowed GitHub HTTPS hosts without sending any `Authorization` header.
+    package func fetchPublicImageData(url: URL) async throws -> Data {
+        assertNotMainThread()
+        guard url.scheme?.lowercased() == "https",
+            let host = url.host?.lowercased(),
+            host == "avatars.githubusercontent.com"
+                || host.hasSuffix(".githubusercontent.com")
+                || host == "github.com"
+        else {
+            throw GitHubAPIError.validationFailed(message: "Disallowed avatar host", details: [])
+        }
+        let request = HTTPRequest(
+            method: "GET",
+            url: url,
+            headers: ["User-Agent": "RightMeow/\(appVersion) (macOS)"]
+        )
+        let response = try await transport.send(request)
+        guard (200..<300).contains(response.statusCode), !response.body.isEmpty else {
+            throw GitHubAPIError.serverError(statusCode: response.statusCode, message: "HTTP \(response.statusCode)")
+        }
+        return response.body
+    }
+
     private func emitTrace(
         method: String,
         operation: String,

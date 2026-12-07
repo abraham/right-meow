@@ -33,6 +33,26 @@ package struct ContextBulletSnapshot: Identifiable, Equatable, Sendable {
     }
 }
 
+package struct TaskPersonSnapshot: Equatable, Sendable {
+    package let login: String
+    package let avatar: DecodedAvatar?
+
+    package init(login: String, avatar: DecodedAvatar? = nil) {
+        self.login = login
+        self.avatar = avatar
+    }
+}
+
+package struct TaskInitiatorSnapshot: Equatable, Sendable {
+    package let roleLabel: String
+    package let person: TaskPersonSnapshot
+
+    package init(roleLabel: String, person: TaskPersonSnapshot) {
+        self.roleLabel = roleLabel
+        self.person = person
+    }
+}
+
 package struct FocusedTaskDetailInput: Equatable, Sendable {
     package let headRefName: String?
     package let baseRefName: String?
@@ -41,7 +61,11 @@ package struct FocusedTaskDetailInput: Equatable, Sendable {
     package let latestCommentBody: String?
     package let latestCommentUpdatedAt: Date?
     package let bodyMarkdown: String?
+    package let authorLogin: String?
     package let authorAvatarData: Data?
+    package let initiatorRole: TaskInitiatorRole?
+    package let initiatorLogin: String?
+    package let initiatorAvatarData: Data?
 
     package init(
         headRefName: String? = nil,
@@ -51,7 +75,11 @@ package struct FocusedTaskDetailInput: Equatable, Sendable {
         latestCommentBody: String? = nil,
         latestCommentUpdatedAt: Date? = nil,
         bodyMarkdown: String? = nil,
-        authorAvatarData: Data? = nil
+        authorLogin: String? = nil,
+        authorAvatarData: Data? = nil,
+        initiatorRole: TaskInitiatorRole? = nil,
+        initiatorLogin: String? = nil,
+        initiatorAvatarData: Data? = nil
     ) {
         self.headRefName = headRefName
         self.baseRefName = baseRefName
@@ -60,7 +88,11 @@ package struct FocusedTaskDetailInput: Equatable, Sendable {
         self.latestCommentBody = latestCommentBody
         self.latestCommentUpdatedAt = latestCommentUpdatedAt
         self.bodyMarkdown = bodyMarkdown
+        self.authorLogin = authorLogin
         self.authorAvatarData = authorAvatarData
+        self.initiatorRole = initiatorRole
+        self.initiatorLogin = initiatorLogin
+        self.initiatorAvatarData = initiatorAvatarData
     }
 }
 
@@ -91,7 +123,9 @@ package struct FocusCardSnapshot: Identifiable, Equatable, Sendable {
     package let markdownSnippet: AttributedString?
     package let sourceLabels: [String]
     package let hasUnreadNotification: Bool
-    package let authorAvatar: DecodedAvatar?
+    package let author: TaskPersonSnapshot?
+    package let initiator: TaskInitiatorSnapshot?
+    package var authorAvatar: DecodedAvatar? { author?.avatar }
     package let aiRationale: String?
 
     package init(
@@ -115,7 +149,8 @@ package struct FocusCardSnapshot: Identifiable, Equatable, Sendable {
         markdownSnippet: AttributedString? = nil,
         sourceLabels: [String],
         hasUnreadNotification: Bool,
-        authorAvatar: DecodedAvatar? = nil,
+        author: TaskPersonSnapshot? = nil,
+        initiator: TaskInitiatorSnapshot? = nil,
         aiRationale: String? = nil
     ) {
         self.id = id
@@ -138,7 +173,8 @@ package struct FocusCardSnapshot: Identifiable, Equatable, Sendable {
         self.markdownSnippet = markdownSnippet
         self.sourceLabels = sourceLabels
         self.hasUnreadNotification = hasUnreadNotification
-        self.authorAvatar = authorAvatar
+        self.author = author
+        self.initiator = initiator
         self.aiRationale = aiRationale
     }
 }
@@ -519,9 +555,34 @@ package struct DisplaySnapshotBuilder: Sendable {
             .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
             .map { parseMarkdownSnippet($0, maxLength: 420) }
 
-        let decodedAvatar = detail?.authorAvatarData.flatMap {
+        let decodedAuthorAvatar = detail?.authorAvatarData.flatMap {
             AvatarImageDecoder.decodeDownsampled(from: $0, maxPixelSize: 64)
         }
+        let resolvedAuthorLogin = Self.displayAuthorLogin(detailLogin: detail?.authorLogin, fallback: item.authorLogin)
+        let authorSnapshot: TaskPersonSnapshot? = resolvedAuthorLogin.map {
+            TaskPersonSnapshot(login: $0, avatar: decodedAuthorAvatar)
+        }
+
+        let initiatorSnapshot: TaskInitiatorSnapshot? = {
+            guard let role = detail?.initiatorRole,
+                let login = detail?.initiatorLogin,
+                !login.isEmpty
+            else {
+                return nil
+            }
+            if let authorLogin = resolvedAuthorLogin,
+                authorLogin.caseInsensitiveCompare(login) == .orderedSame
+            {
+                return nil
+            }
+            let decodedInitiatorAvatar = detail?.initiatorAvatarData.flatMap {
+                AvatarImageDecoder.decodeDownsampled(from: $0, maxPixelSize: 64)
+            }
+            return TaskInitiatorSnapshot(
+                roleLabel: Self.initiatorRoleLabel(for: role),
+                person: TaskPersonSnapshot(login: login, avatar: decodedInitiatorAvatar)
+            )
+        }()
 
         return FocusCardSnapshot(
             id: item.canonicalID,
@@ -546,9 +607,30 @@ package struct DisplaySnapshotBuilder: Sendable {
             markdownSnippet: markdownSnippet,
             sourceLabels: sourceLabels,
             hasUnreadNotification: item.notificationThreadID != nil,
-            authorAvatar: decodedAvatar,
+            author: authorSnapshot,
+            initiator: initiatorSnapshot,
             aiRationale: ranked.aiAnnotation?.rationale
         )
+    }
+
+    private static func displayAuthorLogin(detailLogin: String?, fallback: String) -> String? {
+        if let detailLogin, !detailLogin.isEmpty {
+            return detailLogin
+        }
+        let lower = fallback.lowercased()
+        if lower.isEmpty || lower == "github" || lower == "unknown" {
+            return nil
+        }
+        return fallback
+    }
+
+    private static func initiatorRoleLabel(for role: TaskInitiatorRole) -> String {
+        switch role {
+        case .reviewRequested: "Review requested by"
+        case .assigned: "Assigned by"
+        case .changesRequested: "Changes requested by"
+        case .mentioned: "Mentioned by"
+        }
     }
 
     private func kindBadge(for item: TaskItem) -> String {

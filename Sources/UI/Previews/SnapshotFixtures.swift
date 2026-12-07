@@ -46,7 +46,12 @@ package enum SnapshotFixtures {
                 plainText: "Sources: Authored PR · Direct Mention · Unread Notification"),
         ],
         sourceLabels: ["Authored PR", "Direct Mention", "Unread Notification"],
-        hasUnreadNotification: true
+        hasUnreadNotification: true,
+        author: TaskPersonSnapshot(login: "abraham"),
+        initiator: TaskInitiatorSnapshot(
+            roleLabel: "Changes requested by",
+            person: TaskPersonSnapshot(login: "octocat")
+        )
     )
 
     package static let sampleCopilotSessionCard = FocusCardSnapshot(
@@ -70,7 +75,8 @@ package enum SnapshotFixtures {
                 tone: .critical)
         ],
         sourceLabels: ["Copilot Session"],
-        hasUnreadNotification: false
+        hasUnreadNotification: false,
+        author: TaskPersonSnapshot(login: "copilot-swe-agent[bot]")
     )
 
     package static let sampleIssueCard = FocusCardSnapshot(
@@ -88,7 +94,12 @@ package enum SnapshotFixtures {
             RankingReason(badgeText: "Assigned to you", severity: .normal, signalID: "issue.assigned"),
         ],
         sourceLabels: ["Assigned Issue", "Direct Mention"],
-        hasUnreadNotification: true
+        hasUnreadNotification: true,
+        author: TaskPersonSnapshot(login: "sara"),
+        initiator: TaskInitiatorSnapshot(
+            roleLabel: "Assigned by",
+            person: TaskPersonSnapshot(login: "alex")
+        )
     )
 
     package static let sampleActivityLog = ActivityLogSnapshot(

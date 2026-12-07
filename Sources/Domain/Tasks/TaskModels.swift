@@ -154,6 +154,33 @@ package struct WorkflowMetadata: Equatable, Sendable {
     }
 }
 
+package enum TaskInitiatorRole: String, Codable, Equatable, Sendable {
+    case reviewRequested
+    case assigned
+    case changesRequested
+    case mentioned
+}
+
+package struct TaskActor: Equatable, Sendable {
+    package let login: String
+    package let avatarURL: URL?
+
+    package init(login: String, avatarURL: URL? = nil) {
+        self.login = login
+        self.avatarURL = avatarURL
+    }
+}
+
+package struct TaskInitiator: Equatable, Sendable {
+    package let role: TaskInitiatorRole
+    package let actor: TaskActor
+
+    package init(role: TaskInitiatorRole, actor: TaskActor) {
+        self.role = role
+        self.actor = actor
+    }
+}
+
 package struct TaskItem: Identifiable, Equatable, Sendable {
     package var id: TaskCanonicalID { canonicalID }
     package let canonicalID: TaskCanonicalID
@@ -164,6 +191,7 @@ package struct TaskItem: Identifiable, Equatable, Sendable {
     package let title: String
     package let url: URL
     package let authorLogin: String
+    package let authorAvatarURL: URL?
     package let isAuthorBot: Bool
     package let sources: Set<TaskSource>
     package let isOpen: Bool
@@ -188,6 +216,7 @@ package struct TaskItem: Identifiable, Equatable, Sendable {
         title: String,
         url: URL,
         authorLogin: String,
+        authorAvatarURL: URL? = nil,
         isAuthorBot: Bool = false,
         sources: Set<TaskSource>,
         isOpen: Bool = true,
@@ -211,6 +240,7 @@ package struct TaskItem: Identifiable, Equatable, Sendable {
         self.title = title
         self.url = url
         self.authorLogin = authorLogin
+        self.authorAvatarURL = authorAvatarURL
         self.isAuthorBot = isAuthorBot
         self.sources = sources
         self.isOpen = isOpen

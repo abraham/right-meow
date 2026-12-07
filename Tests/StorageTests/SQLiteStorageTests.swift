@@ -553,4 +553,59 @@ struct SQLiteStorageTests {
         #expect(patched.prHealth?.workflowsAwaitingApprovalCount == 0)
         #expect(patched.prHealth?.checksState == .known(.pending))
     }
+
+    @Test("GitHubCacheDatabase persists authorAvatarURL and replaces synthetic github author on GraphQL sync")
+    func authorAvatarURLPersistence() async throws {
+        let db = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let scope = WorkspaceScope.personal(ownerLogin: "abraham")
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let avatarURL = URL(string: "https://avatars.githubusercontent.com/u/99?s=64")!
+
+        let notifPR = TaskItem(
+            canonicalID: TaskCanonicalID("pr:abraham/right-meow#91"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 91,
+            title: "From notification",
+            url: URL(string: "https://github.com/abraham/right-meow/pull/91")!,
+            authorLogin: "github",
+            sources: [.unreadNotification(reason: .reviewRequested)],
+            updatedAt: now,
+            notificationThreadID: "t-91"
+        )
+        try await db.applySourceSync(
+            accountLogin: "abraham",
+            scope: scope,
+            sourceKind: .notifications,
+            items: [notifPR],
+            syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now)
+        )
+
+        let graphQLPR = TaskItem(
+            canonicalID: notifPR.canonicalID,
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 91,
+            title: "From notification",
+            url: notifPR.url,
+            authorLogin: "alice",
+            authorAvatarURL: avatarURL,
+            sources: [.reviewRequestedDirectly],
+            updatedAt: now.addingTimeInterval(10)
+        )
+        try await db.applySourceSync(
+            accountLogin: "abraham",
+            scope: scope,
+            sourceKind: .reviewRequested,
+            items: [graphQLPR],
+            syncMeta: SourceSyncMetadata(
+                attemptedAt: now.addingTimeInterval(10), succeededAt: now.addingTimeInterval(10))
+        )
+
+        let stored = try #require(try await db.loadWorkspaceSnapshot(scope: scope).items.first)
+        #expect(stored.authorLogin == "alice")
+        #expect(stored.authorAvatarURL == avatarURL)
+    }
 }

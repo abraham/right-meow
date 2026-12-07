@@ -719,4 +719,130 @@ struct WorkspaceAndSchedulerTests {
 
         await prefs.resetToDefaults()
     }
+
+    @Test(
+        "Focused enrichment populates author and distinct initiator avatars, and suppresses self/duplicate initiators")
+    func focusedEnrichmentPopulatesAuthorAndInitiatorAvatars() async throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let scope = WorkspaceScope.organization(login: "acme-org")
+        let aliceAvatar = URL(string: "https://avatars.githubusercontent.com/u/10?s=64")!
+        let bobAvatar = URL(string: "https://avatars.githubusercontent.com/u/20?s=64")!
+        let aliceBytes = Data([1, 2, 3])
+        let bobBytes = Data([4, 5, 6])
+
+        let pr = TaskItem(
+            canonicalID: TaskCanonicalID("pr:acme-org/api#501"),
+            repoOwner: "acme-org",
+            repoName: "api",
+            kind: .pullRequest,
+            number: 501,
+            title: "Add feature",
+            url: URL(string: "https://github.com/acme-org/api/pull/501")!,
+            authorLogin: "alice",
+            authorAvatarURL: aliceAvatar,
+            sources: [.reviewRequestedDirectly],
+            updatedAt: now
+        )
+        let mentionedIssue = TaskItem(
+            canonicalID: TaskCanonicalID("issue:acme-org/api#502"),
+            repoOwner: "acme-org",
+            repoName: "api",
+            kind: .issue,
+            number: 502,
+            title: "Question",
+            url: URL(string: "https://github.com/acme-org/api/issues/502")!,
+            authorLogin: "alice",
+            authorAvatarURL: aliceAvatar,
+            sources: [.directMention],
+            updatedAt: now.addingTimeInterval(-60)
+        )
+
+        let syncClient = StubGitHubSyncClient(
+            workHandler: { _, _ in
+                WorkspaceWorkBatch(reviewRequestedPRs: [pr], mentionedItems: [mentionedIssue])
+            },
+            focusedActorsHandler: { task, _ in
+                if task.number == 501 {
+                    return FocusedTaskActors(
+                        author: TaskActor(login: "alice", avatarURL: aliceAvatar),
+                        initiator: TaskInitiator(
+                            role: .reviewRequested,
+                            actor: TaskActor(login: "bob", avatarURL: bobAvatar)
+                        )
+                    )
+                }
+                return FocusedTaskActors(
+                    author: TaskActor(login: "alice", avatarURL: aliceAvatar),
+                    initiator: nil
+                )
+            },
+            avatarDataHandler: { url in
+                url == aliceAvatar ? aliceBytes : bobBytes
+            },
+            recentCommentsHandler: { _, _, number in
+                guard number == 502 else { return [] }
+                return [
+                    TaskCommentSummary(
+                        id: 9,
+                        authorLogin: "bob",
+                        authorAvatarURL: bobAvatar,
+                        body: "Hey @abraham can you take a look?",
+                        updatedAt: now
+                    )
+                ]
+            }
+        )
+
+        let cache = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.actors.\(UUID().uuidString)")
+        await prefs.resetToDefaults()
+
+        let coordinator = WorkspaceCoordinator(
+            syncClient: syncClient,
+            cacheStore: cache,
+            validatorStore: cache,
+            userStateStore: userDB,
+            preferencesStore: prefs,
+            now: { now }
+        )
+
+        await coordinator.selectWorkspace(scope, currentUserLogin: "abraham")
+        await coordinator.waitForActiveSync()
+
+        var prDetail: FocusedTaskDetailCore?
+        for _ in 0..<40 {
+            if let detail = await coordinator.currentState().focusedDetail, detail.taskID == pr.canonicalID {
+                prDetail = detail
+                break
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        let resolvedPR = try #require(prDetail)
+        #expect(resolvedPR.authorLogin == "alice")
+        #expect(resolvedPR.authorAvatarData == aliceBytes)
+        #expect(resolvedPR.initiatorRole == .reviewRequested)
+        #expect(resolvedPR.initiatorLogin == "bob")
+        #expect(resolvedPR.initiatorAvatarData == bobBytes)
+
+        // Skipping PR #501 enriches mentioned Issue #502 and resolves @bob from the mentioning comment.
+        await coordinator.skipFocusedTask()
+        var issueDetail: FocusedTaskDetailCore?
+        for _ in 0..<40 {
+            if let detail = await coordinator.currentState().focusedDetail, detail.taskID == mentionedIssue.canonicalID
+            {
+                issueDetail = detail
+                break
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let resolvedIssue = try #require(issueDetail)
+        #expect(resolvedIssue.authorLogin == "alice")
+        #expect(resolvedIssue.initiatorRole == .mentioned)
+        #expect(resolvedIssue.initiatorLogin == "bob")
+        #expect(resolvedIssue.initiatorAvatarData == bobBytes)
+
+        await prefs.resetToDefaults()
+    }
 }

@@ -46,6 +46,12 @@ struct IssueCommentDTO: Decodable {
     struct CommentUserDTO: Decodable {
         let login: String
         let type: String?
+        let avatarURL: String?
+
+        enum CodingKeys: String, CodingKey {
+            case login, type
+            case avatarURL = "avatar_url"
+        }
     }
 
     let id: Int
@@ -59,6 +65,68 @@ struct IssueCommentDTO: Decodable {
         case updatedAt = "updated_at"
         case htmlURL = "html_url"
     }
+}
+
+struct FocusedItemActorsResponseDTO: Decodable {
+    struct DataDTO: Decodable {
+        struct RepositoryDTO: Decodable {
+            struct ReviewsDTO: Decodable {
+                struct ReviewNodeDTO: Decodable {
+                    let author: ActorDTO?
+                }
+                let nodes: [ReviewNodeDTO?]
+            }
+
+            struct TimelineDTO: Decodable {
+                struct EventDTO: Decodable {
+                    struct TargetDTO: Decodable {
+                        let typeName: String?
+                        let login: String?
+                        let slug: String?
+
+                        enum CodingKeys: String, CodingKey {
+                            case typeName = "__typename"
+                            case login
+                            case slug
+                        }
+                    }
+
+                    let typeName: String?
+                    let actor: ActorDTO?
+                    let requestedReviewer: TargetDTO?
+                    let assignee: TargetDTO?
+
+                    enum CodingKeys: String, CodingKey {
+                        case typeName = "__typename"
+                        case actor
+                        case requestedReviewer
+                        case assignee
+                    }
+                }
+                let nodes: [EventDTO?]
+            }
+
+            struct PullRequestDTO: Decodable {
+                let author: ActorDTO?
+                let reviews: ReviewsDTO?
+                let timelineItems: TimelineDTO?
+            }
+
+            struct IssueDTO: Decodable {
+                let author: ActorDTO?
+                let body: String?
+                let timelineItems: TimelineDTO?
+            }
+
+            let pullRequest: PullRequestDTO?
+            let issue: IssueDTO?
+        }
+
+        let repository: RepositoryDTO?
+    }
+
+    let data: DataDTO?
+    let errors: [GraphQLResponseErrorDTO]?
 }
 
 // MARK: - Repo Copilot Capability GraphQL DTOs

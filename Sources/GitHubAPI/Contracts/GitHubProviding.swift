@@ -164,6 +164,7 @@ package struct CheckRunDetail: Equatable, Sendable {
 package struct TaskCommentSummary: Identifiable, Equatable, Sendable {
     package let id: Int
     package let authorLogin: String
+    package let authorAvatarURL: URL?
     package let isAuthorBot: Bool
     package let body: String
     package let updatedAt: Date
@@ -172,6 +173,7 @@ package struct TaskCommentSummary: Identifiable, Equatable, Sendable {
     package init(
         id: Int,
         authorLogin: String,
+        authorAvatarURL: URL? = nil,
         isAuthorBot: Bool = false,
         body: String,
         updatedAt: Date,
@@ -179,10 +181,27 @@ package struct TaskCommentSummary: Identifiable, Equatable, Sendable {
     ) {
         self.id = id
         self.authorLogin = authorLogin
+        self.authorAvatarURL = authorAvatarURL
         self.isAuthorBot = isAuthorBot
         self.body = body
         self.updatedAt = updatedAt
         self.url = url
+    }
+}
+
+package struct FocusedTaskActors: Equatable, Sendable {
+    package let author: TaskActor?
+    package let initiator: TaskInitiator?
+    package let body: String?
+
+    package init(
+        author: TaskActor? = nil,
+        initiator: TaskInitiator? = nil,
+        body: String? = nil
+    ) {
+        self.author = author
+        self.initiator = initiator
+        self.body = body
     }
 }
 
@@ -222,6 +241,8 @@ package protocol GitHubSyncProviding: Sendable {
     >
     func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws
         -> FocusedPRDetails
+    func fetchFocusedTaskActors(task: TaskItem, currentUserLogin: String) async throws -> FocusedTaskActors
+    func fetchAvatarData(url: URL) async throws -> Data
     func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary]
     func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability
     func fetchPullRequestMergeOptions(owner: String, repo: String, number: Int) async throws -> PullRequestMergeOptions

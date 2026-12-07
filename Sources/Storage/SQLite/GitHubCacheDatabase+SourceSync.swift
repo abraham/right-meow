@@ -109,15 +109,20 @@ extension GitHubCacheDatabase {
                     sql: """
                             INSERT INTO cached_entities (
                                 canonical_id, account_login, repo_owner, repo_name, kind, number, title, url,
-                                author_login, is_author_bot, is_open, updated_at, last_human_activity_at,
+                                author_login, author_avatar_url, is_author_bot, is_open, updated_at, last_human_activity_at,
                                 last_activity_by_current_user, pr_health_json, issue_metadata_json, workflow_json, copilot_state,
                                 linked_pr_number, linked_issue_number, notification_thread_id, fetched_at
                             )
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             ON CONFLICT(canonical_id) DO UPDATE SET
                                 account_login = excluded.account_login,
                                 title = excluded.title,
                                 url = excluded.url,
+                                author_login = CASE
+                                    WHEN excluded.author_login NOT IN ('github', 'unknown') THEN excluded.author_login
+                                    ELSE cached_entities.author_login
+                                END,
+                                author_avatar_url = COALESCE(excluded.author_avatar_url, cached_entities.author_avatar_url),
                                 is_open = excluded.is_open,
                                 updated_at = MAX(cached_entities.updated_at, excluded.updated_at),
                                 last_human_activity_at = COALESCE(excluded.last_human_activity_at, cached_entities.last_human_activity_at),
@@ -141,6 +146,7 @@ extension GitHubCacheDatabase {
                         item.title,
                         item.url.absoluteString,
                         item.authorLogin,
+                        item.authorAvatarURL?.absoluteString,
                         item.isAuthorBot ? 1 : 0,
                         item.isOpen ? 1 : 0,
                         item.updatedAt.timeIntervalSince1970,

@@ -21,6 +21,11 @@ package struct FocusedTaskDetailCore: Equatable, Sendable {
     package let latestCommentBody: String?
     package let latestCommentUpdatedAt: Date?
     package let bodyMarkdown: String?
+    package let authorLogin: String?
+    package let authorAvatarData: Data?
+    package let initiatorRole: TaskInitiatorRole?
+    package let initiatorLogin: String?
+    package let initiatorAvatarData: Data?
 
     package init(
         taskID: TaskCanonicalID,
@@ -30,7 +35,12 @@ package struct FocusedTaskDetailCore: Equatable, Sendable {
         latestCommentAuthor: String? = nil,
         latestCommentBody: String? = nil,
         latestCommentUpdatedAt: Date? = nil,
-        bodyMarkdown: String? = nil
+        bodyMarkdown: String? = nil,
+        authorLogin: String? = nil,
+        authorAvatarData: Data? = nil,
+        initiatorRole: TaskInitiatorRole? = nil,
+        initiatorLogin: String? = nil,
+        initiatorAvatarData: Data? = nil
     ) {
         self.taskID = taskID
         self.headRefName = headRefName
@@ -40,6 +50,11 @@ package struct FocusedTaskDetailCore: Equatable, Sendable {
         self.latestCommentBody = latestCommentBody
         self.latestCommentUpdatedAt = latestCommentUpdatedAt
         self.bodyMarkdown = bodyMarkdown
+        self.authorLogin = authorLogin
+        self.authorAvatarData = authorAvatarData
+        self.initiatorRole = initiatorRole
+        self.initiatorLogin = initiatorLogin
+        self.initiatorAvatarData = initiatorAvatarData
     }
 }
 

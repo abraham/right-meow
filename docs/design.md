@@ -100,7 +100,7 @@ Single-letter shortcuts are active on the Focus Stage and **automatically suppre
 - **State:** `AuthViewState.verifyingDevice(challenge, pollStatus)`.
 - **Rules:**
   - Clicking `[ Copy ]` copies `user_code` to the clipboard and morphs the button label to `[ ✓ Copied ]` for `1.2 s`.
-  - Clicking `[ Open github.com/login/device ↗ ]` opens the browser *and* auto-copies the code if not yet copied.
+  - Clicking `[ Open github.com/login/device ↗ ]` opens the browser *and* auto-copies the code if not yet copied. If the browser can't be opened, an inline error under the button gives the verification address as selectable text and logs an `Auth` Activity Log error. The error clears on the next attempt or on sign-in.
   - Explicitly renders polling sub-states: `waiting` (countdown timer), `slow_down` (silent interval bump), `expired` (shows `[ Request New Code ]`), and `denied` / `networkError` (shows retry).
 
 ```text

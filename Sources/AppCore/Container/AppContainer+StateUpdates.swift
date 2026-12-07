@@ -38,6 +38,10 @@ extension AppContainer {
 
         switch outcome.state {
         case .signedIn(let user):
+            // A device-flow failure (e.g. the browser didn't open) must not follow the user into the main window.
+            if case .verifyingDevice = currentState.auth, case .failed = currentState.action {
+                await actionCoordinator.resetToIdle()
+            }
             let personalScope = WorkspaceScope.personal(ownerLogin: user.login)
             if outcome.didSwitchAccount {
                 await workspaceCoordinator.resetForSignOutOrAccountSwitch()

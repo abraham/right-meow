@@ -6,6 +6,7 @@ package struct DeviceVerificationView: View {
     private let challenge: DeviceCodeChallenge
     private let pollStatus: DevicePollStatus
     private let didCopyCode: Bool
+    private let browserOpenError: String?
     private let onCopyCode: () -> Void
     private let onOpenBrowser: () -> Void
     private let onRequestNewCode: () -> Void
@@ -15,6 +16,7 @@ package struct DeviceVerificationView: View {
         challenge: DeviceCodeChallenge,
         pollStatus: DevicePollStatus,
         didCopyCode: Bool,
+        browserOpenError: String? = nil,
         onCopyCode: @escaping () -> Void,
         onOpenBrowser: @escaping () -> Void,
         onRequestNewCode: @escaping () -> Void,
@@ -23,6 +25,7 @@ package struct DeviceVerificationView: View {
         self.challenge = challenge
         self.pollStatus = pollStatus
         self.didCopyCode = didCopyCode
+        self.browserOpenError = browserOpenError
         self.onCopyCode = onCopyCode
         self.onOpenBrowser = onOpenBrowser
         self.onRequestNewCode = onRequestNewCode
@@ -78,6 +81,15 @@ package struct DeviceVerificationView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
+
+                    if let browserOpenError {
+                        Text(browserOpenError)
+                            .font(.callout)
+                            .foregroundStyle(Theme.blocker)
+                            .multilineTextAlignment(.center)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: 440)
+                    }
                 }
             }
 
@@ -90,6 +102,11 @@ package struct DeviceVerificationView: View {
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier(UIAccessibilityID.deviceVerificationRoot)
+        .onChange(of: browserOpenError) { _, message in
+            if let message {
+                AccessibilityAnnouncer.announce(message)
+            }
+        }
     }
 
     @ViewBuilder

@@ -75,6 +75,9 @@ package struct PRHealth: Equatable, Sendable {
     package let hasUnresolvedReviewThreads: SignalAvailability<Bool>
     package let additions: Int?
     package let deletions: Int?
+    /// GitHub Actions workflow runs on the head commit awaiting maintainer approval
+    /// (`conclusion == ACTION_REQUIRED`) when the viewer has write access to approve them.
+    package let workflowsAwaitingApprovalCount: Int
 
     package init(
         isDraft: Bool,
@@ -83,7 +86,8 @@ package struct PRHealth: Equatable, Sendable {
         reviewDecision: SignalAvailability<ReviewDecision>,
         hasUnresolvedReviewThreads: SignalAvailability<Bool>,
         additions: Int? = nil,
-        deletions: Int? = nil
+        deletions: Int? = nil,
+        workflowsAwaitingApprovalCount: Int = 0
     ) {
         self.isDraft = isDraft
         self.mergeableState = mergeableState
@@ -92,6 +96,7 @@ package struct PRHealth: Equatable, Sendable {
         self.hasUnresolvedReviewThreads = hasUnresolvedReviewThreads
         self.additions = additions
         self.deletions = deletions
+        self.workflowsAwaitingApprovalCount = workflowsAwaitingApprovalCount
     }
 }
 

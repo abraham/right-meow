@@ -297,6 +297,12 @@ package struct TaskDeduplicator: Sendable {
             return r
         case (let l?, let r?):
             let preferRight = rhsDate > lhsDate
+            let workflowsAwaitingApprovalCount: Int =
+                if lhsDate != rhsDate {
+                    preferRight ? r.workflowsAwaitingApprovalCount : l.workflowsAwaitingApprovalCount
+                } else {
+                    max(l.workflowsAwaitingApprovalCount, r.workflowsAwaitingApprovalCount)
+                }
             return PRHealth(
                 isDraft: preferRight ? r.isDraft : l.isDraft,
                 mergeableState: mergeAvailability(l.mergeableState, r.mergeableState, preferRight: preferRight),
@@ -308,7 +314,8 @@ package struct TaskDeduplicator: Sendable {
                     preferRight: preferRight
                 ),
                 additions: preferRight ? (r.additions ?? l.additions) : (l.additions ?? r.additions),
-                deletions: preferRight ? (r.deletions ?? l.deletions) : (l.deletions ?? r.deletions)
+                deletions: preferRight ? (r.deletions ?? l.deletions) : (l.deletions ?? r.deletions),
+                workflowsAwaitingApprovalCount: workflowsAwaitingApprovalCount
             )
         }
     }

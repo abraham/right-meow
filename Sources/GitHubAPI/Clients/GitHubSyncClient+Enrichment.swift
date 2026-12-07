@@ -188,6 +188,44 @@ extension GitHubSyncClient {
         )
     }
 
+    package func fetchPullRequestPendingWorkflows(owner: String, repo: String, number: Int) async throws
+        -> PullRequestPendingWorkflows
+    {
+        assertNotMainThread()
+        let payload = GraphQLRequestPayload(
+            query: GitHubGraphQLQueries.pullRequestPendingWorkflows(number: number),
+            variables: ["owner": owner, "name": repo]
+        )
+        let response = try await executor.execute(
+            method: "POST",
+            url: await executor.baseURL.appendingPathComponent("graphql"),
+            operation: "GraphQL PullRequestPendingWorkflows",
+            body: try JSONEncoder().encode(payload),
+            isIdempotentRead: true
+        )
+        let decoded: PullRequestPendingWorkflowsResponseDTO
+        do {
+            decoded = try JSONDecoder().decode(PullRequestPendingWorkflowsResponseDTO.self, from: response.body)
+        } catch {
+            throw GitHubAPIError.decoding(
+                endpoint: "GraphQL PullRequestPendingWorkflows",
+                message: GitHubAPIError.describeDecodingError(error)
+            )
+        }
+        guard let pullRequest = decoded.data?.repository?.pullRequest else {
+            if let first = SyncMappers.mapGraphQLErrors(decoded.errors ?? []).first {
+                throw first
+            }
+            throw GitHubAPIError.notFound(path: "repos/\(owner)/\(repo)/pulls/\(number)")
+        }
+        let latestCommit = pullRequest.commits?.nodes.compactMap { $0 }.last?.commit
+        return PullRequestPendingWorkflows(
+            isCrossRepository: pullRequest.isCrossRepository,
+            headSHA: pullRequest.headRefOid,
+            runIDs: SyncMappers.pendingWorkflowRunIDs(from: latestCommit?.checkSuites)
+        )
+    }
+
     package func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability {
         assertNotMainThread()
         let payload = GraphQLRequestPayload(

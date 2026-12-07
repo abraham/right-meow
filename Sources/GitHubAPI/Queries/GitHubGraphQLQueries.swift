@@ -38,7 +38,7 @@ enum GitHubGraphQLQueries {
             updatedAt
             additions
             deletions
-            repository { name isArchived owner { login } }
+            repository { name isArchived owner { login } viewerPermission }
             author { login __typename }
             mergeable
             mergeStateStatus
@@ -62,6 +62,14 @@ enum GitHubGraphQLQueries {
                         __typename
                         ... on CheckRun { conclusion status }
                         ... on StatusContext { state }
+                      }
+                    }
+                  }
+                  checkSuites(first: 20) {
+                    nodes {
+                      conclusion
+                      workflowRun {
+                        databaseId
                       }
                     }
                   }
@@ -128,6 +136,33 @@ enum GitHubGraphQLQueries {
             rebaseMergeAllowed
             viewerDefaultMergeMethod
             pullRequest(number: \(number)) { headRefOid }
+          }
+        }
+        """
+    }
+
+    static func pullRequestPendingWorkflows(number: Int) -> String {
+        """
+        query PullRequestPendingWorkflows($owner: String!, $name: String!) {
+          repository(owner: $owner, name: $name) {
+            pullRequest(number: \(number)) {
+              isCrossRepository
+              headRefOid
+              commits(last: 1) {
+                nodes {
+                  commit {
+                    checkSuites(first: 50) {
+                      nodes {
+                        conclusion
+                        workflowRun {
+                          databaseId
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
         """

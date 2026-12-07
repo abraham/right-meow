@@ -37,6 +37,7 @@ struct RuleBasedPrioritizerTests {
         reviewDecision: SignalAvailability<ReviewDecision> = .unknown(reason: "none"),
         additions: Int? = 200,
         deletions: Int? = 50,
+        workflowsAwaitingApprovalCount: Int = 0,
         copilotState: CopilotSessionState? = nil,
         notificationThreadID: String? = nil,
         snoozeExpiredAt: Date? = nil
@@ -63,7 +64,8 @@ struct RuleBasedPrioritizerTests {
                 reviewDecision: reviewDecision,
                 hasUnresolvedReviewThreads: .known(false),
                 additions: additions,
-                deletions: deletions
+                deletions: deletions,
+                workflowsAwaitingApprovalCount: workflowsAwaitingApprovalCount
             ),
             copilotState: copilotState,
             linkedPRNumber: copilotState != nil ? number : nil,
@@ -665,5 +667,68 @@ struct RuleBasedPrioritizerTests {
         #expect(blocked(blockedColumn)?.delta == -30)
         #expect(abs(byID[active.canonicalID]!.finalScore - byID[blockedLabel.canonicalID]!.finalScore - 30) < 0.01)
         #expect(ranked.first?.id == active.canonicalID)
+    }
+
+    @Test(
+        "PRs with workflows awaiting approval rank above CI failing and direct reviews, even for Copilot drafts or new contributors"
+    )
+    func workflowsAwaitingApprovalRanksHigh() async {
+        let mergeConflict = makePR(number: 1, mergeable: .known(.conflicting))
+        let copilotDraftPendingCI = makePR(
+            number: 2,
+            author: "copilot-swe-agent[bot]",
+            isAuthorBot: true,
+            sources: [.ownedRepository],
+            isDraft: true,
+            checks: .unknown(reason: "no_checks"),
+            workflowsAwaitingApprovalCount: 2
+        )
+        let contributorPendingCI = makePR(
+            number: 3,
+            author: "new-contributor",
+            sources: [.ownedRepository],
+            checks: .unknown(reason: "no_checks"),
+            workflowsAwaitingApprovalCount: 1
+        )
+        let ciFailing = makePR(number: 4, checks: .known(.failing(count: 1)))
+        let directReview = makePR(number: 5, author: "sara", sources: [.reviewRequestedDirectly])
+
+        let policyWithoutDrafts = RankingPolicy(
+            preset: .balanced,
+            prioritizePRBlockers: true,
+            prioritizeCopilotSessions: true,
+            boostMentionsAndReviews: true,
+            includeDraftPRs: false
+        )
+
+        let ranked = await Task.detached {
+            self.prioritizer.rank(
+                items: [directReview, ciFailing, contributorPendingCI, copilotDraftPendingCI, mergeConflict],
+                context: self.context(),
+                policy: policyWithoutDrafts
+            )
+        }.value
+
+        let byID = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0) })
+        let idx = Dictionary(uniqueKeysWithValues: ranked.enumerated().map { ($0.element.id, $0.offset) })
+
+        // Draft Copilot PR awaiting workflow approval is NOT dropped by includeDraftPRs == false,
+        // nor penalized by mod.draft_pr or mod.bot_author.
+        #expect(byID[copilotDraftPendingCI.canonicalID] != nil)
+        #expect(
+            byID[copilotDraftPendingCI.canonicalID]!.components.contains { $0.signalID == "mod.draft_pr" } == false
+        )
+        #expect(
+            byID[copilotDraftPendingCI.canonicalID]!.components.contains { $0.signalID == "mod.bot_author" } == false
+        )
+        #expect(byID[copilotDraftPendingCI.canonicalID]?.reasons.first?.badgeText == "2 workflows awaiting approval")
+        #expect(byID[contributorPendingCI.canonicalID]?.reasons.first?.badgeText == "1 workflow awaiting approval")
+        #expect(byID[contributorPendingCI.canonicalID]?.reasons.first?.severity == .critical)
+
+        // Ordering: merge conflict (90) > workflow approvals (88) > CI failing (85) > direct review (75)
+        #expect(idx[mergeConflict.canonicalID]! < idx[contributorPendingCI.canonicalID]!)
+        #expect(idx[contributorPendingCI.canonicalID]! < idx[ciFailing.canonicalID]!)
+        #expect(idx[copilotDraftPendingCI.canonicalID]! < idx[ciFailing.canonicalID]!)
+        #expect(idx[ciFailing.canonicalID]! < idx[directReview.canonicalID]!)
     }
 }

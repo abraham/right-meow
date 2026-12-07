@@ -1198,4 +1198,101 @@ struct GitHubSyncClientTests {
         #expect(await sentBodies(orgTransport).allSatisfy { !$0.contains("namespaceItems:") })
         #expect(orgBatch.namespaceItems.isEmpty)
     }
+
+    @Test(
+        "PR checkSuites count ACTION_REQUIRED workflow runs only when viewerPermission grants write access and ignore non-workflow suites"
+    )
+    func workflowsAwaitingApprovalMapping() async throws {
+        let json = """
+            {
+              "data": {
+                "rateLimit": { "cost": 1, "remaining": 4999, "resetAt": "2026-12-06T15:00:00Z" },
+                "authoredPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "assignedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "reviewRequestedPRs": {
+                  "pageInfo": { "hasNextPage": false, "endCursor": null },
+                  "nodes": [
+                    {
+                      "__typename": "PullRequest",
+                      "number": 510,
+                      "title": "Copilot PR with pending workflows",
+                      "url": "https://github.com/acme-org/api/pull/510",
+                      "state": "OPEN",
+                      "isDraft": true,
+                      "updatedAt": "2026-12-06T14:00:00Z",
+                      "repository": { "name": "api", "owner": { "login": "acme-org" }, "viewerPermission": "WRITE" },
+                      "author": { "login": "copilot-swe-agent", "__typename": "Bot" },
+                      "mergeable": "MERGEABLE",
+                      "mergeStateStatus": "CLEAN",
+                      "reviewDecision": null,
+                      "reviewRequests": { "nodes": [] },
+                      "commits": {
+                        "nodes": [
+                          {
+                            "commit": {
+                              "statusCheckRollup": null,
+                              "checkSuites": {
+                                "nodes": [
+                                  { "conclusion": "ACTION_REQUIRED", "workflowRun": { "databaseId": 1001 } },
+                                  { "conclusion": "ACTION_REQUIRED", "workflowRun": { "databaseId": 1002 } },
+                                  { "conclusion": "ACTION_REQUIRED", "workflowRun": null },
+                                  { "conclusion": "SUCCESS", "workflowRun": { "databaseId": 1003 } }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "reviewThreads": { "nodes": [] },
+                      "comments": { "nodes": [] }
+                    },
+                    {
+                      "__typename": "PullRequest",
+                      "number": 511,
+                      "title": "Read-only repo PR",
+                      "url": "https://github.com/acme-org/readonly/pull/511",
+                      "state": "OPEN",
+                      "isDraft": false,
+                      "updatedAt": "2026-12-06T14:00:00Z",
+                      "repository": { "name": "readonly", "owner": { "login": "acme-org" }, "viewerPermission": "READ" },
+                      "author": { "login": "contributor", "__typename": "User" },
+                      "mergeable": "MERGEABLE",
+                      "mergeStateStatus": "CLEAN",
+                      "reviewDecision": null,
+                      "reviewRequests": { "nodes": [] },
+                      "commits": {
+                        "nodes": [
+                          {
+                            "commit": {
+                              "statusCheckRollup": null,
+                              "checkSuites": {
+                                "nodes": [
+                                  { "conclusion": "ACTION_REQUIRED", "workflowRun": { "databaseId": 2001 } }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "reviewThreads": { "nodes": [] },
+                      "comments": { "nodes": [] }
+                    }
+                  ]
+                },
+                "assignedIssues": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "mentionedItems": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] }
+              }
+            }
+            """
+
+        let transport = FakeHTTPTransport(response: HTTPResponse(statusCode: 200, body: Data(json.utf8)))
+        let batch = try await GitHubSyncClient(executor: makeExecutor(transport: transport))
+            .fetchWorkspaceWork(scope: .organization(login: "acme-org"), currentUserLogin: "abraham")
+
+        let writable = try #require(batch.reviewRequestedPRs.first { $0.number == 510 })
+        #expect(writable.prHealth?.workflowsAwaitingApprovalCount == 2)
+
+        let readOnly = try #require(batch.reviewRequestedPRs.first { $0.number == 511 })
+        #expect(readOnly.prHealth?.workflowsAwaitingApprovalCount == 0)
+    }
 }

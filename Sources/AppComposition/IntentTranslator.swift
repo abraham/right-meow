@@ -51,6 +51,8 @@ package enum IntentTranslator {
             .core(.closeOrReopenTask(taskID: taskID, isClosing: isClosing, issueReason: reason))
         case .confirmMerge(let taskID, let method, let expectedHeadSHA):
             .core(.mergePullRequest(taskID: taskID, method: method, expectedHeadSHA: expectedHeadSHA))
+        case .approveWorkflows(let taskID):
+            .core(.approveWorkflows(taskID: taskID))
         case .undoCloseReopen(let taskID): .core(.undoCloseReopen(taskID: taskID))
         case .markNotificationDone(let taskID): .core(.markNotificationDone(taskID: taskID))
         case .submitCopilotDelegation(let submission): .core(copilotDelegationIntent(for: submission))

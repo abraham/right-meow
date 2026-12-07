@@ -75,3 +75,16 @@ package struct PullRequestMergeOptions: Equatable, Sendable {
         self.headSHA = headSHA
     }
 }
+
+/// GitHub Actions workflow runs on a PR's head commit waiting for maintainer approval to run CI.
+package struct PullRequestPendingWorkflows: Equatable, Sendable {
+    package let isCrossRepository: Bool
+    package let headSHA: String
+    package let runIDs: [Int]
+
+    package init(isCrossRepository: Bool, headSHA: String, runIDs: [Int]) {
+        self.isCrossRepository = isCrossRepository
+        self.headSHA = headSHA
+        self.runIDs = runIDs
+    }
+}

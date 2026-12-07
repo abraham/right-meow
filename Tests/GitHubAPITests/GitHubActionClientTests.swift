@@ -151,6 +151,32 @@ struct GitHubActionClientTests {
         #expect(await transport.requests.count == 2)
     }
 
+    @Test("Approving and rerunning workflow runs hit exact REST paths with zero retries")
+    func approveAndRerunWorkflowRuns() async throws {
+        let transport = FakeHTTPTransport(responses: [
+            HTTPResponse(statusCode: 201),
+            HTTPResponse(statusCode: 201),
+            HTTPResponse(statusCode: 503),
+            HTTPResponse(statusCode: 201),
+        ])
+        let client = makeClient(transport: transport)
+
+        try await client.approveWorkflowRun(owner: "acme-org", repo: "payments", runID: 47_914_497_704)
+        try await client.rerunWorkflowRun(owner: "acme-org", repo: "payments", runID: 47_914_497_704)
+
+        let reqs = await transport.requests
+        #expect(reqs.count == 2)
+        #expect(reqs[0].method == "POST")
+        #expect(reqs[0].url.path == "/repos/acme-org/payments/actions/runs/47914497704/approve")
+        #expect(reqs[1].method == "POST")
+        #expect(reqs[1].url.path == "/repos/acme-org/payments/actions/runs/47914497704/rerun")
+
+        await #expect(throws: GitHubAPIError.serverError(statusCode: 503, message: "HTTP 503")) {
+            try await client.approveWorkflowRun(owner: "acme-org", repo: "payments", runID: 999)
+        }
+        #expect(await transport.requests.count == 3)
+    }
+
     @Test(
         "REST operations map to their github.com page for Activity Log links",
         arguments: [
@@ -159,6 +185,14 @@ struct GitHubActionClientTests {
             (
                 "GET /repos/acme-org/payments/commits/abc123/check-runs",
                 "https://github.com/acme-org/payments/commit/abc123"
+            ),
+            (
+                "POST /repos/acme-org/payments/actions/runs/47914497704/approve",
+                "https://github.com/acme-org/payments/actions/runs/47914497704"
+            ),
+            (
+                "POST /repos/acme-org/payments/actions/runs/47914497704/rerun",
+                "https://github.com/acme-org/payments/actions/runs/47914497704"
             ),
             ("POST /agents/repos/acme-org/payments/tasks", "https://github.com/acme-org/payments"),
             ("GET /repos/acme-org/payments/branches?per_page=50", "https://github.com/acme-org/payments"),

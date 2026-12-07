@@ -77,6 +77,11 @@ package struct FocusCardSnapshot: Identifiable, Equatable, Sendable {
     /// GitHub reports the PR can merge right now (`mergeStateStatus` CLEAN): open, not a draft, no conflicts, and
     /// branch protection satisfied.
     package let canMerge: Bool
+    /// GitHub Actions workflow runs on the head commit awaiting maintainer approval when the viewer can approve them.
+    package let workflowsAwaitingApprovalCount: Int
+    package var canApproveWorkflows: Bool {
+        kind == .pullRequest && isOpen && workflowsAwaitingApprovalCount > 0
+    }
     package let relativeUpdatedText: String
     package let diffSummary: String?
     package let failingChecksSummary: String?
@@ -100,6 +105,7 @@ package struct FocusCardSnapshot: Identifiable, Equatable, Sendable {
         isOpen: Bool = true,
         isDraft: Bool = false,
         canMerge: Bool = false,
+        workflowsAwaitingApprovalCount: Int = 0,
         relativeUpdatedText: String = "",
         diffSummary: String? = nil,
         failingChecksSummary: String? = nil,
@@ -122,6 +128,7 @@ package struct FocusCardSnapshot: Identifiable, Equatable, Sendable {
         self.isOpen = isOpen
         self.isDraft = isDraft
         self.canMerge = canMerge
+        self.workflowsAwaitingApprovalCount = workflowsAwaitingApprovalCount
         self.relativeUpdatedText = relativeUpdatedText
         self.diffSummary = diffSummary
         self.failingChecksSummary = failingChecksSummary
@@ -528,6 +535,8 @@ package struct DisplaySnapshotBuilder: Sendable {
             isDraft: item.prHealth?.isDraft ?? false,
             canMerge: item.kind == .pullRequest && item.isOpen && item.prHealth?.isDraft == false
                 && item.prHealth?.mergeableState == .known(.clean),
+            workflowsAwaitingApprovalCount: item.kind == .pullRequest && item.isOpen
+                ? (item.prHealth?.workflowsAwaitingApprovalCount ?? 0) : 0,
             relativeUpdatedText: relativeTime,
             diffSummary: diff,
             failingChecksSummary: failingChecks,

@@ -172,6 +172,14 @@ extension AppContainer {
                 primarySignalID: ranked.reasons.first?.signalID
             )
 
+        case .approveWorkflows(let taskID):
+            guard let scope = currentState.workspace.activeScope, let ranked = findTask(by: taskID) else { return }
+            await actionCoordinator.approveWorkflows(
+                task: ranked.item,
+                scope: scope,
+                primarySignalID: ranked.reasons.first?.signalID
+            )
+
         case .undoCloseReopen(let taskID):
             guard let scope = currentState.workspace.activeScope,
                 let target = lastClosedTask,

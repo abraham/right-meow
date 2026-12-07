@@ -8,11 +8,16 @@ import Testing
 
 private actor StubActionClient: GitHubActionProviding {
     var errorToThrow: (any Error)?
+    var approveWorkflowError: (any Error)?
     var markDoneError: (any Error)?
     private(set) var calls: [String] = []
 
     func setError(_ error: (any Error)?) {
         self.errorToThrow = error
+    }
+
+    func setApproveWorkflowError(_ error: (any Error)?) {
+        self.approveWorkflowError = error
     }
 
     func setMarkDoneError(_ error: (any Error)?) {
@@ -44,6 +49,16 @@ private actor StubActionClient: GitHubActionProviding {
         async throws
     {
         calls.append("merge:\(method):\(number):\(expectedHeadSHA)")
+        if let err = errorToThrow { throw err }
+    }
+
+    func approveWorkflowRun(owner: String, repo: String, runID: Int) async throws {
+        calls.append("approve-workflow:\(runID)")
+        if let err = approveWorkflowError ?? errorToThrow { throw err }
+    }
+
+    func rerunWorkflowRun(owner: String, repo: String, runID: Int) async throws {
+        calls.append("rerun-workflow:\(runID)")
         if let err = errorToThrow { throw err }
     }
 
@@ -638,5 +653,102 @@ struct ActionCoordinatorTests {
         #expect(await advances.count == 1)
         let entries = try await userDB.recentEntries(filter: .actions, limit: 10)
         #expect(entries.contains { $0.summary == "Merged PR #418" && $0.outcome == .ok && $0.webURL == pr.url })
+    }
+
+    @Test(
+        "Approving workflows approves fork runs via /approve, falls back to /rerun on same-repo Copilot 403, clears cache, and advances"
+    )
+    func approveWorkflowsForkAndCopilotFallback() async throws {
+        let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let actionClient = StubActionClient()
+        let advances = CallCounter()
+        let pr = TaskItem(
+            canonicalID: TaskCanonicalID("pr:acme-org/payments#418"),
+            repoOwner: "acme-org",
+            repoName: "payments",
+            kind: .pullRequest,
+            number: 418,
+            title: "Copilot fix",
+            url: URL(string: "https://github.com/acme-org/payments/pull/418")!,
+            authorLogin: "copilot-swe-agent[bot]",
+            isAuthorBot: true,
+            sources: [.reviewRequestedDirectly],
+            isOpen: true,
+            updatedAt: now,
+            prHealth: PRHealth(
+                isDraft: true,
+                mergeableState: .known(.clean),
+                checksState: .unknown(reason: "no_checks"),
+                reviewDecision: .unknown(reason: "none"),
+                hasUnresolvedReviewThreads: .known(false),
+                workflowsAwaitingApprovalCount: 2
+            )
+        )
+        try await cacheDB.applySourceSync(
+            accountLogin: "abraham",
+            scope: scope,
+            sourceKind: .reviewRequested,
+            items: [pr],
+            syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now)
+        )
+
+        // 1. Fork PR approves each pending run via /approve.
+        let forkCoordinator = ActionCoordinator(
+            actionClient: actionClient,
+            syncClient: StubGitHubSyncClient(pendingWorkflowsHandler: { _, _, _ in
+                PullRequestPendingWorkflows(isCrossRepository: true, headSHA: "sha-1", runIDs: [101, 102])
+            }),
+            cacheStore: cacheDB,
+            validatorStore: cacheDB,
+            userStateStore: userDB,
+            activityLogStore: userDB,
+            onPostActionAdvance: { await advances.increment() },
+            now: { self.now }
+        )
+        await forkCoordinator.approveWorkflows(task: pr, scope: scope)
+        #expect(await actionClient.calls == ["approve-workflow:101", "approve-workflow:102"])
+        #expect(
+            await forkCoordinator.currentState() == .succeeded(SuccessFeedback(message: "Approved 2 workflows on #418"))
+        )
+        let cachedAfterFork = try #require(try await cacheDB.loadWorkspaceSnapshot(scope: scope).items.first)
+        #expect(cachedAfterFork.prHealth?.workflowsAwaitingApprovalCount == 0)
+        #expect(cachedAfterFork.prHealth?.checksState == .known(.pending))
+        #expect(await advances.count == 1)
+
+        // 2. Same-repo Copilot PR falls back to /rerun when /approve returns 403.
+        await actionClient.clearCalls()
+        await actionClient.setApproveWorkflowError(
+            GitHubAPIError.forbidden(message: "This workflow run is not waiting for approval", missingScope: nil)
+        )
+        let copilotCoordinator = ActionCoordinator(
+            actionClient: actionClient,
+            syncClient: StubGitHubSyncClient(pendingWorkflowsHandler: { _, _, _ in
+                PullRequestPendingWorkflows(isCrossRepository: false, headSHA: "sha-2", runIDs: [201])
+            }),
+            cacheStore: cacheDB,
+            validatorStore: cacheDB,
+            userStateStore: userDB,
+            activityLogStore: userDB,
+            onPostActionAdvance: { await advances.increment() },
+            now: { self.now }
+        )
+        await copilotCoordinator.approveWorkflows(task: pr, scope: scope)
+        #expect(await actionClient.calls == ["approve-workflow:201", "rerun-workflow:201"])
+        #expect(
+            await copilotCoordinator.currentState() == .succeeded(SuccessFeedback(message: "Approved workflow on #418"))
+        )
+        #expect(await advances.count == 2)
+
+        // 3. Fork PR 403 does NOT fall back to /rerun and surfaces .failed.
+        await actionClient.clearCalls()
+        await forkCoordinator.resetToIdle()
+        await forkCoordinator.approveWorkflows(task: pr, scope: scope)
+        #expect(await actionClient.calls == ["approve-workflow:101"])
+        guard case .failed = await forkCoordinator.currentState() else {
+            Issue.record("Expected .failed when fork /approve returns 403")
+            return
+        }
+        #expect(await advances.count == 2)
     }
 }

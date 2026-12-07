@@ -97,12 +97,12 @@ Each workspace refresh runs **3 independent concurrent source groups** (`async l
   6. `namespaceItems` *(Personal workspace only)*: `is:open archived:false user:<login> sort:updated-desc` — includes all open issues and pull requests opened on repositories in the user's personal namespace.
 - **Inline `PullRequest` Fields Fetched:**
   - `number`, `title`, `url`, `state`, `isDraft`, `updatedAt`, `additions`, `deletions`
-  - `repository { name owner { login } }`
+  - `repository { name isArchived owner { login } viewerPermission }`
   - `author { login __typename }` (detects bots via `__typename == "Bot"`)
   - `mergeable` (`MERGEABLE` | `CONFLICTING` | `UNKNOWN`), `mergeStateStatus` (`CLEAN` | `DIRTY` | `BEHIND` | `BLOCKED` | `UNSTABLE`)
   - `reviewDecision` (`APPROVED` | `CHANGES_REQUESTED` | `REVIEW_REQUIRED` | `null`)
   - `reviewRequests(first: 20)` → distinguishes **direct** user review request (`requestedReviewer.User.login == @me`) from **team-only** request (`requestedReviewer.Team.slug`)
-  - `commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`
+  - `commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 50) { ... } } checkSuites(first: 20) { nodes { conclusion workflowRun { databaseId } } } } } }` (counts `ACTION_REQUIRED` workflow runs when `viewerPermission` is `WRITE`/`MAINTAIN`/`ADMIN`)
   - `reviewThreads(first: 20) { nodes { isResolved } }`
   - `comments(last: 1) { nodes { author { login __typename } updatedAt bodyText } }`
   - `labels(first: 20) { nodes { name } }` and, with `read:project`, the Projects (v2) Status column (see below)
@@ -175,6 +175,7 @@ Every write action requires explicit user invocation (with UI confirmation for c
 | **Reopen Issue** | `PATCH /repos/{owner}/{repo}/issues/{number}` | `{ "state": "open" }` | `200` |
 | **Close / Reopen PR** | `PATCH /repos/{owner}/{repo}/pulls/{number}` | `{ "state": "closed" \| "open" }` | `200` |
 | **Merge PR** | `PUT /repos/{owner}/{repo}/pulls/{number}/merge` | `{ "merge_method": "merge" \| "squash" \| "rebase", "sha": "<head commit confirmed in the sheet>" }`. Options come from GraphQL `repository { mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerDefaultMergeMethod pullRequest(number:) { headRefOid } }` when the sheet opens. | `200` (`405` not mergeable or method disallowed; `409` head moved) |
+| **Approve Workflows** | `POST /repos/{owner}/{repo}/actions/runs/{run_id}/approve` *(same-repo fallback: `POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun`)* | Empty body. Fetches current head `ACTION_REQUIRED` workflow run IDs via GraphQL `PullRequestPendingWorkflows` (`isCrossRepository`, `checkSuites`), approves each fork run via `/approve`, and falls back to `/rerun` on `403` for same-repo PRs (e.g. Copilot coding agent). | `201` |
 | **Submit PR Review** | `POST /repos/{owner}/{repo}/pulls/{number}/reviews` | `{ "event": "APPROVE" \| "REQUEST_CHANGES" \| "COMMENT", "body": "<markdown>" }` (`body` required for `REQUEST_CHANGES` and `COMMENT`) | `200` |
 | **Mark Notification Done** | `DELETE /notifications/threads/{thread_id}` | Empty body | `204` |
 | **Assign Issue to Copilot** | `POST /repos/{owner}/{repo}/issues/{number}/assignees` | `{ "assignees": ["copilot-swe-agent[bot]"], "agent_assignment": { "target_repo": "owner/repo", "base_branch": "<branch>", "custom_instructions": "...", "custom_agent": "...", "model": "..." } }` *(omit empty optional fields)* | `201` |

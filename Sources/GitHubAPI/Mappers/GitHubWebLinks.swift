@@ -28,6 +28,8 @@ package enum GitHubWebLinks {
                 page += "/issues/\(identifier)"
             case "commits" where identifier.allSatisfy(\.isHexDigit):
                 page += "/commit/\(identifier)"
+            case "actions" where segments.count >= 6 && identifier == "runs" && Int(segments[5]) != nil:
+                page += "/actions/runs/\(segments[5])"
             default:
                 break
             }

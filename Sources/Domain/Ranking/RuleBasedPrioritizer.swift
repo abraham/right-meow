@@ -178,9 +178,28 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             }
         }
 
-        // 2. Authored / Assigned PR health signals
+        // 2. Authored / Assigned PR health signals & workflow approval blockers
         var matchedPRBlocker = false
+        var matchedWorkflowApproval = false
         var matchedReadyToMerge = false
+        if item.kind == .pullRequest && item.isOpen,
+            let count = item.prHealth?.workflowsAwaitingApprovalCount,
+            count > 0
+        {
+            matchedWorkflowApproval = true
+            matchedPRBlocker = true
+            let presetBoost: Double = (policy.preset == .unblockTeam || policy.preset == .shipMyPRs) ? 10 : 0
+            let blockerScale: Double = policy.prioritizePRBlockers ? 1.0 : 0.50
+            let label = count == 1 ? "1 workflow awaiting approval" : "\(count) workflows awaiting approval"
+            signals.append(
+                SignalMatch(
+                    signalID: "pr.workflows_awaiting_approval",
+                    weight: (88 + presetBoost) * blockerScale,
+                    badgeText: label,
+                    severity: .critical,
+                    category: .prBlocker
+                ))
+        }
         if item.kind == .pullRequest && item.isOpen && isUserPR, let health = item.prHealth {
             let shipBoost: Double = (policy.preset == .shipMyPRs) ? 15 : 0
             let blockerScale: Double = policy.prioritizePRBlockers ? 1.0 : 0.50
@@ -408,6 +427,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             hasDirectReview: hasDirectReview,
             hasTeamReview: hasTeamReview,
             matchedPRBlocker: matchedPRBlocker,
+            matchedWorkflowApproval: matchedWorkflowApproval,
             matchedReadyToMerge: matchedReadyToMerge,
             isEpicSubIssue: isEpicSubIssue
         )
@@ -497,6 +517,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         hasDirectReview: Bool,
         hasTeamReview: Bool,
         matchedPRBlocker: Bool,
+        matchedWorkflowApproval: Bool,
         matchedReadyToMerge: Bool,
         isEpicSubIssue: Bool
     ) -> [ScoreComponent] {
@@ -555,8 +576,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
                 ))
         }
 
-        // 4. Draft PR dampener (-35)
-        if item.prHealth?.isDraft == true {
+        // 4. Draft PR dampener (-35; skipped when CI workflows are stalled awaiting maintainer approval)
+        if item.prHealth?.isDraft == true && !matchedWorkflowApproval {
             result.append(
                 ScoreComponent(
                     signalID: "mod.draft_pr",
@@ -588,8 +609,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
                 ))
         }
 
-        // 5. Bot author dampener (-20, never applied to Copilot cloud agent tasks)
-        if item.isAuthorBot && item.copilotState == nil {
+        // 5. Bot author dampener (-20, never applied to Copilot cloud agent tasks or PRs awaiting workflow approval)
+        if item.isAuthorBot && item.copilotState == nil && !matchedWorkflowApproval {
             result.append(
                 ScoreComponent(
                     signalID: "mod.bot_author",
@@ -734,6 +755,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
 
     private func hasActivePRBlocker(_ item: TaskItem) -> Bool {
         guard let health = item.prHealth else { return false }
+        if health.workflowsAwaitingApprovalCount > 0 { return true }
         if health.mergeableState == .known(.conflicting) { return true }
         if case .known(.failing) = health.checksState { return true }
         if health.reviewDecision == .known(.changesRequested) { return true }

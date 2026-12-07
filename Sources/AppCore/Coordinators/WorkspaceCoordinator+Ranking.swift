@@ -10,7 +10,12 @@ extension WorkspaceCoordinator {
         currentUserLogin: String,
         isRefreshing: Bool
     ) async -> AsyncState<FocusQueueState, WorkspaceErrorDisplay> {
-        let snapshot = (try? await cacheStore.loadWorkspaceSnapshot(scope: scope)) ?? WorkspaceCacheSnapshot()
+        let snapshot: WorkspaceCacheSnapshot
+        do {
+            snapshot = try await cacheStore.loadWorkspaceSnapshot(scope: scope)
+        } catch {
+            return await cacheReadFailureState(error)
+        }
         guard !snapshot.items.isEmpty || snapshot.lastUpdated != nil else {
             return .loading(statusMessage: "Fetching issues, PRs, notifications, reviews, and Copilot sessions...")
         }
@@ -31,8 +36,14 @@ extension WorkspaceCoordinator {
         trigger: SyncTrigger
     ) async -> AsyncState<FocusQueueState, WorkspaceErrorDisplay> {
         let timestamp = now()
-        let snapshot = (try? await cacheStore.loadWorkspaceSnapshot(scope: scope)) ?? WorkspaceCacheSnapshot()
-        let activeSnoozes = (try? await userStateStore.activeSnoozes(scope: scope, now: timestamp)) ?? []
+        let snapshot: WorkspaceCacheSnapshot
+        let activeSnoozes: [SnoozedTask]
+        do {
+            snapshot = try await cacheStore.loadWorkspaceSnapshot(scope: scope)
+            activeSnoozes = try await userStateStore.activeSnoozes(scope: scope, now: timestamp)
+        } catch {
+            return await cacheReadFailureState(error)
+        }
         let prefs = await preferencesStore.load()
 
         let context = RankingContext(
@@ -58,6 +69,34 @@ extension WorkspaceCoordinator {
                 lastUpdated: snapshot.lastUpdated ?? timestamp,
                 isFromCache: isFromCache
             )
+        )
+    }
+
+    /// A failed cache or snooze read must not render as an empty queue ("all caught up"): keep the last loaded
+    /// queue on screen, offer a retry, and log the error.
+    private func cacheReadFailureState(_ error: any Error) async -> AsyncState<FocusQueueState, WorkspaceErrorDisplay> {
+        let details = SecretRedactor.redact(
+            (error as? any LocalizedError)?.errorDescription ?? error.localizedDescription)
+        await onActivityEntry(
+            ActivityEntry(
+                timestamp: now(),
+                category: .action,
+                summary: "Couldn't read cached tasks",
+                endpointOrAction: "Read local task cache",
+                outcome: .error,
+                redactedDetails: details
+            )
+        )
+        let previous: FocusQueueState? =
+            switch state.loadState {
+            case .success(let queue, _): queue
+            case .failure(_, let previous, _): previous
+            case .initial, .loading: nil
+            }
+        return .failure(
+            WorkspaceErrorDisplay(title: "Couldn't read cached tasks", message: details),
+            previous: previous,
+            retry: RetryDescriptor(label: "Try Again", kind: .refresh)
         )
     }
 

@@ -62,8 +62,15 @@ extension WorkspaceCoordinator {
             }
         }
 
-        let snapshot = (try? await cacheStore.loadWorkspaceSnapshot(scope: scope)) ?? WorkspaceCacheSnapshot()
-        if !anyHealthy && snapshot.items.isEmpty, let primaryError = fatalFailures.first {
+        let hasCachedItems: Bool
+        do {
+            hasCachedItems = try await !cacheStore.loadWorkspaceSnapshot(scope: scope).items.isEmpty
+        } catch {
+            // Nothing readable to fall back on, so the GitHub failure below is the right screen. When a source did
+            // succeed, `buildRankedLoadState` reads again and reports the cache error itself.
+            hasCachedItems = false
+        }
+        if !anyHealthy && !hasCachedItems, let primaryError = fatalFailures.first {
             let (display, retry) = Self.mapFatalFailure(primaryError)
             state = WorkspaceCoreState(
                 activeScope: scope,

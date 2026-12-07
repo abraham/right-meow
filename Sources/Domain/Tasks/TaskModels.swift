@@ -100,6 +100,8 @@ package struct IssueMetadata: Equatable, Sendable {
     package let issueType: String?
     /// Ordered ancestor chain from immediate parent to root (`[parent, grandparent, ...]`).
     package let ancestorIssueIDs: [TaskCanonicalID]
+    /// Open issues this issue is marked "blocked by" (GitHub issue dependencies); closed blockers don't count.
+    package let openBlockerCount: Int
 
     package var parentIssueID: TaskCanonicalID? { ancestorIssueIDs.first }
 
@@ -113,11 +115,13 @@ package struct IssueMetadata: Equatable, Sendable {
     package init(
         labels: [String] = [],
         issueType: String? = nil,
-        ancestorIssueIDs: [TaskCanonicalID] = []
+        ancestorIssueIDs: [TaskCanonicalID] = [],
+        openBlockerCount: Int = 0
     ) {
         self.labels = labels
         self.issueType = issueType
         self.ancestorIssueIDs = ancestorIssueIDs
+        self.openBlockerCount = openBlockerCount
     }
 }
 

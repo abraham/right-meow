@@ -637,4 +637,33 @@ struct RuleBasedPrioritizerTests {
         #expect(abs(byID[active.canonicalID]!.finalScore - byID[backlogLabel.canonicalID]!.finalScore - 30) < 0.01)
         #expect(Set(ranked.prefix(2).map(\.id)) == [active.canonicalID, lookalikes.canonicalID])
     }
+
+    @Test("Open blocked-by issues and blocked labels or project columns dampen a task by 30")
+    func blockedWorkIsDampened() async {
+        let active = makeIssue(number: 1, workflow: WorkflowMetadata(labels: ["unblocked"]))
+        let blockedByIssues = makeIssue(number: 2, issueMetadata: IssueMetadata(openBlockerCount: 2))
+        let blockedByOne = makeIssue(number: 3, issueMetadata: IssueMetadata(openBlockerCount: 1))
+        let blockedLabel = makeIssue(number: 4, workflow: WorkflowMetadata(labels: ["status: Blocked"]))
+        let blockedColumn = makeIssue(number: 5, workflow: WorkflowMetadata(projectStatuses: ["⛔ Blocked"]))
+
+        let ranked = await Task.detached {
+            self.prioritizer.rank(
+                items: [blockedByIssues, blockedByOne, blockedLabel, blockedColumn, active],
+                context: self.context(),
+                policy: .balanced
+            )
+        }.value
+        let byID = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0) })
+        func blocked(_ item: TaskItem) -> ScoreComponent? {
+            byID[item.canonicalID]?.components.first { $0.signalID == "mod.blocked" }
+        }
+
+        #expect(blocked(active) == nil)
+        #expect(blocked(blockedByIssues)?.explanation == "Blocked by 2 open issues")
+        #expect(blocked(blockedByOne)?.explanation == "Blocked by 1 open issue")
+        #expect(blocked(blockedLabel)?.explanation == "Blocked: status: Blocked")
+        #expect(blocked(blockedColumn)?.delta == -30)
+        #expect(abs(byID[active.canonicalID]!.finalScore - byID[blockedLabel.canonicalID]!.finalScore - 30) < 0.01)
+        #expect(ranked.first?.id == active.canonicalID)
+    }
 }

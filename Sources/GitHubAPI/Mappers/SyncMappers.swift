@@ -154,7 +154,8 @@ enum SyncMappers {
         return IssueMetadata(
             labels: labels,
             issueType: issueType,
-            ancestorIssueIDs: ancestors
+            ancestorIssueIDs: ancestors,
+            openBlockerCount: node.issueDependenciesSummary?.blockedBy ?? 0
         )
     }
 

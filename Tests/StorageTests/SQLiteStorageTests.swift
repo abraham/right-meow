@@ -425,7 +425,8 @@ struct SQLiteStorageTests {
         let metadata = IssueMetadata(
             labels: ["epic"],
             issueType: "Epic",
-            ancestorIssueIDs: [TaskCanonicalID("issue:abraham/right-meow#1")]
+            ancestorIssueIDs: [TaskCanonicalID("issue:abraham/right-meow#1")],
+            openBlockerCount: 2
         )
         let workflow = WorkflowMetadata(labels: ["epic", "status: backlog"], projectStatuses: ["Backlog"])
         let issue = TaskItem(

@@ -79,18 +79,22 @@ struct CodableIssueMetadata: Codable {
     let labels: [String]
     let issueType: String?
     let ancestorIssueIDs: [String]
+    /// Optional so rows cached before blocker tracking still decode.
+    let openBlockerCount: Int?
 
     init(_ domain: IssueMetadata) {
         self.labels = domain.labels
         self.issueType = domain.issueType
         self.ancestorIssueIDs = domain.ancestorIssueIDs.map(\.rawValue)
+        self.openBlockerCount = domain.openBlockerCount
     }
 
     func toDomain() -> IssueMetadata {
         IssueMetadata(
             labels: labels,
             issueType: issueType,
-            ancestorIssueIDs: ancestorIssueIDs.map(TaskCanonicalID.init)
+            ancestorIssueIDs: ancestorIssueIDs.map(TaskCanonicalID.init),
+            openBlockerCount: openBlockerCount ?? 0
         )
     }
 }

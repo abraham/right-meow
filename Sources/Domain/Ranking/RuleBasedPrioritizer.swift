@@ -407,6 +407,19 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             }
         }
 
+        // Apply per-signal user priority multipliers (0.1...2.0, default 1.0) before choosing primary signal.
+        signals = signals.map { signal in
+            let scale = policy.multiplier(for: signal.signalID)
+            guard abs(scale - 1.0) > 0.0001 else { return signal }
+            return SignalMatch(
+                signalID: signal.signalID,
+                weight: signal.weight * scale,
+                badgeText: signal.badgeText,
+                severity: signal.severity,
+                category: signal.category
+            )
+        }
+
         // Sort matched signals descending by weight (stable on signalID).
         signals.sort { lhs, rhs in
             if abs(lhs.weight - rhs.weight) > 0.001 {
@@ -458,16 +471,32 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             matchedDraftReadyForReview: matchedDraftReadyForReview,
             isEpicSubIssue: isEpicSubIssue,
             securityOrBounty: securityOrBounty
-        )
+        ).map { component in
+            let scale = policy.multiplier(for: component.signalID)
+            guard abs(scale - 1.0) > 0.0001 else { return component }
+            return ScoreComponent(
+                signalID: component.signalID,
+                delta: component.delta * scale,
+                explanation: component.explanation,
+                category: component.category
+            )
+        }
         let modifiersSum = modifiers.reduce(0) { $0 + $1.delta }
         components.append(contentsOf: modifiers)
 
         // Time dynamics: freshness + anti-starvation + passive decay (§6.3)
-        let timeComponent = evaluateTimeDynamics(
+        let rawTimeComponent = evaluateTimeDynamics(
             item: item,
             context: context,
             primarySignalID: primarySignal?.signalID,
             isReviewRequest: (hasDirectReview || hasTeamReview) && item.kind == .pullRequest && !isDraft
+        )
+        let timeScale = policy.multiplier(for: rawTimeComponent.signalID)
+        let timeComponent = ScoreComponent(
+            signalID: rawTimeComponent.signalID,
+            delta: rawTimeComponent.delta * timeScale,
+            explanation: rawTimeComponent.explanation,
+            category: rawTimeComponent.category
         )
         if abs(timeComponent.delta) > 0.001 {
             components.append(timeComponent)
@@ -487,7 +516,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             reasonCandidates.append(
                 (
                     RankingReason(badgeText: "Epic sub-issue", severity: .normal, signalID: "mod.epic_sub_issue"),
-                    Self.epicSubIssueBoost
+                    Self.epicSubIssueBoost * policy.multiplier(for: "mod.epic_sub_issue")
                 ))
         }
         if let securityOrBounty {
@@ -498,7 +527,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
                         severity: .high,
                         signalID: "mod.security_or_bounty"
                     ),
-                    Self.securityOrBountyBoost
+                    Self.securityOrBountyBoost * policy.multiplier(for: "mod.security_or_bounty")
                 ))
         }
         reasonCandidates.sort { lhs, rhs in

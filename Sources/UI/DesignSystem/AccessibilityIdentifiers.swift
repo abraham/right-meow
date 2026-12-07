@@ -55,4 +55,9 @@ package enum UIAccessibilityID {
     package static func snoozePreset(_ presetRawValue: String) -> String {
         "snoozePopover.preset.\(presetRawValue)"
     }
+
+    package static let settingsSignalsResetButton = "settings.signals.resetAll"
+    package static func settingsSignalStepper(_ signalID: String) -> String {
+        "settings.signals.stepper.\(signalID)"
+    }
 }

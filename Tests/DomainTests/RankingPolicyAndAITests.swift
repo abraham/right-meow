@@ -183,4 +183,78 @@ struct RankingPolicyAndAITests {
             applied.first?.aiAnnotation
                 == AIAnnotation(rationale: "Blocking release", tier: .onDeviceSimple, scoreDelta: 15.0))
     }
+
+    @Test(
+        "RankingPolicy clamps per-signal multipliers to 0.1...2.0, decodes legacy payloads, and scales all signal types"
+    )
+    func perSignalMultipliersClampDecodeAndRerank() async throws {
+        // Every catalog signal has a unique ID.
+        let ids = RankingPolicy.allSignals.map(\.id)
+        #expect(Set(ids).count == ids.count)
+
+        // Clamping, tenths rounding, and reset-to-default pruning.
+        var policy = RankingPolicy.balanced
+        policy.setMultiplier(0.0, for: "issue.assigned")
+        #expect(policy.multiplier(for: "issue.assigned") == 0.1)
+        policy.setMultiplier(3.5, for: "issue.assigned")
+        #expect(policy.multiplier(for: "issue.assigned") == 2.0)
+        policy.setMultiplier(1.0001, for: "issue.assigned")
+        #expect(policy.signalMultipliers["issue.assigned"] == nil)
+        #expect(policy.hasCustomSignalMultipliers == false)
+
+        // Legacy saved preferences JSON without `signalMultipliers` decodes cleanly.
+        let legacyJSON = """
+            {
+              "preset": "balanced",
+              "prioritizePRBlockers": true,
+              "prioritizeCopilotSessions": true,
+              "boostMentionsAndReviews": true,
+              "includeDraftPRs": true
+            }
+            """
+        let decodedLegacy = try JSONDecoder().decode(RankingPolicy.self, from: Data(legacyJSON.utf8))
+        #expect(decodedLegacy == .balanced)
+
+        // Scaling a primary signal (issue.assigned 2.0x = 100) overtakes direct review (75);
+        // scaling a modifier (mod.parked 2.0x = -60) and time.adjustment (2.0x) scales their deltas proportionally.
+        let ctx = RankingContext(currentUserLogin: "abraham", scope: .personal(ownerLogin: "abraham"), now: now)
+        let assignedIssue = makeTask(owner: "abraham", number: 1, sources: [.assignedIssue])
+        let parkedIssue = TaskItem(
+            canonicalID: TaskCanonicalID("issue:abraham/repo#2"),
+            repoOwner: "abraham",
+            repoName: "repo",
+            kind: .issue,
+            number: 2,
+            title: "Parked",
+            url: URL(string: "https://github.com/abraham/repo/issues/2")!,
+            authorLogin: "sara",
+            sources: [.assignedIssue],
+            updatedAt: now.addingTimeInterval(-600),
+            lastHumanActivityAt: now.addingTimeInterval(-600),
+            workflow: WorkflowMetadata(labels: ["Backlog"])
+        )
+        let directReview = makeTask(
+            owner: "abraham", number: 3, kind: .pullRequest, sources: [.reviewRequestedDirectly])
+
+        var tuned = RankingPolicy.balanced
+        tuned.setMultiplier(2.0, for: "issue.assigned")
+        tuned.setMultiplier(2.0, for: "mod.parked")
+        tuned.setMultiplier(2.0, for: "time.adjustment")
+
+        let ranked = await Task.detached {
+            self.prioritizer.rank(items: [directReview, parkedIssue, assignedIssue], context: ctx, policy: tuned)
+        }.value
+        let byID = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0) })
+
+        #expect(ranked.first?.id == assignedIssue.canonicalID)
+        #expect(
+            byID[assignedIssue.canonicalID]?.components.first { $0.signalID == "issue.assigned" }?.delta == 100.0
+        )
+        #expect(
+            byID[assignedIssue.canonicalID]?.components.first { $0.signalID == "time.adjustment" }?.delta == 30.0
+        )
+        #expect(
+            byID[parkedIssue.canonicalID]?.components.first { $0.signalID == "mod.parked" }?.delta == -60.0
+        )
+    }
 }

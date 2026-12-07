@@ -273,6 +273,7 @@ score = primarySignalScore
 
 *How primary + secondary works:*
 The highest-weight matching signal supplies `primarySignalScore`. All other matching signals are scaled by `0.35` and summed up to `secondaryCap = 35`.
+Each signal, modifier, and time adjustment can also be scaled by a per-signal user multiplier in `RankingPolicy.signalMultipliers` (`0.1×`–`2.0×`, default `1.0×`), configurable from Settings › **Signals**.
 Example: An authored PR with a merge conflict (`90`) + failing checks (`85 * 0.35 = 29.75`) + direct mention (`65 * 0.35 = 22.75`) yields `90 + min(52.5, 35) = 125`—clearly ahead of a single-signal conflict (`90`) without allowing low-priority noise to overtake a critical blocker.
 
 ### 6.2 Modifiers & Dampeners

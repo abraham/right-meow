@@ -84,6 +84,7 @@ Single-letter shortcuts are active on the Focus Stage and **automatically suppre
 │   │  • repo           Read/act on issues, PRs, reviews & Copilot    │   │
 │   │  • notifications  Read and mark notifications as read           │   │
 │   │  • read:org       List organizations for the workspace switcher │   │
+│   │  • read:project   Read project columns to rank Backlog lower    │   │
 │   │                                                                 │   │
 │   │ Tokens are stored locally in macOS Keychain.                    │   │
 │   └─────────────────────────────────────────────────────────────────┘   │

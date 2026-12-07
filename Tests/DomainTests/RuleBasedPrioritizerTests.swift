@@ -82,6 +82,7 @@ struct RuleBasedPrioritizerTests {
         updatedOffset: TimeInterval = -600,
         lastActivityByCurrentUser: Bool = false,
         issueMetadata: IssueMetadata? = nil,
+        workflow: WorkflowMetadata? = nil,
         notificationThreadID: String? = nil,
         snoozeExpiredAt: Date? = nil
     ) -> TaskItem {
@@ -100,6 +101,7 @@ struct RuleBasedPrioritizerTests {
             lastHumanActivityAt: now.addingTimeInterval(updatedOffset),
             lastActivityByCurrentUser: lastActivityByCurrentUser,
             issueMetadata: issueMetadata,
+            workflow: workflow,
             notificationThreadID: notificationThreadID,
             snoozeExpiredAt: snoozeExpiredAt
         )
@@ -602,5 +604,37 @@ struct RuleBasedPrioritizerTests {
 
         #expect(byID[openRepoPR.canonicalID]?.reasons.first?.badgeText == "Open PR")
         #expect(byID[openRepoIssue.canonicalID]?.reasons.first?.badgeText == "Open issue")
+    }
+
+    @Test("Kanban labels and project columns like Backlog, Icebox, and On hold dampen a task by 30")
+    func parkedWorkIsDampened() async {
+        let active = makeIssue(number: 1)
+        let backlogLabel = makeIssue(number: 2, workflow: WorkflowMetadata(labels: ["bug", "status: Backlog"]))
+        let iceboxColumn = makeIssue(
+            number: 3, workflow: WorkflowMetadata(labels: ["later"], projectStatuses: ["🧊 Icebox"]))
+        let onHold = makeIssue(number: 4, workflow: WorkflowMetadata(labels: ["On-Hold"]))
+        let lookalikes = makeIssue(
+            number: 5,
+            workflow: WorkflowMetadata(labels: ["backlog-cleanup", "Translater"], projectStatuses: ["Ready"]))
+
+        let ranked = await Task.detached {
+            self.prioritizer.rank(
+                items: [backlogLabel, iceboxColumn, onHold, lookalikes, active],
+                context: self.context(),
+                policy: .balanced
+            )
+        }.value
+        let byID = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0) })
+        func parked(_ item: TaskItem) -> ScoreComponent? {
+            byID[item.canonicalID]?.components.first { $0.signalID == "mod.parked" }
+        }
+
+        #expect(parked(active) == nil)
+        #expect(parked(lookalikes) == nil)
+        #expect(parked(backlogLabel)?.explanation == "Parked: status: Backlog")
+        #expect(parked(iceboxColumn)?.explanation == "Parked: 🧊 Icebox")
+        #expect(parked(onHold)?.delta == -30)
+        #expect(abs(byID[active.canonicalID]!.finalScore - byID[backlogLabel.canonicalID]!.finalScore - 30) < 0.01)
+        #expect(Set(ranked.prefix(2).map(\.id)) == [active.canonicalID, lookalikes.canonicalID])
     }
 }

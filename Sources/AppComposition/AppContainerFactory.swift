@@ -26,7 +26,11 @@ package enum AppContainerFactory {
             appVersion: configuration.appVersion,
             traceHandler: traceHandler
         )
-        let syncClient = GitHubSyncClient(executor: executor, now: dependencies.now)
+        let syncClient = GitHubSyncClient(
+            executor: executor,
+            now: dependencies.now,
+            grantedScopes: { (try? await tokenStore.loadSession())?.scopes ?? [] }
+        )
         let actionClient = GitHubActionClient(executor: executor, now: dependencies.now)
 
         return AppContainer(

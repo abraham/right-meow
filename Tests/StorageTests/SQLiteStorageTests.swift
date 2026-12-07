@@ -416,7 +416,7 @@ struct SQLiteStorageTests {
         )
     }
 
-    @Test("GitHubCacheDatabase persists IssueMetadata and preserves it across notification-only updates")
+    @Test("GitHubCacheDatabase persists IssueMetadata and WorkflowMetadata across notification-only updates")
     func issueMetadataPersistenceAndPreservation() async throws {
         let db = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
         let scope = WorkspaceScope.personal(ownerLogin: "abraham")
@@ -427,6 +427,7 @@ struct SQLiteStorageTests {
             issueType: "Epic",
             ancestorIssueIDs: [TaskCanonicalID("issue:abraham/right-meow#1")]
         )
+        let workflow = WorkflowMetadata(labels: ["epic", "status: backlog"], projectStatuses: ["Backlog"])
         let issue = TaskItem(
             canonicalID: TaskCanonicalID("issue:abraham/right-meow#77"),
             repoOwner: "abraham",
@@ -438,7 +439,8 @@ struct SQLiteStorageTests {
             authorLogin: "abraham",
             sources: [.assignedIssue],
             updatedAt: now,
-            issueMetadata: metadata
+            issueMetadata: metadata,
+            workflow: workflow
         )
         try await db.applySourceSync(
             accountLogin: "abraham",
@@ -474,6 +476,7 @@ struct SQLiteStorageTests {
 
         let loadedAfterNotif = try await db.loadWorkspaceSnapshot(scope: scope).items.first
         #expect(loadedAfterNotif?.issueMetadata == metadata)
+        #expect(loadedAfterNotif?.workflow == workflow)
 
         // Fresh GraphQL sync removing the epic label overwrites stored IssueMetadata.
         let updatedMetadata = IssueMetadata(labels: [], issueType: "Task", ancestorIssueIDs: [])
@@ -488,7 +491,8 @@ struct SQLiteStorageTests {
             authorLogin: "abraham",
             sources: [.assignedIssue],
             updatedAt: now.addingTimeInterval(60),
-            issueMetadata: updatedMetadata
+            issueMetadata: updatedMetadata,
+            workflow: WorkflowMetadata(labels: [], projectStatuses: ["In progress"])
         )
         try await db.applySourceSync(
             accountLogin: "abraham",
@@ -501,5 +505,6 @@ struct SQLiteStorageTests {
 
         let loadedAfterUpdate = try await db.loadWorkspaceSnapshot(scope: scope).items.first
         #expect(loadedAfterUpdate?.issueMetadata == updatedMetadata)
+        #expect(loadedAfterUpdate?.workflow == WorkflowMetadata(labels: [], projectStatuses: ["In progress"]))
     }
 }

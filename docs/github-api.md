@@ -70,7 +70,7 @@ Requests to `github.com/login/...` send `Accept: application/json` and `Content-
 
 | Purpose | Method & Endpoint | Key Parameters / Notes |
 | :--- | :--- | :--- |
-| **Start Device Flow** | `POST https://github.com/login/device/code` | `client_id`, `scope=repo notifications read:org`. Returns `device_code`, `user_code`, `verification_uri`, `expires_in`, `interval`. |
+| **Start Device Flow** | `POST https://github.com/login/device/code` | `client_id`, `scope=repo notifications read:org read:project`. Returns `device_code`, `user_code`, `verification_uri`, `expires_in`, `interval`. |
 | **Poll Device Token** | `POST https://github.com/login/oauth/access_token` | `client_id`, `device_code`, `grant_type=urn:ietf:params:oauth:grant-type:device_code`. Handle `authorization_pending`, `slow_down` (add `+5s` to poll interval), `expired_token`, `access_denied`. |
 | **Authenticated User** | `GET /user` | Verifies token validity, fetches `login`, `id`, `name`, `avatar_url`, and records `X-OAuth-Scopes` header. |
 | **List Organizations** | `GET /user/orgs?per_page=100` | Paginated via `Link` header. Feeds the header Workspace Switcher alongside `Personal (<user.login>)`. |
@@ -103,8 +103,10 @@ Each workspace refresh runs **3 independent concurrent source groups** (`async l
   - `commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`
   - `reviewThreads(first: 20) { nodes { isResolved } }`
   - `comments(last: 1) { nodes { author { login __typename } updatedAt bodyText } }`
+  - `labels(first: 20) { nodes { name } }` and, with `read:project`, the Projects (v2) Status column (see below)
 - **Inline `Issue` Fields Fetched:**
-  - `number`, `title`, `url`, `state`, `updatedAt`, `repository { name owner { login } }`, `author { login __typename }`, `issueType { name }`, `labels(first: 20) { nodes { name } }`, nested `parent { number repository { name owner { login } } }` chain (up to 7 ancestors), `comments(last: 1) { nodes { author { login __typename } updatedAt } }`
+  - `number`, `title`, `url`, `state`, `updatedAt`, `repository { name owner { login } }`, `author { login __typename }`, `issueType { name }`, `labels(first: 20) { nodes { name } }`, nested `parent { number repository { name owner { login } } }` chain (up to 7 ancestors), `comments(last: 1) { nodes { author { login __typename } updatedAt } }`, and with `read:project` the Projects (v2) Status column
+- **Projects (v2) Status column:** `projectItems(first: 10, includeArchived: false) { nodes { status: fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } } } }`, mapped with labels into `TaskItem.workflow` for the `mod.parked` dampener. It is requested **only when the stored session's scopes include `read:project` (or `project`)**. `projectItems` is non-null, so querying it without the scope makes GitHub null the whole issue/PR node. Tokens granted before `read:project` was added keep syncing with labels only until the user signs in again.
 - **Rate Limit Introspection:** Include `rateLimit { cost remaining resetAt }` in every GraphQL query.
 - **Lazy `mergeable == UNKNOWN` Handling:** GitHub computes PR mergeability asynchronously on first read; map `UNKNOWN` to `SignalAvailability.unknown(reason: "computing")` (never treat as a merge conflict) and re-check once if the PR becomes the focused #1 task.
 

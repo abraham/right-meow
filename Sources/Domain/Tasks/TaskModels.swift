@@ -133,6 +133,18 @@ package enum CopilotSessionState: String, Codable, Equatable, Sendable {
     case unknown
 }
 
+/// Board signals shared by issues and PRs: labels and GitHub Projects (v2) `Status` column values.
+/// `projectStatuses` stays empty when the token can't read projects.
+package struct WorkflowMetadata: Equatable, Sendable {
+    package let labels: [String]
+    package let projectStatuses: [String]
+
+    package init(labels: [String] = [], projectStatuses: [String] = []) {
+        self.labels = labels
+        self.projectStatuses = projectStatuses
+    }
+}
+
 package struct TaskItem: Identifiable, Equatable, Sendable {
     package var id: TaskCanonicalID { canonicalID }
     package let canonicalID: TaskCanonicalID
@@ -151,6 +163,7 @@ package struct TaskItem: Identifiable, Equatable, Sendable {
     package let lastActivityByCurrentUser: Bool
     package let prHealth: PRHealth?
     package let issueMetadata: IssueMetadata?
+    package let workflow: WorkflowMetadata?
     package let copilotState: CopilotSessionState?
     package let linkedPRNumber: Int?
     package let linkedIssueNumber: Int?
@@ -174,6 +187,7 @@ package struct TaskItem: Identifiable, Equatable, Sendable {
         lastActivityByCurrentUser: Bool = false,
         prHealth: PRHealth? = nil,
         issueMetadata: IssueMetadata? = nil,
+        workflow: WorkflowMetadata? = nil,
         copilotState: CopilotSessionState? = nil,
         linkedPRNumber: Int? = nil,
         linkedIssueNumber: Int? = nil,
@@ -196,6 +210,7 @@ package struct TaskItem: Identifiable, Equatable, Sendable {
         self.lastActivityByCurrentUser = lastActivityByCurrentUser
         self.prHealth = prHealth
         self.issueMetadata = issueMetadata
+        self.workflow = workflow
         self.copilotState = copilotState
         self.linkedPRNumber = linkedPRNumber
         self.linkedIssueNumber = linkedIssueNumber

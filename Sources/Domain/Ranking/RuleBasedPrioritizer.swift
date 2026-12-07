@@ -6,6 +6,9 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
     private static let secondaryScale: Double = 0.35
     private static let secondaryCap: Double = 35.0
     private static let epicSubIssueBoost: Double = 10.0
+    private static let parkedPenalty: Double = -30.0
+    /// Kanban labels and project columns that mean "not now", in `normalizedWorkflowTerm` form.
+    private static let parkedTerms: Set<String> = ["backlog", "icebox", "someday", "later", "onhold"]
     private static let minTimeAdjustment: Double = -15.0
     private static let maxTimeAdjustment: Double = 18.0
 
@@ -458,6 +461,21 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         return EvaluatedTask(rankedTask: ranked, primarySignalScore: primaryScore)
     }
 
+    /// First project status or label marking the task as parked, e.g. `Backlog`, `status: on-hold`, `🧊 Icebox`.
+    /// Values are split on `:` and `/`, and a segment matches when its letters and digits equal a parked term.
+    static func parkedMarker(in workflow: WorkflowMetadata?) -> String? {
+        guard let workflow else { return nil }
+        return (workflow.projectStatuses + workflow.labels).first { value in
+            value.split(whereSeparator: { $0 == ":" || $0 == "/" }).contains { segment in
+                parkedTerms.contains(normalizedWorkflowTerm(segment))
+            }
+        }
+    }
+
+    private static func normalizedWorkflowTerm(_ text: Substring) -> String {
+        String(String.UnicodeScalarView(text.lowercased().unicodeScalars.filter(CharacterSet.alphanumerics.contains)))
+    }
+
     private func evaluateModifiers(
         item: TaskItem,
         context: RankingContext,
@@ -530,6 +548,17 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
                     signalID: "mod.draft_pr",
                     delta: -35,
                     explanation: "Draft PR",
+                    category: .modifier
+                ))
+        }
+
+        // Parked-work dampener (-30): a label or project column such as Backlog, Icebox, or On hold
+        if let marker = Self.parkedMarker(in: item.workflow) {
+            result.append(
+                ScoreComponent(
+                    signalID: "mod.parked",
+                    delta: Self.parkedPenalty,
+                    explanation: "Parked: \(marker)",
                     category: .modifier
                 ))
         }

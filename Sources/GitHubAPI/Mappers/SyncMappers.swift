@@ -107,6 +107,7 @@ enum SyncMappers {
         }
 
         let prHealth: PRHealth? = isPR ? mapPRHealth(from: node) : nil
+        let issueMetadata: IssueMetadata? = isPR ? nil : mapIssueMetadata(from: node)
 
         return TaskItem(
             canonicalID: canonicalID,
@@ -123,7 +124,29 @@ enum SyncMappers {
             updatedAt: updatedAt,
             lastHumanActivityAt: lastHumanActivityAt,
             lastActivityByCurrentUser: lastActivityByCurrentUser,
-            prHealth: prHealth
+            prHealth: prHealth,
+            issueMetadata: issueMetadata
+        )
+    }
+
+    private static func mapIssueMetadata(from node: WorkNodeDTO) -> IssueMetadata {
+        let labels = node.labels?.nodes.compactMap { $0?.name } ?? []
+        let issueType = node.issueType?.name
+        var ancestors: [TaskCanonicalID] = []
+        var seen: Set<TaskCanonicalID> = []
+        var current = node.parent
+        while let parent = current {
+            let ownerLower = parent.repository.owner.login.lowercased()
+            let repoLower = parent.repository.name.lowercased()
+            let id = TaskCanonicalID("issue:\(ownerLower)/\(repoLower)#\(parent.number)")
+            guard seen.insert(id).inserted else { break }
+            ancestors.append(id)
+            current = parent.parent
+        }
+        return IssueMetadata(
+            labels: labels,
+            issueType: issueType,
+            ancestorIssueIDs: ancestors
         )
     }
 

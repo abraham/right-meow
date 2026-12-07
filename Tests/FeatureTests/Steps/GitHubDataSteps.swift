@@ -14,6 +14,41 @@ enum GitHubDataSteps {
             )
         }
 
+        registry.register(
+            #""([^"]+)" contains an open assigned epic issue #(\d+) "([^"]+)" with (label|type) "([^"]+)""#
+        ) {
+            world, match in
+            let (owner, repo) = AuthSteps.defaultRepo(for: match[0])
+            let num = Int(match[1])!
+            let isLabel = match[3] == "label"
+            await world.transport.addAssignedIssueNode(
+                FixtureBuilder.graphQLIssueNode(
+                    owner: owner,
+                    repo: repo,
+                    number: num,
+                    title: match[2],
+                    labels: isLabel ? [match[4]] : [],
+                    issueType: isLabel ? nil : match[4]
+                )
+            )
+        }
+
+        registry.register(#""([^"]+)" contains an open assigned sub-issue #(\d+) "([^"]+)" under issue #(\d+)"#) {
+            world, match in
+            let (owner, repo) = AuthSteps.defaultRepo(for: match[0])
+            let num = Int(match[1])!
+            let parentNum = Int(match[3])!
+            await world.transport.addAssignedIssueNode(
+                FixtureBuilder.graphQLIssueNode(
+                    owner: owner,
+                    repo: repo,
+                    number: num,
+                    title: match[2],
+                    parentChain: [(owner: owner, repo: repo, number: parentNum)]
+                )
+            )
+        }
+
         registry.register(#"organization "([^"]+)" contains an open assigned issue #(\d+) "([^"]+)""#) { world, match in
             let owner = match[0]
             let num = Int(match[1])!

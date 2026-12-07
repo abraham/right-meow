@@ -5,6 +5,7 @@ import Foundation
 package struct RuleBasedPrioritizer: TaskPrioritizing {
     private static let secondaryScale: Double = 0.35
     private static let secondaryCap: Double = 35.0
+    private static let epicSubIssueBoost: Double = 10.0
     private static let minTimeAdjustment: Double = -15.0
     private static let maxTimeAdjustment: Double = 18.0
 
@@ -22,15 +23,59 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         assertNotMainThread()
 
         let deduplicated = deduplicator.deduplicate(items)
+        let epicHierarchy = buildEpicHierarchy(from: deduplicated, scope: context.scope)
         let eligible = deduplicated.filter { isEligible($0, context: context, policy: policy) }
 
         let evaluated = eligible.map { item in
-            evaluate(item, context: context, policy: policy)
+            evaluate(item, context: context, policy: policy, epicHierarchy: epicHierarchy)
         }
 
         return evaluated.sorted { lhs, rhs in
             compare(lhs, rhs)
         }.map(\.rankedTask)
+    }
+
+    private struct EpicHierarchyIndex {
+        let assignedEpicKeys: Set<String>
+        let ancestorsByIssueKey: [String: [String]]
+
+        func isSubIssueOfAssignedEpic(_ item: TaskItem) -> Bool {
+            guard item.kind == .issue, item.isOpen, !assignedEpicKeys.isEmpty else { return false }
+            let selfKey = item.canonicalID.rawValue.lowercased()
+            var visited: Set<String> = [selfKey]
+            var queue: [String] = ancestorsByIssueKey[selfKey] ?? []
+            var index = 0
+            while index < queue.count {
+                let ancestorKey = queue[index]
+                index += 1
+                guard visited.insert(ancestorKey).inserted else { continue }
+                if assignedEpicKeys.contains(ancestorKey) {
+                    return true
+                }
+                if let higherAncestors = ancestorsByIssueKey[ancestorKey] {
+                    queue.append(contentsOf: higherAncestors)
+                }
+            }
+            return false
+        }
+    }
+
+    /// Indexes open assigned epics and issue ancestor chains within the active workspace scope
+    /// prior to snooze/skip filtering so snoozing or skipping an epic still boosts its sub-issues.
+    private func buildEpicHierarchy(from items: [TaskItem], scope: WorkspaceScope) -> EpicHierarchyIndex {
+        var assignedEpicKeys: Set<String> = []
+        var ancestorsByIssueKey: [String: [String]] = [:]
+
+        for item in items where item.kind == .issue && scope.matches(repoOwner: item.repoOwner) {
+            let key = item.canonicalID.rawValue.lowercased()
+            if item.isOpen, item.sources.contains(.assignedIssue), item.issueMetadata?.isEpic == true {
+                assignedEpicKeys.insert(key)
+            }
+            if let ancestors = item.issueMetadata?.ancestorIssueIDs, !ancestors.isEmpty {
+                ancestorsByIssueKey[key] = ancestors.map { $0.rawValue.lowercased() }
+            }
+        }
+        return EpicHierarchyIndex(assignedEpicKeys: assignedEpicKeys, ancestorsByIssueKey: ancestorsByIssueKey)
     }
 
     // MARK: - Stage 3: Eligibility Gate
@@ -83,7 +128,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
     private func evaluate(
         _ item: TaskItem,
         context: RankingContext,
-        policy: RankingPolicy
+        policy: RankingPolicy,
+        epicHierarchy: EpicHierarchyIndex
     ) -> EvaluatedTask {
         let isUserPR = isAuthoredOrAssignedPR(item, currentUserLogin: context.currentUserLogin)
         let isDraft = item.prHealth?.isDraft ?? false
@@ -320,6 +366,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         let boundedSecondary = min(rawSecondary, Self.secondaryCap)
 
         // Modifiers & dampeners (§6.2)
+        let isEpicSubIssue = epicHierarchy.isSubIssueOfAssignedEpic(item)
         let modifiers = evaluateModifiers(
             item: item,
             context: context,
@@ -327,7 +374,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             hasDirectReview: hasDirectReview,
             hasTeamReview: hasTeamReview,
             matchedPRBlocker: matchedPRBlocker,
-            matchedReadyToMerge: matchedReadyToMerge
+            matchedReadyToMerge: matchedReadyToMerge,
+            isEpicSubIssue: isEpicSubIssue
         )
         let modifiersSum = modifiers.reduce(0) { $0 + $1.delta }
         components.append(contentsOf: modifiers)
@@ -345,10 +393,28 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
 
         let totalScore = primaryScore + boundedSecondary + modifiersSum + timeComponent.delta
 
-        // Top 1–3 concise UI RankingReasons ordered by signal impact.
-        var reasons = signals.prefix(3).map {
-            RankingReason(badgeText: $0.badgeText, severity: $0.severity, signalID: $0.signalID)
+        // Top 1–3 concise UI RankingReasons ordered by impact.
+        var reasonCandidates: [(reason: RankingReason, impact: Double)] = signals.enumerated().map { idx, signal in
+            let impact = idx == 0 ? signal.weight : signal.weight * Self.secondaryScale
+            return (
+                RankingReason(badgeText: signal.badgeText, severity: signal.severity, signalID: signal.signalID),
+                impact
+            )
         }
+        if isEpicSubIssue {
+            reasonCandidates.append(
+                (
+                    RankingReason(badgeText: "Epic sub-issue", severity: .normal, signalID: "mod.epic_sub_issue"),
+                    Self.epicSubIssueBoost
+                ))
+        }
+        reasonCandidates.sort { lhs, rhs in
+            if abs(lhs.impact - rhs.impact) > 0.001 {
+                return lhs.impact > rhs.impact
+            }
+            return lhs.reason.signalID < rhs.reason.signalID
+        }
+        var reasons = reasonCandidates.prefix(3).map(\.reason)
         if reasons.isEmpty {
             reasons = [RankingReason(badgeText: "Needs attention", severity: .info, signalID: "fallback.open")]
         }
@@ -370,7 +436,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         hasDirectReview: Bool,
         hasTeamReview: Bool,
         matchedPRBlocker: Bool,
-        matchedReadyToMerge: Bool
+        matchedReadyToMerge: Bool,
+        isEpicSubIssue: Bool
     ) -> [ScoreComponent] {
         var result: [ScoreComponent] = []
 
@@ -412,6 +479,17 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
                     signalID: "mod.small_pr_quick_win",
                     delta: 8,
                     explanation: "Quick small PR review",
+                    category: .modifier
+                ))
+        }
+
+        // 4. Sub-issue of an open epic assigned to the user (+10)
+        if isEpicSubIssue {
+            result.append(
+                ScoreComponent(
+                    signalID: "mod.epic_sub_issue",
+                    delta: Self.epicSubIssueBoost,
+                    explanation: "Sub-issue of assigned epic",
                     category: .modifier
                 ))
         }

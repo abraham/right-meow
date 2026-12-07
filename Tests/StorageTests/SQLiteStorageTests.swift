@@ -380,4 +380,91 @@ struct SQLiteStorageTests {
             updatedAt: now
         )
     }
+
+    @Test("GitHubCacheDatabase persists IssueMetadata and preserves it across notification-only updates")
+    func issueMetadataPersistenceAndPreservation() async throws {
+        let db = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let scope = WorkspaceScope.personal(ownerLogin: "abraham")
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let metadata = IssueMetadata(
+            labels: ["epic"],
+            issueType: "Epic",
+            ancestorIssueIDs: [TaskCanonicalID("issue:abraham/right-meow#1")]
+        )
+        let issue = TaskItem(
+            canonicalID: TaskCanonicalID("issue:abraham/right-meow#77"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .issue,
+            number: 77,
+            title: "Sub-epic",
+            url: URL(string: "https://github.com/abraham/right-meow/issues/77")!,
+            authorLogin: "abraham",
+            sources: [.assignedIssue],
+            updatedAt: now,
+            issueMetadata: metadata
+        )
+        try await db.applySourceSync(
+            accountLogin: "abraham",
+            scope: scope,
+            sourceKind: .assignedIssue,
+            items: [issue],
+            syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now, isTruncated: false)
+        )
+
+        // Notification sync without issueMetadata must preserve stored IssueMetadata.
+        let notifUpdate = TaskItem(
+            canonicalID: issue.canonicalID,
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .issue,
+            number: 77,
+            title: "Sub-epic",
+            url: issue.url,
+            authorLogin: "github",
+            sources: [.unreadNotification(reason: .comment)],
+            updatedAt: now.addingTimeInterval(30),
+            issueMetadata: nil,
+            notificationThreadID: "thread-77"
+        )
+        try await db.applySourceSync(
+            accountLogin: "abraham",
+            scope: scope,
+            sourceKind: .notifications,
+            items: [notifUpdate],
+            syncMeta: SourceSyncMetadata(
+                attemptedAt: now.addingTimeInterval(30), succeededAt: now.addingTimeInterval(30))
+        )
+
+        let loadedAfterNotif = try await db.loadWorkspaceSnapshot(scope: scope).items.first
+        #expect(loadedAfterNotif?.issueMetadata == metadata)
+
+        // Fresh GraphQL sync removing the epic label overwrites stored IssueMetadata.
+        let updatedMetadata = IssueMetadata(labels: [], issueType: "Task", ancestorIssueIDs: [])
+        let updatedIssue = TaskItem(
+            canonicalID: issue.canonicalID,
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .issue,
+            number: 77,
+            title: "Sub-epic",
+            url: issue.url,
+            authorLogin: "abraham",
+            sources: [.assignedIssue],
+            updatedAt: now.addingTimeInterval(60),
+            issueMetadata: updatedMetadata
+        )
+        try await db.applySourceSync(
+            accountLogin: "abraham",
+            scope: scope,
+            sourceKind: .assignedIssue,
+            items: [updatedIssue],
+            syncMeta: SourceSyncMetadata(
+                attemptedAt: now.addingTimeInterval(60), succeededAt: now.addingTimeInterval(60))
+        )
+
+        let loadedAfterUpdate = try await db.loadWorkspaceSnapshot(scope: scope).items.first
+        #expect(loadedAfterUpdate?.issueMetadata == updatedMetadata)
+    }
 }

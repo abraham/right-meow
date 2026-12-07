@@ -75,21 +75,38 @@ package enum FixtureBuilder {
         number: Int,
         title: String,
         author: String = "sara",
+        labels: [String] = [],
+        issueType: String? = nil,
+        parentChain: [(owner: String, repo: String, number: Int)] = [],
         updatedAt: String = "2026-12-06T11:50:00Z"
     ) -> String {
-        """
-        {
-          "__typename": "Issue",
-          "number": \(number),
-          "title": "\(escape(title))",
-          "url": "https://github.com/\(owner)/\(repo)/issues/\(number)",
-          "state": "OPEN",
-          "updatedAt": "\(updatedAt)",
-          "repository": { "name": "\(repo)", "owner": { "login": "\(owner)" } },
-          "author": { "login": "\(author)", "__typename": "User" },
-          "comments": { "nodes": [] }
-        }
-        """
+        let labelNodes = labels.map { #"{ "name": ""# + escape($0) + #"" }"# }.joined(separator: ",")
+        let issueTypeJSON = issueType.map { #"{ "name": ""# + escape($0) + #"" }"# } ?? "null"
+        let parentJSON = buildParentJSON(parentChain)
+        return """
+            {
+              "__typename": "Issue",
+              "number": \(number),
+              "title": "\(escape(title))",
+              "url": "https://github.com/\(owner)/\(repo)/issues/\(number)",
+              "state": "OPEN",
+              "updatedAt": "\(updatedAt)",
+              "repository": { "name": "\(repo)", "owner": { "login": "\(owner)" } },
+              "author": { "login": "\(author)", "__typename": "User" },
+              "issueType": \(issueTypeJSON),
+              "labels": { "nodes": [\(labelNodes)] },
+              "parent": \(parentJSON),
+              "comments": { "nodes": [] }
+            }
+            """
+    }
+
+    private static func buildParentJSON(_ chain: [(owner: String, repo: String, number: Int)]) -> String {
+        guard let first = chain.first else { return "null" }
+        let rest = buildParentJSON(Array(chain.dropFirst()))
+        return """
+            { "number": \(first.number), "repository": { "name": "\(first.repo)", "owner": { "login": "\(first.owner)" } }, "parent": \(rest) }
+            """
     }
 
     package static func workspaceWorkGraphQLJSON(

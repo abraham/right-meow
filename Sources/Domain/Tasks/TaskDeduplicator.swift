@@ -107,6 +107,7 @@ package struct TaskDeduplicator: Sendable {
             lastHumanActivityAt: item.lastHumanActivityAt,
             lastActivityByCurrentUser: item.lastActivityByCurrentUser,
             prHealth: item.prHealth,
+            issueMetadata: resolvedKind == .issue ? item.issueMetadata : nil,
             copilotState: item.copilotState,
             linkedPRNumber: item.linkedPRNumber,
             linkedIssueNumber: item.linkedIssueNumber,
@@ -128,6 +129,10 @@ package struct TaskDeduplicator: Sendable {
         let title = pickBestTitle(lhs, rhs)
         let isOpen = pickBestIsOpen(lhs, rhs)
         let prHealth = mergePRHealth(lhs.prHealth, lhsDate: lhs.updatedAt, rhs.prHealth, rhsDate: rhs.updatedAt)
+        let issueMetadata: IssueMetadata? =
+            resolvedKind == .issue
+            ? mergeIssueMetadata(lhs.issueMetadata, lhsDate: lhs.updatedAt, rhs.issueMetadata, rhsDate: rhs.updatedAt)
+            : nil
         let copilotState = pickHigherPriorityCopilotState(lhs.copilotState, rhs.copilotState)
 
         let lastHumanActivityAt = [lhs.lastHumanActivityAt, rhs.lastHumanActivityAt].compactMap { $0 }.max()
@@ -149,6 +154,7 @@ package struct TaskDeduplicator: Sendable {
             lastHumanActivityAt: lastHumanActivityAt,
             lastActivityByCurrentUser: lastActivityByCurrentUser,
             prHealth: prHealth,
+            issueMetadata: issueMetadata,
             copilotState: copilotState,
             linkedPRNumber: lhs.linkedPRNumber ?? rhs.linkedPRNumber,
             linkedIssueNumber: lhs.linkedIssueNumber ?? rhs.linkedIssueNumber,
@@ -176,6 +182,7 @@ package struct TaskDeduplicator: Sendable {
     private func isNotificationOnlyOrigin(_ item: TaskItem) -> Bool {
         item.authorLogin.caseInsensitiveCompare("github") == .orderedSame
             && item.prHealth == nil
+            && item.issueMetadata == nil
             && item.copilotState == nil
     }
 
@@ -313,6 +320,34 @@ package struct TaskDeduplicator: Sendable {
         case (.unknown, .known): return rhs
         case (.known, .known), (.unknown, .unknown):
             return preferRight ? rhs : lhs
+        }
+    }
+
+    private func mergeIssueMetadata(
+        _ lhs: IssueMetadata?,
+        lhsDate: Date,
+        _ rhs: IssueMetadata?,
+        rhsDate: Date
+    ) -> IssueMetadata? {
+        switch (lhs, rhs) {
+        case (nil, nil):
+            return nil
+        case (let l?, nil):
+            return l
+        case (nil, let r?):
+            return r
+        case (let l?, let r?):
+            if lhsDate != rhsDate {
+                return rhsDate > lhsDate ? r : l
+            }
+            let lRichness = (l.ancestorIssueIDs.count, l.issueType != nil ? 1 : 0, l.labels.count)
+            let rRichness = (r.ancestorIssueIDs.count, r.issueType != nil ? 1 : 0, r.labels.count)
+            if lRichness != rRichness {
+                return lRichness > rRichness ? l : r
+            }
+            let lKey = (l.issueType ?? "") + "|" + l.labels.joined(separator: ",")
+            let rKey = (r.issueType ?? "") + "|" + r.labels.joined(separator: ",")
+            return lKey <= rKey ? l : r
         }
     }
 

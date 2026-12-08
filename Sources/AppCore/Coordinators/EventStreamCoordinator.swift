@@ -336,55 +336,61 @@ package actor EventStreamCoordinator {
     }
 
     private func reconcileActiveStreams() async {
-        guard canRunStreams, availability == .available else { return }
+        while canRunStreams, availability == .available {
+            let desiredByID = Dictionary(uniqueKeysWithValues: desiredTargets.map { ($0.id, $0) })
 
-        let desiredByID = Dictionary(uniqueKeysWithValues: desiredTargets.map { ($0.id, $0) })
-
-        // 1. Cancel evicted streams first (closing SSE sockets before any LRU subscription DELETE).
-        var evictedTasks: [Task<Void, Never>] = []
-        for id in Array(activeStreams.keys) where desiredByID[id] == nil {
-            if let entry = activeStreams.removeValue(forKey: id) {
-                entry.task.cancel()
-                evictedTasks.append(entry.task)
-            }
-            debounceTasks.removeValue(forKey: id)?.cancel()
-        }
-        for task in evictedTasks {
-            await task.value
-        }
-
-        // 2. Update metadata on kept streams or launch new supervision loops for newly targeted PRs.
-        let timestamp = now()
-        for target in desiredTargets {
-            if var existing = activeStreams[target.id] {
-                existing.target = target
-                existing.state = ActiveEventStream(
-                    id: target.id,
-                    repositoryFullName: target.repositoryFullName,
-                    prNumber: target.prNumber,
-                    title: target.title,
-                    url: target.url,
-                    subscriptionID: existing.state.subscriptionID,
-                    eventTypes: existing.state.eventTypes,
-                    connectionState: existing.state.connectionState,
-                    connectedAt: existing.state.connectedAt,
-                    expiresAt: existing.state.expiresAt,
-                    lastEventAt: existing.state.lastEventAt,
-                    lastEventType: existing.state.lastEventType,
-                    isFocusedTask: target.isFocusedTask
-                )
-                activeStreams[target.id] = existing
-                if var cached = cachedSubscriptions[target.id] {
-                    cached.lastUsedAt = timestamp
-                    cachedSubscriptions[target.id] = cached
+            // 1. Cancel evicted streams first (closing SSE sockets before any LRU subscription DELETE).
+            var evictedTasks: [Task<Void, Never>] = []
+            for id in Array(activeStreams.keys) where desiredByID[id] == nil {
+                if let entry = activeStreams.removeValue(forKey: id) {
+                    entry.task.cancel()
+                    evictedTasks.append(entry.task)
                 }
-            } else {
-                startStream(for: target)
+                debounceTasks.removeValue(forKey: id)?.cancel()
             }
-        }
+            if !evictedTasks.isEmpty {
+                for task in evictedTasks {
+                    await task.value
+                }
+                // Re-validate `canRunStreams`, `availability`, and `desiredTargets` after suspension
+                // so a pause, sign-out, or newer target list arriving mid-eviction is honored.
+                continue
+            }
 
-        // 3. Enforce LRU cap on cached inactive subscriptions to protect the shared 100-subscription quota.
-        evictLRUInactiveSubscriptions()
+            // 2. Update metadata on kept streams or launch new supervision loops for newly targeted PRs.
+            let timestamp = now()
+            for target in desiredTargets {
+                if var existing = activeStreams[target.id] {
+                    existing.target = target
+                    existing.state = ActiveEventStream(
+                        id: target.id,
+                        repositoryFullName: target.repositoryFullName,
+                        prNumber: target.prNumber,
+                        title: target.title,
+                        url: target.url,
+                        subscriptionID: existing.state.subscriptionID,
+                        eventTypes: existing.state.eventTypes,
+                        connectionState: existing.state.connectionState,
+                        connectedAt: existing.state.connectedAt,
+                        expiresAt: existing.state.expiresAt,
+                        lastEventAt: existing.state.lastEventAt,
+                        lastEventType: existing.state.lastEventType,
+                        isFocusedTask: target.isFocusedTask
+                    )
+                    activeStreams[target.id] = existing
+                    if var cached = cachedSubscriptions[target.id] {
+                        cached.lastUsedAt = timestamp
+                        cachedSubscriptions[target.id] = cached
+                    }
+                } else {
+                    startStream(for: target)
+                }
+            }
+
+            // 3. Enforce LRU cap on cached inactive subscriptions to protect the shared 100-subscription quota.
+            evictLRUInactiveSubscriptions()
+            return
+        }
     }
 
     private func startStream(for target: StreamTarget) {

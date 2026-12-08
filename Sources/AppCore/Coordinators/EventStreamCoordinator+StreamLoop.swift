@@ -14,6 +14,7 @@ extension EventStreamCoordinator {
         assertNotMainThread()
         var reconnectDelay = Self.minReconnectDelaySeconds
         var attempt = 0
+        var consecutiveExpirations = 0
         var resubscribedThisCycle = false
         var needsCatchUpRefresh = false
 
@@ -96,11 +97,12 @@ extension EventStreamCoordinator {
                     return
                 }
             } catch let apiError as GitHubAPIError {
-                if case .unauthorized = apiError {
+                switch apiError {
+                case .unauthorized:
                     await handleUnauthorizedFromStream(callingGeneration: generation)
                     return
-                }
-                if case .network = apiError {
+
+                case .network:
                     attempt += 1
                     let wait = computeBackoff(baseDelay: reconnectDelay, retryAfter: nil)
                     await markStreamReconnecting(
@@ -113,13 +115,32 @@ extension EventStreamCoordinator {
                     reconnectDelay = min(reconnectDelay * 2, Self.maxReconnectDelaySeconds)
                     needsCatchUpRefresh = true
                     continue
+
+                case .rateLimited(_, let resetAt, _):
+                    attempt += 1
+                    let wait = computeBackoff(
+                        baseDelay: reconnectDelay,
+                        retryAfter: rateLimitRetryAfter(resetAt: resetAt)
+                    )
+                    await markStreamReconnecting(
+                        for: target.id,
+                        generation: generation,
+                        attempt: attempt,
+                        nextRetryAt: now().addingTimeInterval(wait)
+                    )
+                    guard await sleepForBackoff(wait) else { return }
+                    reconnectDelay = min(reconnectDelay * 2, Self.maxReconnectDelaySeconds)
+                    needsCatchUpRefresh = true
+                    continue
+
+                default:
+                    await markStreamFailed(
+                        for: target.id,
+                        generation: generation,
+                        message: apiError.localizedDescription
+                    )
+                    return
                 }
-                await markStreamFailed(
-                    for: target.id,
-                    generation: generation,
-                    message: apiError.localizedDescription
-                )
-                return
             } catch {
                 attempt += 1
                 let wait = computeBackoff(baseDelay: reconnectDelay, retryAfter: nil)
@@ -155,6 +176,7 @@ extension EventStreamCoordinator {
 
             if outcome.deliveredActivity {
                 reconnectDelay = Self.minReconnectDelaySeconds
+                consecutiveExpirations = 0
             }
 
             switch outcome.termination {
@@ -177,6 +199,21 @@ extension EventStreamCoordinator {
                     cachedSubscriptions.removeValue(forKey: target.id)
                     resubscribedThisCycle = true
                     needsCatchUpRefresh = true
+                    consecutiveExpirations += 1
+                    // First expiration after healthy activity resubscribes immediately;
+                    // repeated consecutive expirations back off to avoid hammering GitHub.
+                    if consecutiveExpirations > 1 {
+                        attempt += 1
+                        let wait = computeBackoff(baseDelay: reconnectDelay, retryAfter: nil)
+                        await markStreamReconnecting(
+                            for: target.id,
+                            generation: generation,
+                            attempt: attempt,
+                            nextRetryAt: now().addingTimeInterval(wait)
+                        )
+                        guard await sleepForBackoff(wait) else { return }
+                        reconnectDelay = min(reconnectDelay * 2, Self.maxReconnectDelaySeconds)
+                    }
                     continue
                 }
                 // `deleted`, `access_revoked`, or unknown terminal outcome: stop cleanly without recreating.
@@ -295,11 +332,12 @@ extension EventStreamCoordinator {
                     return .stop
                 }
             } catch let apiError as GitHubAPIError {
-                if case .unauthorized = apiError {
+                switch apiError {
+                case .unauthorized:
                     await handleUnauthorizedFromStream(callingGeneration: generation)
                     return .stop
-                }
-                if case .network = apiError {
+
+                case .network:
                     attempt += 1
                     let wait = computeBackoff(baseDelay: delay, retryAfter: nil)
                     await markStreamReconnecting(
@@ -311,13 +349,31 @@ extension EventStreamCoordinator {
                     guard await sleepForBackoff(wait) else { return .stop }
                     delay = min(delay * 2, Self.maxReconnectDelaySeconds)
                     continue
+
+                case .rateLimited(_, let resetAt, _):
+                    attempt += 1
+                    let wait = computeBackoff(
+                        baseDelay: delay,
+                        retryAfter: rateLimitRetryAfter(resetAt: resetAt)
+                    )
+                    await markStreamReconnecting(
+                        for: target.id,
+                        generation: generation,
+                        attempt: attempt,
+                        nextRetryAt: now().addingTimeInterval(wait)
+                    )
+                    guard await sleepForBackoff(wait) else { return .stop }
+                    delay = min(delay * 2, Self.maxReconnectDelaySeconds)
+                    continue
+
+                default:
+                    await markStreamFailed(
+                        for: target.id,
+                        generation: generation,
+                        message: apiError.localizedDescription
+                    )
+                    return .stop
                 }
-                await markStreamFailed(
-                    for: target.id,
-                    generation: generation,
-                    message: apiError.localizedDescription
-                )
-                return .stop
             } catch {
                 attempt += 1
                 let wait = computeBackoff(baseDelay: delay, retryAfter: nil)
@@ -372,7 +428,6 @@ extension EventStreamCoordinator {
                         await self?.handleIncomingEvent(event, target: target, generation: generation)
 
                     case .streamEnd(let end):
-                        delivered = true
                         return StreamConsumptionResult(deliveredActivity: delivered, termination: .streamEnd(end))
                     }
                 }
@@ -610,6 +665,11 @@ extension EventStreamCoordinator {
         await publishStateIfChanged()
     }
 
+    private func rateLimitRetryAfter(resetAt: Date?) -> TimeInterval? {
+        guard let resetAt else { return nil }
+        return max(resetAt.timeIntervalSince(now()), 0)
+    }
+
     private func computeBackoff(baseDelay: TimeInterval, retryAfter: TimeInterval?) -> TimeInterval {
         let base = max(baseDelay, retryAfter ?? 0)
         let jitter = max(jitterFactor(), 0)
@@ -655,6 +715,7 @@ private actor StreamIdleWatchdog {
     private let sleep: EventStreamCoordinator.SleepFunction
     private var onTimeout: (@Sendable () -> Void)?
     private var timerTask: Task<Void, Never>?
+    private var timerGeneration: UInt64 = 0
     private var timedOut = false
     private var stopped = false
 
@@ -675,6 +736,7 @@ private actor StreamIdleWatchdog {
 
     func stop() {
         stopped = true
+        timerGeneration &+= 1
         timerTask?.cancel()
         timerTask = nil
     }
@@ -683,7 +745,9 @@ private actor StreamIdleWatchdog {
 
     private func arm() {
         timerTask?.cancel()
+        timerGeneration &+= 1
         guard timeoutSeconds > 0, !stopped else { return }
+        let expectedGeneration = timerGeneration
         let delay = timeoutSeconds
         let sleepFn = sleep
         timerTask = Task.detached(priority: .utility) { [weak self] in
@@ -693,12 +757,12 @@ private actor StreamIdleWatchdog {
                 return
             }
             guard !Task.isCancelled else { return }
-            await self?.fireTimeout()
+            await self?.fireTimeout(expectedGeneration: expectedGeneration)
         }
     }
 
-    private func fireTimeout() {
-        guard !stopped else { return }
+    private func fireTimeout(expectedGeneration: UInt64) {
+        guard !stopped, timerGeneration == expectedGeneration else { return }
         timedOut = true
         onTimeout?()
     }

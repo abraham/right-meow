@@ -631,6 +631,261 @@ struct EventStreamCoordinatorTests {
         await container.shutdown()
         await prefs.resetToDefaults()
     }
+
+    @Test("reconcileActiveStreams re-checks pause state after awaiting evicted stream cancellation")
+    func reconcileReentrancyDoesNotStartStreamsWhilePaused() async {
+        let createEntered = SignalFlag()
+        let releaseCreate = SignalFlag()
+        let channels = StreamChannelHub()
+
+        let client = StubGitHubEventStreamClient(
+            availabilityHandler: { .available },
+            createHandler: { url, types in
+                if url.lastPathComponent == "1" {
+                    await createEntered.signal()
+                    await releaseCreate.wait()
+                }
+                let now = Date()
+                return CreateSubscriptionResult(
+                    subscription: GitHubEventSubscription(
+                        id: "sub-\(url.lastPathComponent)",
+                        resourceURL: url,
+                        eventTypes: types,
+                        createdAt: now,
+                        expiresAt: now.addingTimeInterval(86_400)
+                    ),
+                    wasCreated: true
+                )
+            },
+            openStreamHandler: { subID in
+                await channels.openStream(for: subID)
+            }
+        )
+
+        let coordinator = EventStreamCoordinator(
+            client: client,
+            idleTimeoutSeconds: 60,
+            onPullRequestRefresh: { _, _, _, _ in },
+            sleep: { seconds in try await Task.sleep(for: .seconds(seconds)) },
+            jitterFactor: { 0 }
+        )
+
+        await coordinator.setAuthenticated(true, userEnabled: true)
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 1)])
+        )
+        await createEntered.wait()
+
+        // Evict PR #1 in favor of PR #2 — reconcileActiveStreams suspends awaiting PR #1's task exit.
+        let reconcileTask = Task.detached {
+            await coordinator.updateTargets(
+                from: FocusQueueState(scope: scope, rankedTasks: [self.makeRankedPR(number: 2)])
+            )
+        }
+        try? await Task.sleep(for: .milliseconds(25))
+
+        // Pause while reconcileActiveStreams is suspended on PR #1's eviction.
+        let pauseTask = Task.detached {
+            await coordinator.handleLifecycle(.didResignActive)
+        }
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .paused(.inactive) })
+
+        // Let PR #1 finish unwinding; PR #2 must NOT be started while paused.
+        await releaseCreate.signal()
+        await reconcileTask.value
+        await pauseTask.value
+
+        let state = await coordinator.currentState()
+        #expect(state.overallStatus == .paused(.inactive))
+        #expect(state.streams.isEmpty)
+        #expect(await client.createdResources.map(\.lastPathComponent) == ["1"])
+        #expect(await client.openedSubscriptionIDs.isEmpty)
+    }
+
+    @Test("Rate-limited create and stream-open responses back off until resetAt and recover")
+    func rateLimitedBacksOffUntilResetAtAndRecovers() async {
+        let clock = TestClock(Date(timeIntervalSince1970: 1_765_100_000))
+        let createAttempts = CallCounter()
+        let openAttempts = CallCounter()
+        let sleepRecorder = SleepDelayRecorder()
+        let channels = StreamChannelHub()
+
+        let client = StubGitHubEventStreamClient(
+            availabilityHandler: { .available },
+            createHandler: { url, types in
+                await createAttempts.increment()
+                if await createAttempts.count == 1 {
+                    throw GitHubAPIError.rateLimited(
+                        resource: "core",
+                        resetAt: clock.now().addingTimeInterval(12),
+                        isSecondary: true
+                    )
+                }
+                let now = clock.now()
+                return CreateSubscriptionResult(
+                    subscription: GitHubEventSubscription(
+                        id: "sub-\(url.lastPathComponent)",
+                        resourceURL: url,
+                        eventTypes: types,
+                        createdAt: now,
+                        expiresAt: now.addingTimeInterval(86_400)
+                    ),
+                    wasCreated: true
+                )
+            },
+            openStreamHandler: { subID in
+                await openAttempts.increment()
+                if await openAttempts.count == 1 {
+                    throw GitHubAPIError.rateLimited(
+                        resource: "core",
+                        resetAt: clock.now().addingTimeInterval(20),
+                        isSecondary: false
+                    )
+                }
+                return await channels.openStream(for: subID)
+            }
+        )
+
+        let coordinator = EventStreamCoordinator(
+            client: client,
+            idleTimeoutSeconds: 60,
+            eventDebounceSeconds: 0,
+            onPullRequestRefresh: { _, _, _, _ in },
+            sleep: { seconds in
+                if seconds < 50 {
+                    await sleepRecorder.record(seconds)
+                    try await Task.sleep(for: .milliseconds(5))
+                } else {
+                    try await Task.sleep(for: .seconds(seconds))
+                }
+            },
+            now: { clock.now() },
+            jitterFactor: { 0 }
+        )
+
+        await coordinator.setAuthenticated(true, userEnabled: true)
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 1)])
+        )
+
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 1) })
+        let recordedSleeps = await sleepRecorder.delays
+        #expect(recordedSleeps == [12, 20])
+        #expect(await createAttempts.count == 2)
+        #expect(await openAttempts.count == 2)
+
+        await coordinator.shutdownAndCleanup()
+    }
+
+    @Test("Consecutive expired stream ends without activity back off exponentially instead of tight-looping")
+    func consecutiveExpiredStreamEndsBackOffExponentially() async {
+        let script = StreamScriptActor()
+        let clock = TestClock()
+        let subCounter = CallCounter()
+        let sleepRecorder = SleepDelayRecorder()
+
+        let client = StubGitHubEventStreamClient(
+            availabilityHandler: { .available },
+            createHandler: { url, types in
+                await subCounter.increment()
+                let idx = await subCounter.count
+                let now = clock.now()
+                return CreateSubscriptionResult(
+                    subscription: GitHubEventSubscription(
+                        id: "sub-exp-\(idx)",
+                        resourceURL: url,
+                        eventTypes: types,
+                        createdAt: now,
+                        expiresAt: now.addingTimeInterval(86_400)
+                    ),
+                    wasCreated: true
+                )
+            },
+            openStreamHandler: { subID in
+                await script.nextStream(for: subID)
+            }
+        )
+
+        // 4 immediate expired ends (0 activity), then healthy open:
+        // 1st expires immediately (0 backoff), 2nd/3rd/4th back off 1s, 2s, 4s.
+        let expiredEnd = GitHubStreamEnd(outcome: "subscription_ended", reason: "expired")
+        await script.enqueue([
+            .immediate([.streamEnd(expiredEnd)]),
+            .immediate([.streamEnd(expiredEnd)]),
+            .immediate([.streamEnd(expiredEnd)]),
+            .immediate([.streamEnd(expiredEnd)]),
+            .stall,
+        ])
+
+        let coordinator = EventStreamCoordinator(
+            client: client,
+            idleTimeoutSeconds: 60,
+            eventDebounceSeconds: 0.5,
+            onPullRequestRefresh: { _, _, _, _ in },
+            sleep: { seconds in
+                // Record reconnect backoff delays (>= 1s, < 50s); compress them for fast test execution.
+                if seconds >= 1 && seconds < 50 {
+                    await sleepRecorder.record(seconds)
+                    try await Task.sleep(for: .milliseconds(5))
+                } else {
+                    try await Task.sleep(for: .seconds(seconds))
+                }
+            },
+            now: { clock.now() },
+            jitterFactor: { 0 }
+        )
+
+        await coordinator.setAuthenticated(true, userEnabled: true)
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 1)])
+        )
+
+        #expect(await waitUntil { await subCounter.count == 5 })
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 1) })
+        #expect(await sleepRecorder.delays == [1, 2, 4])
+
+        await coordinator.shutdownAndCleanup()
+    }
+
+    @Test("Heartbeats reset the idle watchdog across multiple timeout windows without reconnecting")
+    func heartbeatsResetWatchdogAcrossMultipleIntervals() async {
+        let channels = StreamChannelHub()
+        let watchdogSleep = WatchdogSleepController()
+        let client = StubGitHubEventStreamClient(
+            availabilityHandler: { .available },
+            openStreamHandler: { subID in
+                await channels.openStream(for: subID)
+            }
+        )
+
+        let coordinator = EventStreamCoordinator(
+            client: client,
+            idleTimeoutSeconds: 45,
+            onPullRequestRefresh: { _, _, _, _ in },
+            sleep: { seconds in try await watchdogSleep.sleep(seconds: seconds) },
+            jitterFactor: { 0 }
+        )
+
+        await coordinator.setAuthenticated(true, userEnabled: true)
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 1)])
+        )
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 1) })
+        await watchdogSleep.waitForCallCount(1)
+
+        // Each heartbeat must cancel the armed watchdog sleep and re-arm a new generation without reconnecting.
+        for cycle in 2...5 {
+            await channels.yield(.heartbeat, to: "sub-1")
+            await watchdogSleep.waitForCallCount(cycle)
+        }
+
+        #expect(await waitUntil { await watchdogSleep.cancelledCount == 4 })
+        #expect(await watchdogSleep.totalCalls == 5)
+        #expect(await coordinator.currentState().overallStatus == .live(connectedCount: 1))
+        #expect(await client.openedSubscriptionIDs == ["sub-1"])
+
+        await coordinator.shutdownAndCleanup()
+    }
 }
 
 // MARK: - Test Helpers
@@ -725,6 +980,94 @@ private actor TokenCaptureRecorder {
     private(set) var records: [Record] = []
     func record(subscriptionID: String, token: String?) {
         records.append(Record(subscriptionID: subscriptionID, token: token))
+    }
+}
+
+private actor SleepDelayRecorder {
+    private(set) var delays: [TimeInterval] = []
+    func record(_ seconds: TimeInterval) { delays.append(seconds) }
+}
+
+private actor SignalFlag {
+    private var signaled = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func signal() {
+        signaled = true
+        for waiter in waiters {
+            waiter.resume()
+        }
+        waiters.removeAll()
+    }
+
+    func wait() async {
+        guard !signaled else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+}
+
+private actor WatchdogSleepController {
+    private var nextID = 0
+    private var pending: [Int: CheckedContinuation<Void, any Error>] = [:]
+    private var cancelledBeforeRegister: Set<Int> = []
+    private var countWaiters: [(target: Int, continuation: CheckedContinuation<Void, Never>)] = []
+    private(set) var totalCalls = 0
+    private(set) var cancelledCount = 0
+
+    nonisolated func sleep(seconds _: TimeInterval) async throws {
+        let id = await beginSleep()
+        try await withTaskCancellationHandler {
+            try await waitForResume(id: id)
+        } onCancel: {
+            Task { await self.cancel(id: id) }
+        }
+    }
+
+    func waitForCallCount(_ target: Int) async {
+        guard totalCalls < target else { return }
+        await withCheckedContinuation { continuation in
+            countWaiters.append((target, continuation))
+        }
+    }
+
+    private func beginSleep() -> Int {
+        let id = nextID
+        nextID += 1
+        totalCalls += 1
+        notifyWaiters()
+        return id
+    }
+
+    private func waitForResume(id: Int) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            if cancelledBeforeRegister.remove(id) != nil {
+                cancelledCount += 1
+                continuation.resume(throwing: CancellationError())
+            } else {
+                pending[id] = continuation
+            }
+        }
+    }
+
+    private func cancel(id: Int) {
+        if let continuation = pending.removeValue(forKey: id) {
+            cancelledCount += 1
+            continuation.resume(throwing: CancellationError())
+        } else {
+            cancelledBeforeRegister.insert(id)
+        }
+    }
+
+    private func notifyWaiters() {
+        var remaining: [(target: Int, continuation: CheckedContinuation<Void, Never>)] = []
+        for waiter in countWaiters {
+            if totalCalls >= waiter.target {
+                waiter.continuation.resume()
+            } else {
+                remaining.append(waiter)
+            }
+        }
+        countWaiters = remaining
     }
 }
 

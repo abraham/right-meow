@@ -275,4 +275,55 @@ struct RankingPolicyAndAITests {
             byID[parkedIssue.canonicalID]?.components.first { $0.signalID == .modParked }?.delta == -60.0
         )
     }
+
+    @Test(
+        "TaskAIRefinementGuardrails.apply shares RankedTaskComparator tie-breaking (human over bot, recency, diff size)"
+    )
+    func aiRefinementUsesSharedTieBreaker() async {
+        let botItem = TaskItem(
+            canonicalID: TaskCanonicalID("pr:abraham/repo#1"),
+            repoOwner: "abraham",
+            repoName: "repo",
+            kind: .pullRequest,
+            number: 1,
+            title: "Bot PR",
+            url: URL(string: "https://github.com/abraham/repo/pull/1")!,
+            authorLogin: "dependabot[bot]",
+            isAuthorBot: true,
+            sources: [.reviewRequestedDirectly],
+            updatedAt: now,
+            lastHumanActivityAt: now
+        )
+        let humanItem = TaskItem(
+            canonicalID: TaskCanonicalID("pr:abraham/repo#2"),
+            repoOwner: "abraham",
+            repoName: "repo",
+            kind: .pullRequest,
+            number: 2,
+            title: "Human PR",
+            url: URL(string: "https://github.com/abraham/repo/pull/2")!,
+            authorLogin: "sara",
+            isAuthorBot: false,
+            sources: [.reviewRequestedDirectly],
+            updatedAt: now,
+            lastHumanActivityAt: now
+        )
+        let botRanked = RankedTask(item: botItem, deterministicScore: 50)
+        let humanRanked = RankedTask(item: humanItem, deterministicScore: 50)
+
+        // Apply equal +5 AI deltas so finalScore, primarySignalScore, and deterministicScore all tie -> human beats bot
+        // even though bot has lexicographically smaller canonicalID ("#1" < "#2").
+        let applied = await Task.detached {
+            TaskAIRefinementGuardrails.apply(
+                refinements: [
+                    AIRefinement(canonicalID: botItem.canonicalID.rawValue, scoreDelta: 5, rationale: "Bot bump"),
+                    AIRefinement(canonicalID: humanItem.canonicalID.rawValue, scoreDelta: 5, rationale: "Human bump"),
+                ],
+                tier: .onDeviceSimple,
+                to: [botRanked, humanRanked]
+            )
+        }.value
+
+        #expect(applied.map(\.id) == [humanItem.canonicalID, botItem.canonicalID])
+    }
 }

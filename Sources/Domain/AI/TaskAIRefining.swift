@@ -121,14 +121,6 @@ package enum TaskAIRefinementGuardrails {
             )
         }
 
-        return updated.sorted { lhs, rhs in
-            if abs(lhs.finalScore - rhs.finalScore) > 0.001 {
-                return lhs.finalScore > rhs.finalScore
-            }
-            if abs(lhs.deterministicScore - rhs.deterministicScore) > 0.001 {
-                return lhs.deterministicScore > rhs.deterministicScore
-            }
-            return lhs.id < rhs.id
-        }
+        return updated.sorted(by: RankedTaskComparator.areInIncreasingOrder)
     }
 }

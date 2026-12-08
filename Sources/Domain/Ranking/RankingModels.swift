@@ -15,6 +15,7 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
     case prAuthoredReadyToMerge = "pr.authored.ready_to_merge"
     case prDraftReadyForReview = "pr.draft.ready_for_review"
     case prAssignedOpen = "pr.assigned.open"
+    case prAuthoredOpen = "pr.authored.open"
 
     // Reviews & Mentions
     case prReviewRequestedDirect = "pr.review_requested.direct"
@@ -49,6 +50,7 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
     case timeAdjustment = "time.adjustment"
 
     // Non-configurable system / AI signals
+    case secondaryCapAdjustment = "system.secondary_cap"
     case fallbackOpen = "fallback.open"
     case aiRefinementOnDevice = "ai.refinement.onDeviceSimple"
     case aiRefinementRemote = "ai.refinement.remoteComplex"
@@ -164,6 +166,14 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Assigned PR",
                 detail: "Open PR assigned to you with no active blockers",
                 weight: .fixed(42),
+                group: .pullRequests
+            )
+        case .prAuthoredOpen:
+            RankingSignalDefinition(
+                id: self,
+                title: "Authored open PR",
+                detail: "Your open non-draft PR waiting on review with no active blockers",
+                weight: .fixed(25),
                 group: .pullRequests
             )
         case .prReviewRequestedDirect:
@@ -326,7 +336,7 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 weight: .range(min: -15, max: 18),
                 group: .time
             )
-        case .fallbackOpen, .aiRefinementOnDevice, .aiRefinementRemote:
+        case .secondaryCapAdjustment, .fallbackOpen, .aiRefinementOnDevice, .aiRefinementRemote:
             nil
         }
     }
@@ -406,6 +416,11 @@ package struct RankedTask: Identifiable, Equatable, Sendable {
     package let components: [ScoreComponent]
     package let reasons: [RankingReason]
     package let aiAnnotation: AIAnnotation?
+
+    package var primarySignalScore: Double {
+        guard let primarySignalID else { return 0 }
+        return components.first { $0.signalID == primarySignalID }?.delta ?? 0
+    }
 
     package init(
         item: TaskItem,

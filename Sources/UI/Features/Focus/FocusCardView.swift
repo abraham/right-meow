@@ -303,13 +303,19 @@ package struct FocusCardView: View {
             "list.bullet.indent"
         case .modSecurityOrBounty:
             "shield.lefthalf.filled"
-        case .repoOpenPR:
+        case .repoOpenPR, .prAuthoredOpen:
             "arrow.triangle.branch"
+        case .modSnoozeWoke:
+            "bell.badge"
+        case .modBlocked:
+            "hand.raised.fill"
+        case .modParked:
+            "pause.circle"
         case .prAssignedOpen, .issueAssigned, .repoOpenIssue,
             .notifUnreadAuthorOrComment, .notifUnreadSubscribed,
-            .modSnoozeWoke, .modSmallPRQuickWin, .modMultiSource,
-            .modBotAuthor, .modSelfLastActor, .modParked, .modBlocked, .modDraftPR,
-            .timeAdjustment, .fallbackOpen:
+            .modSmallPRQuickWin, .modMultiSource,
+            .modBotAuthor, .modSelfLastActor, .modDraftPR,
+            .timeAdjustment, .secondaryCapAdjustment, .fallbackOpen:
             "circle.fill"
         }
     }

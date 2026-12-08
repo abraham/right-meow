@@ -922,6 +922,7 @@ struct RuleBasedPrioritizerTests {
         )
         let longExpired = makeIssue(number: 2, sources: [.assignedIssue])
         let quietAuthored = makePR(number: 3)
+        let pendingDraft = makePR(number: 4, isDraft: true, checks: .known(.pending))
 
         let ctx = RankingContext(
             currentUserLogin: "abraham",
@@ -934,19 +935,67 @@ struct RuleBasedPrioritizerTests {
         )
 
         let ranked = await Task.detached {
-            self.prioritizer.rank(items: [recentlyWoken, longExpired, quietAuthored], context: ctx, policy: .balanced)
+            self.prioritizer.rank(
+                items: [recentlyWoken, longExpired, quietAuthored, pendingDraft], context: ctx, policy: .balanced)
         }.value
         let byID = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0) })
 
-        // Recently expired snooze gets +15 via RankingContext; expired > 2h does not.
+        // Recently expired snooze gets +15 via RankingContext and surfaces "Snooze expired"; expired > 2h does not.
         #expect(byID[recentlyWoken.canonicalID]?.components.first { $0.signalID == .modSnoozeWoke }?.delta == 15)
+        #expect(byID[recentlyWoken.canonicalID]?.reasons.contains { $0.signalID == .modSnoozeWoke } == true)
         #expect(byID[longExpired.canonicalID]?.components.contains { $0.signalID == .modSnoozeWoke } == false)
 
         // Security modifier (+25) outranks subscribed notification (+15) in reasons, yet primarySignalID stays the primary signal.
         #expect(byID[recentlyWoken.canonicalID]?.reasons.first?.signalID == .modSecurityOrBounty)
         #expect(byID[recentlyWoken.canonicalID]?.primarySignalID == .notifUnreadSubscribed)
 
-        // Fallback task with no primary signal reports primarySignalID == nil.
-        #expect(byID[quietAuthored.canonicalID]?.primarySignalID == nil)
+        // Open non-draft authored PR without blockers scores pr.authored.open (+25), while a pending draft has no primary signal.
+        #expect(byID[quietAuthored.canonicalID]?.primarySignalID == .prAuthoredOpen)
+        #expect(byID[quietAuthored.canonicalID]?.reasons.first?.badgeText == "Authored PR")
+        #expect(byID[pendingDraft.canonicalID]?.primarySignalID == nil)
+    }
+
+    @Test(
+        "ScoreComponents sum to deterministicScore even when secondaryCap triggers, and dampener badges never steal slot #1"
+    )
+    func componentSumInvariantAndDeclarativeReasonOrder() async {
+        // 4 stacked signals exceed secondaryCap (35): conflict (90) + CI (85*0.35) + changes (80*0.35) + mention (65*0.35).
+        let overloadedPR = makePR(
+            number: 10,
+            sources: [.authoredPR, .directMention, .unreadNotification(reason: .comment)],
+            mergeable: .known(.conflicting),
+            checks: .known(.failing(count: 2)),
+            reviewDecision: .known(.changesRequested),
+            notificationThreadID: "t-10"
+        )
+        // Low-priority subscribed notification (+15) that is parked (-30) and blocked (-30):
+        // positive signal must remain reasons.first ahead of dampener context badges.
+        let parkedBlockedSub = makeIssue(
+            number: 11,
+            sources: [.unreadNotification(reason: .subscribed)],
+            issueMetadata: IssueMetadata(openBlockerCount: 1),
+            workflow: WorkflowMetadata(labels: ["Backlog"]),
+            notificationThreadID: "t-11"
+        )
+
+        let ranked = await Task.detached {
+            self.prioritizer.rank(items: [overloadedPR, parkedBlockedSub], context: self.context(), policy: .balanced)
+        }.value
+
+        for task in ranked {
+            let componentSum = task.components.reduce(0) { $0 + $1.delta }
+            #expect(abs(componentSum - task.deterministicScore) < 0.001)
+            #expect(abs(componentSum - task.finalScore) < 0.001)
+        }
+
+        let byID = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0) })
+        let capComponent = byID[overloadedPR.canonicalID]?.components.first { $0.signalID == .secondaryCapAdjustment }
+        #expect(capComponent != nil)
+        #expect(capComponent!.delta < 0)
+
+        let reasons = byID[parkedBlockedSub.canonicalID]?.reasons ?? []
+        #expect(reasons.first?.signalID == .notifUnreadSubscribed)
+        #expect(reasons.contains { $0.signalID == .modBlocked && $0.badgeText == "Blocked" })
+        #expect(reasons.contains { $0.signalID == .modParked && $0.badgeText == "Parked" })
     }
 }

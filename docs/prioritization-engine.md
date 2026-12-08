@@ -270,10 +270,11 @@ score = primarySignalScore
 | `repo.open_pr` | Open PR in an owned Personal repository (when not already covered by authored/assigned/review signals) | **+40** | Repository | `Open PR` |
 | `notif.unread.author_or_comment` | Unread notification (`author`, `comment`, `ci_activity`) | **+35** | Notification | `Unread activity` |
 | `repo.open_issue` | Open unassigned issue in an owned Personal repository | **+30** | Repository | `Open issue` |
+| `pr.authored.open` | Open non-draft authored PR waiting on review with no active blockers | **+25** | PR Ship | `Authored PR` |
 | `notif.unread.subscribed` | Unread passive notification (`subscribed`, `state_change`) | **+15** | Notification | `Subscribed update` |
 
 *How primary + secondary works:*
-The highest-weight matching signal supplies `primarySignalScore`. All other matching signals are scaled by `0.35` and summed up to `secondaryCap = 35`.
+The highest-weight matching signal supplies `primarySignalScore`. All other matching signals are scaled by `0.35` and summed up to `secondaryCap = 35`. When `rawSecondary > 35`, a negative `system.secondary_cap` component is appended so `sum(components.delta) == deterministicScore` always holds.
 Each signal, modifier, and time adjustment can also be scaled by a per-signal user multiplier in `RankingPolicy.signalMultipliers` (`0.1×`–`2.0×`, default `1.0×`), configurable from Settings › **Signals**.
 Example: An authored PR with a merge conflict (`90`) + failing checks (`85 * 0.35 = 29.75`) + direct mention (`65 * 0.35 = 22.75`) yields `90 + min(52.5, 35) = 125`—clearly ahead of a single-signal conflict (`90`) without allowing low-priority noise to overtake a critical blocker.
 

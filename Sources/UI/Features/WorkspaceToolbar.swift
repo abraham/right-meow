@@ -73,43 +73,46 @@ struct WorkspaceToolbar: ToolbarContent {
             }
         }
 
-        ToolbarSpacer(.fixed, placement: .primaryAction)
+        // Grouped because the macOS 26 SDK's ToolbarContentBuilder accepts at most 10 top-level items.
+        Group {
+            ToolbarSpacer(.fixed, placement: .primaryAction)
 
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                store.send(.refreshWorkspace)
-            } label: {
-                Image(systemName: "arrow.clockwise")
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    store.send(.refreshWorkspace)
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .help("Refresh workspace tasks (⌘R)")
+                .accessibilityLabel("Refresh workspace tasks")
+                .accessibilityHint("Fetches latest updates from GitHub")
+                .accessibilityIdentifier(UIAccessibilityID.toolbarRefresh)
             }
-            .help("Refresh workspace tasks (⌘R)")
-            .accessibilityLabel("Refresh workspace tasks")
-            .accessibilityHint("Fetches latest updates from GitHub")
-            .accessibilityIdentifier(UIAccessibilityID.toolbarRefresh)
-        }
 
-        ToolbarSpacer(.fixed, placement: .primaryAction)
+            ToolbarSpacer(.fixed, placement: .primaryAction)
 
-        ToolbarItem(placement: .primaryAction) {
-            SettingsLink {
-                Image(systemName: "gearshape")
+            ToolbarItem(placement: .primaryAction) {
+                SettingsLink {
+                    Image(systemName: "gearshape")
+                }
+                .help("Open Settings (⌘,)")
+                .accessibilityLabel("Open Settings")
+                .accessibilityHint("Configure account, ranking rules, snoozed tasks, and preferences")
             }
-            .help("Open Settings (⌘,)")
-            .accessibilityLabel("Open Settings")
-            .accessibilityHint("Configure account, ranking rules, snoozed tasks, and preferences")
-        }
 
-        ToolbarSpacer(.fixed, placement: .primaryAction)
+            ToolbarSpacer(.fixed, placement: .primaryAction)
 
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                store.send(.toggleSidebar)
-            } label: {
-                Image(systemName: "sidebar.right")
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    store.send(.toggleSidebar)
+                } label: {
+                    Image(systemName: "sidebar.right")
+                }
+                .help("Toggle Activity Log (⌘L)")
+                .accessibilityLabel("Toggle Activity Log sidebar")
+                .accessibilityHint("Shows or hides recent API requests and user actions")
+                .accessibilityIdentifier(UIAccessibilityID.toolbarActivityLog)
             }
-            .help("Toggle Activity Log (⌘L)")
-            .accessibilityLabel("Toggle Activity Log sidebar")
-            .accessibilityHint("Shows or hides recent API requests and user actions")
-            .accessibilityIdentifier(UIAccessibilityID.toolbarActivityLog)
         }
     }
 

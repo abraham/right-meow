@@ -10,6 +10,36 @@ package struct GraphQLErrorItem: Equatable, Sendable {
     }
 }
 
+package enum GitHubEventStreamError: Error, LocalizedError, Equatable, Sendable {
+    case unsupportedHost(host: String)
+    case previewNotEnabled(message: String)
+    case subscriptionNotFound(id: String)
+    case subscriptionLimitReached(message: String)
+    case invalidSubscriptionRequest(message: String, details: [String])
+    case unexpectedContentType(String?)
+    case retryableServerError(statusCode: Int, retryAfterSeconds: TimeInterval?, message: String?)
+
+    package var errorDescription: String? {
+        switch self {
+        case .unsupportedHost(let host):
+            return "GitHub Event Streams is only available on github.com (not \(host))."
+        case .previewNotEnabled(let message):
+            return message
+        case .subscriptionNotFound(let id):
+            return "Event subscription \(id) was not found or has expired."
+        case .subscriptionLimitReached(let message):
+            return message
+        case .invalidSubscriptionRequest(let message, let details):
+            if details.isEmpty { return message }
+            return "\(message): \(details.joined(separator: "; "))"
+        case .unexpectedContentType(let contentType):
+            return "Unexpected event stream content type: \(contentType ?? "missing")."
+        case .retryableServerError(let statusCode, _, let message):
+            return message ?? "GitHub Event Streams server error (HTTP \(statusCode))."
+        }
+    }
+}
+
 package enum GitHubAPIError: Error, LocalizedError, Equatable, Sendable {
     case unauthorized(message: String)
     case ssoRequired(organization: String?, authorizationURL: URL?)

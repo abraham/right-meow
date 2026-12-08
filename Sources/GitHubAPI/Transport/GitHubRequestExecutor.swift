@@ -9,6 +9,7 @@ package actor GitHubRequestExecutor {
     package typealias NowFunction = @Sendable () -> Date
 
     private let transport: any HTTPTransport
+    private let streamingTransport: (any HTTPStreamingTransport)?
     private let rateLimitTracker: RateLimitTracker
     private let tokenProvider: TokenProvider
     private let appVersion: String
@@ -19,6 +20,7 @@ package actor GitHubRequestExecutor {
 
     package init(
         transport: any HTTPTransport,
+        streamingTransport: (any HTTPStreamingTransport)? = nil,
         rateLimitTracker: RateLimitTracker = RateLimitTracker(),
         tokenProvider: @escaping TokenProvider,
         appVersion: String = "0.1.0",
@@ -30,6 +32,7 @@ package actor GitHubRequestExecutor {
         now: @escaping NowFunction = Date.init
     ) {
         self.transport = transport
+        self.streamingTransport = streamingTransport ?? (transport as? any HTTPStreamingTransport)
         self.rateLimitTracker = rateLimitTracker
         self.tokenProvider = tokenProvider
         self.appVersion = appVersion
@@ -41,12 +44,111 @@ package actor GitHubRequestExecutor {
 
     package var baseURL: URL { apiBaseURL }
 
+    package func currentDate() -> Date { now() }
+
     package func rateLimitSnapshot(for resource: String) async -> RateLimitSnapshot? {
         await rateLimitTracker.snapshot(for: resource)
     }
 
     package func recordGraphQLRateLimit(cost: Int?, remaining: Int, resetAt: Date?) async {
         await rateLimitTracker.recordGraphQL(cost: cost, remaining: remaining, resetAt: resetAt)
+    }
+
+    /// Executes one authenticated request without retries or status throwing so specialized clients
+    /// (such as Event Streams) can inspect exact HTTP status codes, headers, and structured error bodies.
+    package func sendAuthenticated(
+        method: String,
+        url: URL,
+        operation: String,
+        additionalHeaders: [String: String] = [:],
+        body: Data? = nil
+    ) async throws -> HTTPResponse {
+        assertNotMainThread()
+        let request = try await buildAuthenticatedRequest(
+            method: method,
+            url: url,
+            additionalHeaders: additionalHeaders,
+            body: body
+        )
+        let start = ContinuousClock.now
+        do {
+            let response = try await transport.send(request)
+            let elapsedMs = Self.elapsedMilliseconds(since: start)
+            await rateLimitTracker.recordRESTHeaders(response.headers, now: now())
+            let httpErrorSummary: String? =
+                response.statusCode >= 400 ? Self.httpErrorSummary(for: response) : nil
+            await emitTrace(
+                method: method,
+                operation: operation,
+                statusCode: response.statusCode,
+                elapsedMs: elapsedMs,
+                errorSummary: httpErrorSummary
+            )
+            return response
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let apiError as GitHubAPIError {
+            throw apiError
+        } catch {
+            let elapsedMs = Self.elapsedMilliseconds(since: start)
+            await emitTrace(
+                method: method,
+                operation: operation,
+                statusCode: nil,
+                elapsedMs: elapsedMs,
+                errorSummary: error.localizedDescription
+            )
+            throw GitHubAPIError.network(code: -1, message: error.localizedDescription)
+        }
+    }
+
+    /// Opens an authenticated streaming HTTP response (e.g. SSE) with rate-limit tracking and tracing.
+    package func openAuthenticatedStream(
+        method: String,
+        url: URL,
+        operation: String,
+        additionalHeaders: [String: String] = [:]
+    ) async throws -> HTTPStreamResponse {
+        assertNotMainThread()
+        guard let streamingTransport else {
+            throw GitHubAPIError.notImplemented("Streaming HTTP transport is not configured.")
+        }
+        let request = try await buildAuthenticatedRequest(
+            method: method,
+            url: url,
+            additionalHeaders: additionalHeaders,
+            body: nil
+        )
+        let start = ContinuousClock.now
+        do {
+            let response = try await streamingTransport.openStream(request)
+            let elapsedMs = Self.elapsedMilliseconds(since: start)
+            await rateLimitTracker.recordRESTHeaders(response.headers, now: now())
+            let httpErrorSummary: String? =
+                response.statusCode >= 400 ? "HTTP \(response.statusCode)" : nil
+            await emitTrace(
+                method: method,
+                operation: operation,
+                statusCode: response.statusCode,
+                elapsedMs: elapsedMs,
+                errorSummary: httpErrorSummary
+            )
+            return response
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let apiError as GitHubAPIError {
+            throw apiError
+        } catch {
+            let elapsedMs = Self.elapsedMilliseconds(since: start)
+            await emitTrace(
+                method: method,
+                operation: operation,
+                statusCode: nil,
+                elapsedMs: elapsedMs,
+                errorSummary: error.localizedDescription
+            )
+            throw GitHubAPIError.network(code: -1, message: error.localizedDescription)
+        }
     }
 
     package func execute(
@@ -58,24 +160,12 @@ package actor GitHubRequestExecutor {
         isIdempotentRead: Bool
     ) async throws -> HTTPResponse {
         assertNotMainThread()
-        guard let token = await tokenProvider(), !token.isEmpty else {
-            throw GitHubAPIError.unauthorized(message: "Missing GitHub OAuth token.")
-        }
-
-        var headers: [String: String] = [
-            "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-            "Authorization": "Bearer \(token)",
-            "User-Agent": "RightMeow/\(appVersion) (macOS)",
-        ]
-        if body != nil && headers["Content-Type"] == nil {
-            headers["Content-Type"] = "application/json"
-        }
-        for (key, value) in additionalHeaders {
-            headers[key] = value
-        }
-
-        let request = HTTPRequest(method: method, url: url, headers: headers, body: body)
+        let request = try await buildAuthenticatedRequest(
+            method: method,
+            url: url,
+            additionalHeaders: additionalHeaders,
+            body: body
+        )
         let maxAttempts = isIdempotentRead ? 3 : 1
         let retryBackoffs: [TimeInterval] = [0.5, 1.5]
 
@@ -172,6 +262,31 @@ package actor GitHubRequestExecutor {
         return response.body
     }
 
+    private func buildAuthenticatedRequest(
+        method: String,
+        url: URL,
+        additionalHeaders: [String: String],
+        body: Data?
+    ) async throws -> HTTPRequest {
+        guard let token = await tokenProvider(), !token.isEmpty else {
+            throw GitHubAPIError.unauthorized(message: "Missing GitHub OAuth token.")
+        }
+
+        var headers: [String: String] = [
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "Authorization": "Bearer \(token)",
+            "User-Agent": "RightMeow/\(appVersion) (macOS)",
+        ]
+        if body != nil && headers["Content-Type"] == nil {
+            headers["Content-Type"] = "application/json"
+        }
+        for (key, value) in additionalHeaders {
+            headers[key] = value
+        }
+        return HTTPRequest(method: method, url: url, headers: headers, body: body)
+    }
+
     private func emitTrace(
         method: String,
         operation: String,
@@ -201,8 +316,12 @@ package actor GitHubRequestExecutor {
         headers.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
     }
 
+    static func decodeRESTErrorBody(from data: Data) -> RESTErrorBodyDTO? {
+        try? JSONDecoder().decode(RESTErrorBodyDTO.self, from: data)
+    }
+
     private static func httpErrorSummary(for response: HTTPResponse) -> String {
-        if let rawMessage = (try? JSONDecoder().decode(RESTErrorBodyDTO.self, from: response.body))?.message {
+        if let rawMessage = decodeRESTErrorBody(from: response.body)?.message {
             let trimmed = rawMessage.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
                 return "HTTP \(response.statusCode): \(trimmed)"
@@ -211,11 +330,10 @@ package actor GitHubRequestExecutor {
         return "HTTP \(response.statusCode)"
     }
 
-    private static func throwIfHTTPFailure(_ response: HTTPResponse, path: String, now: Date) throws {
+    static func throwIfHTTPFailure(_ response: HTTPResponse, path: String, now: Date) throws {
         guard response.statusCode >= 400 else { return }
-        let message =
-            (try? JSONDecoder().decode(RESTErrorBodyDTO.self, from: response.body))?.message
-            ?? "HTTP \(response.statusCode)"
+        let decodedBody = decodeRESTErrorBody(from: response.body)
+        let message = decodedBody?.message ?? "HTTP \(response.statusCode)"
 
         switch response.statusCode {
         case 401:
@@ -240,7 +358,10 @@ package actor GitHubRequestExecutor {
         case 404:
             throw GitHubAPIError.notFound(path: path)
         case 422:
-            throw GitHubAPIError.validationFailed(message: message, details: [])
+            throw GitHubAPIError.validationFailed(
+                message: message,
+                details: decodedBody?.formattedDetails ?? []
+            )
         case 429:
             throw GitHubAPIError.rateLimited(
                 resource: headerValue("X-RateLimit-Resource", in: response.headers) ?? "core",
@@ -250,6 +371,27 @@ package actor GitHubRequestExecutor {
         default:
             throw GitHubAPIError.serverError(statusCode: response.statusCode, message: message)
         }
+    }
+
+    static func parseRetryAfterSeconds(headers: [String: String], now: Date) -> TimeInterval? {
+        guard
+            let raw = headerValue("Retry-After", in: headers)?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+            !raw.isEmpty
+        else {
+            return nil
+        }
+        if let seconds = Double(raw) {
+            return max(seconds, 0)
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        if let date = formatter.date(from: raw) {
+            return max(date.timeIntervalSince(now), 0)
+        }
+        return nil
     }
 
     private static func parseSSOURL(from header: String) -> URL? {
@@ -263,7 +405,7 @@ package actor GitHubRequestExecutor {
     }
 
     private static func parseRateLimitReset(headers: [String: String], now: Date) -> Date? {
-        if let retryAfter = headerValue("Retry-After", in: headers).flatMap(Double.init) {
+        if let retryAfter = parseRetryAfterSeconds(headers: headers, now: now) {
             return now.addingTimeInterval(retryAfter)
         }
         if let resetEpoch = headerValue("X-RateLimit-Reset", in: headers).flatMap(Double.init) {
@@ -273,6 +415,26 @@ package actor GitHubRequestExecutor {
     }
 }
 
-private struct RESTErrorBodyDTO: Decodable {
+struct RESTErrorItemDTO: Decodable {
+    let resource: String?
+    let field: String?
+    let code: String?
     let message: String?
+
+    var formattedDetail: String? {
+        if let message, !message.isEmpty {
+            return message
+        }
+        let parts = [resource, field, code].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: ".")
+    }
+}
+
+struct RESTErrorBodyDTO: Decodable {
+    let message: String?
+    let errors: [RESTErrorItemDTO]?
+
+    var formattedDetails: [String] {
+        (errors ?? []).compactMap(\.formattedDetail)
+    }
 }

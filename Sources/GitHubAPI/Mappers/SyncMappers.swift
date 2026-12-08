@@ -49,9 +49,16 @@ enum SyncMappers {
         return mapped
     }
 
+    static func mapPullRequestNode(
+        _ node: WorkNodeDTO,
+        currentUserLogin: String
+    ) -> TaskItem? {
+        mapWorkNode(node, slice: nil, currentUserLogin: currentUserLogin)
+    }
+
     static func mapWorkNode(
         _ node: WorkNodeDTO,
-        slice: WorkSearchSlice,
+        slice: WorkSearchSlice?,
         currentUserLogin: String
     ) -> TaskItem? {
         guard let repo = node.repository,
@@ -65,7 +72,7 @@ enum SyncMappers {
             return nil
         }
 
-        let isPR = node.typeName == "PullRequest"
+        let isPR = node.typeName == "PullRequest" || slice == nil
         let kind: TaskKind = isPR ? .pullRequest : .issue
         let ownerLower = repo.owner.login.lowercased()
         let repoLower = repo.name.lowercased()
@@ -85,23 +92,25 @@ enum SyncMappers {
         )
 
         var sources: Set<TaskSource> = []
-        switch slice {
-        case .authoredPR:
-            sources.insert(.authoredPR)
-        case .assignedPR:
-            sources.insert(.assignedPR)
-        case .assignedIssue:
-            sources.insert(.assignedIssue)
-        case .mention:
-            sources.insert(.directMention)
-        case .ownedRepo:
-            sources.insert(.ownedRepository)
-        case .reviewRequested:
-            let reqSources = extractReviewRequestSources(
-                from: node.reviewRequests,
-                currentUserLogin: currentUserLogin
-            )
-            sources.formUnion(reqSources)
+        if let slice {
+            switch slice {
+            case .authoredPR:
+                sources.insert(.authoredPR)
+            case .assignedPR:
+                sources.insert(.assignedPR)
+            case .assignedIssue:
+                sources.insert(.assignedIssue)
+            case .mention:
+                sources.insert(.directMention)
+            case .ownedRepo:
+                sources.insert(.ownedRepository)
+            case .reviewRequested:
+                let reqSources = extractReviewRequestSources(
+                    from: node.reviewRequests,
+                    currentUserLogin: currentUserLogin
+                )
+                sources.formUnion(reqSources)
+            }
         }
 
         let prHealth: PRHealth? = isPR ? mapPRHealth(from: node) : nil

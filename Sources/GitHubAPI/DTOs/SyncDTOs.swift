@@ -28,6 +28,20 @@ struct SearchConnectionDTO: Decodable {
     let nodes: [WorkNodeDTO?]
 }
 
+struct SinglePullRequestGraphQLResponseDTO: Decodable {
+    struct DataDTO: Decodable {
+        struct RepositoryDTO: Decodable {
+            let pullRequest: WorkNodeDTO?
+        }
+
+        let repository: RepositoryDTO?
+        let rateLimit: GraphQLRateLimitDTO?
+    }
+
+    let data: DataDTO?
+    let errors: [GraphQLResponseErrorDTO]?
+}
+
 struct WorkspaceWorkGraphQLResponseDTO: Decodable {
     struct DataDTO: Decodable {
         let authoredPRs: SearchConnectionDTO?

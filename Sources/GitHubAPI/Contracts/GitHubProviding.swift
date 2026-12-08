@@ -242,8 +242,98 @@ package struct FocusedPRDetails: Equatable, Sendable {
     }
 }
 
+package struct GitHubEventSubscription: Equatable, Sendable {
+    package let id: String
+    package let resourceURL: URL
+    package let eventTypes: [GitHubEventType]
+    package let createdAt: Date
+    package let expiresAt: Date
+    package let url: URL?
+    package let eventsURL: URL?
+
+    package init(
+        id: String,
+        resourceURL: URL,
+        eventTypes: [GitHubEventType],
+        createdAt: Date,
+        expiresAt: Date,
+        url: URL? = nil,
+        eventsURL: URL? = nil
+    ) {
+        self.id = id
+        self.resourceURL = resourceURL
+        self.eventTypes = eventTypes
+        self.createdAt = createdAt
+        self.expiresAt = expiresAt
+        self.url = url
+        self.eventsURL = eventsURL
+    }
+}
+
+package struct CreateSubscriptionResult: Equatable, Sendable {
+    package let subscription: GitHubEventSubscription
+    package let wasCreated: Bool
+
+    package init(subscription: GitHubEventSubscription, wasCreated: Bool) {
+        self.subscription = subscription
+        self.wasCreated = wasCreated
+    }
+}
+
+package struct GitHubCloudEvent: Equatable, Sendable {
+    package let id: String
+    package let type: GitHubEventType
+    package let rawType: String
+    package let time: Date?
+    package let apiURL: URL?
+    package let conclusion: String?
+
+    package init(
+        id: String,
+        type: GitHubEventType,
+        rawType: String,
+        time: Date? = nil,
+        apiURL: URL? = nil,
+        conclusion: String? = nil
+    ) {
+        self.id = id
+        self.type = type
+        self.rawType = rawType
+        self.time = time
+        self.apiURL = apiURL
+        self.conclusion = conclusion
+    }
+}
+
+package struct GitHubStreamEnd: Equatable, Sendable {
+    package let outcome: String
+    package let reason: String?
+
+    package init(outcome: String, reason: String? = nil) {
+        self.outcome = outcome
+        self.reason = reason
+    }
+}
+
+package enum GitHubStreamMessage: Equatable, Sendable {
+    case heartbeat
+    case event(GitHubCloudEvent)
+    case streamEnd(GitHubStreamEnd)
+}
+
+package protocol GitHubEventStreamProviding: Sendable {
+    func checkAvailability() async throws -> EventStreamAvailability
+    func createSubscription(resourceURL: URL, eventTypes: [GitHubEventType]) async throws
+        -> CreateSubscriptionResult
+    func getSubscription(id: String) async throws -> GitHubEventSubscription
+    func listSubscriptions(limit: Int) async throws -> [GitHubEventSubscription]
+    func deleteSubscription(id: String) async throws
+    func openEventStream(subscriptionID: String) async throws -> AsyncThrowingStream<GitHubStreamMessage, any Error>
+}
+
 package protocol GitHubSyncProviding: Sendable {
     func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
+    func fetchPullRequest(owner: String, repo: String, number: Int, currentUserLogin: String) async throws -> TaskItem?
     func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
     func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<
         PaginatedItems<TaskItem>

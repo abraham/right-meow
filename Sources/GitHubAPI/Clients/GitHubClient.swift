@@ -52,6 +52,13 @@ package actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActi
         try await syncClient.fetchWorkspaceWork(scope: scope, currentUserLogin: currentUserLogin)
     }
 
+    package func fetchPullRequest(owner: String, repo: String, number: Int, currentUserLogin: String) async throws
+        -> TaskItem?
+    {
+        try await syncClient.fetchPullRequest(
+            owner: owner, repo: repo, number: number, currentUserLogin: currentUserLogin)
+    }
+
     package func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<
         PaginatedItems<TaskItem>
     > {

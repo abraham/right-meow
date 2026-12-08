@@ -6,6 +6,7 @@ package import GitHubAPI
 /// defaults return empty, successful results.
 package actor StubGitHubSyncClient: GitHubSyncProviding {
     package typealias WorkHandler = @Sendable (WorkspaceScope, String) async throws -> WorkspaceWorkBatch
+    package typealias SinglePullRequestHandler = @Sendable (String, String, Int, String) async throws -> TaskItem?
     package typealias NotificationsHandler =
         @Sendable (HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
     package typealias CopilotHandler =
@@ -23,6 +24,7 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
         @Sendable (String, String, HTTPValidator?) async throws -> ConditionalResponse<[String]>
 
     private var workHandler: WorkHandler
+    private var singlePullRequestHandler: SinglePullRequestHandler
     private let notificationsHandler: NotificationsHandler
     private let copilotHandler: CopilotHandler
     private let focusedDetailsHandler: FocusedDetailsHandler
@@ -35,6 +37,7 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
     private let pendingWorkflowsHandler: PendingWorkflowsHandler
 
     package private(set) var workCallCount = 0
+    package private(set) var singlePullRequestCallCount = 0
     package private(set) var notificationsCallCount = 0
     package private(set) var copilotCallCount = 0
     package private(set) var capabilityFetchCount = 0
@@ -42,6 +45,7 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
 
     package init(
         workHandler: @escaping WorkHandler = { _, _ in WorkspaceWorkBatch() },
+        singlePullRequestHandler: @escaping SinglePullRequestHandler = { _, _, _, _ in nil },
         notificationsHandler: @escaping NotificationsHandler = { _ in
             .modified(PaginatedItems(items: []), validator: nil)
         },
@@ -62,6 +66,7 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
         }
     ) {
         self.workHandler = workHandler
+        self.singlePullRequestHandler = singlePullRequestHandler
         self.notificationsHandler = notificationsHandler
         self.copilotHandler = copilotHandler
         self.focusedDetailsHandler = focusedDetailsHandler
@@ -78,6 +83,10 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
         workHandler = handler
     }
 
+    package func setSinglePullRequestHandler(_ handler: @escaping SinglePullRequestHandler) {
+        singlePullRequestHandler = handler
+    }
+
     /// Makes every subsequent work fetch return `batch`.
     package func setWorkBatch(_ batch: WorkspaceWorkBatch) {
         workHandler = { _, _ in batch }
@@ -87,6 +96,13 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
     {
         workCallCount += 1
         return try await workHandler(scope, currentUserLogin)
+    }
+
+    package func fetchPullRequest(owner: String, repo: String, number: Int, currentUserLogin: String) async throws
+        -> TaskItem?
+    {
+        singlePullRequestCallCount += 1
+        return try await singlePullRequestHandler(owner, repo, number, currentUserLogin)
     }
 
     package func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<

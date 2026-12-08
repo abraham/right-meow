@@ -95,9 +95,14 @@ struct TaskDeduplicatorTests {
         let reversed = await Task.detached {
             self.deduplicator.deduplicate([copilotItem, mentionItem, notifItem, prItem])
         }.value
+        // Merging copilot + notification before GraphQL PR must also yield the exact same result (associativity).
+        let copilotNotifFirst = await Task.detached {
+            self.deduplicator.deduplicate([copilotItem, notifItem, prItem, mentionItem])
+        }.value
 
         #expect(forward.count == 1)
-        #expect(reversed.count == 1)
+        #expect(reversed == forward)
+        #expect(copilotNotifFirst == forward)
 
         let unified = forward[0]
         #expect(unified.canonicalID == TaskCanonicalID("pr:abraham/right-meow#418"))

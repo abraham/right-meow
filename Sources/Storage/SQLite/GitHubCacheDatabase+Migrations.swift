@@ -124,6 +124,52 @@ extension GitHubCacheDatabase {
         migrator.registerMigration("v4_author_avatar_url") { db in
             try db.execute(sql: "ALTER TABLE cached_entities ADD COLUMN author_avatar_url TEXT;")
         }
+        migrator.registerMigration("v5_per_source_entities") { db in
+            try db.execute(
+                sql: """
+                        CREATE TABLE cached_source_entities (
+                            scope_key                      TEXT NOT NULL,
+                            source_kind                    TEXT NOT NULL,
+                            canonical_id                   TEXT NOT NULL,
+                            account_login                  TEXT NOT NULL,
+                            repo_owner                     TEXT NOT NULL,
+                            repo_name                      TEXT NOT NULL,
+                            kind                           TEXT NOT NULL,
+                            number                         INTEGER,
+                            title                          TEXT NOT NULL,
+                            url                            TEXT NOT NULL,
+                            author_login                   TEXT NOT NULL,
+                            author_avatar_url              TEXT,
+                            is_author_bot                  INTEGER NOT NULL DEFAULT 0,
+                            sources_json                   TEXT NOT NULL,
+                            is_open                        INTEGER NOT NULL DEFAULT 1,
+                            updated_at                     REAL NOT NULL,
+                            last_human_activity_at         REAL,
+                            last_activity_by_current_user  INTEGER NOT NULL DEFAULT 0,
+                            pr_health_json                 TEXT,
+                            issue_metadata_json            TEXT,
+                            workflow_json                  TEXT,
+                            copilot_state                  TEXT,
+                            linked_pr_number               INTEGER,
+                            linked_issue_number            INTEGER,
+                            notification_thread_id         TEXT,
+                            fetched_at                     REAL NOT NULL,
+                            PRIMARY KEY (scope_key, source_kind, canonical_id)
+                        );
+                        CREATE INDEX idx_source_entities_scope_owner
+                            ON cached_source_entities(scope_key, repo_owner COLLATE NOCASE);
+                        CREATE INDEX idx_source_entities_canonical
+                            ON cached_source_entities(canonical_id);
+                        CREATE INDEX idx_source_entities_repo_num
+                            ON cached_source_entities(repo_owner COLLATE NOCASE, repo_name COLLATE NOCASE, number);
+
+                        DROP TABLE IF EXISTS entity_sources;
+                        DROP TABLE IF EXISTS cached_entities;
+                        DELETE FROM source_sync_state;
+                        DELETE FROM http_validators
+                        WHERE source_kind NOT IN ('workspace_repos', 'repo_branches');
+                    """)
+        }
         return migrator
     }
 }

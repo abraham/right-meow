@@ -108,55 +108,42 @@ CREATE TABLE workspaces (
 );
 ```
 
-#### `cached_entities` — Canonical Normalized GitHub Items
-One row per canonical task entity (matches `TaskItem.canonicalID` in [prioritization-engine.md](./prioritization-engine.md)).
+#### `cached_source_entities` — Per-Source Normalized GitHub Items
+One row per `(scope_key, source_kind, canonical_id)` slice. Storing each source slice independently prevents concurrent syncs (`GraphQL`, `/notifications`, `/agents/tasks`) from clobbering one another's fields in SQLite and makes `Domain.TaskDeduplicator` the single, commutative merge engine on read (and for intra-slice deduplication on write). Replacing a complete source slice automatically clears stale per-source fields (`copilot_state`, `notification_thread_id`) and removes orphaned items with zero ghost tasks.
 
 ```sql
-CREATE TABLE cached_entities (
-    canonical_id                   TEXT PRIMARY KEY, -- "pr:owner/repo#418" | "issue:owner/repo#884" | "copilot:<task_id>" | "notif:<thread_id>"
+CREATE TABLE cached_source_entities (
+    scope_key                      TEXT NOT NULL,     -- "personal:<login>" or "org:<login>"
+    source_kind                    TEXT NOT NULL,     -- SourceKind raw value ("authored_pr", "notifications", "copilot_tasks", ...)
+    canonical_id                   TEXT NOT NULL,     -- "pr:owner/repo#418" | "issue:owner/repo#884" | "copilot:<task_id>" | "notif:<thread_id>"
     account_login                  TEXT NOT NULL,
     repo_owner                     TEXT NOT NULL,
     repo_name                      TEXT NOT NULL,
-    kind                           TEXT NOT NULL,    -- "pullRequest" | "issue" | "copilotSession" | "notificationOnly"
+    kind                           TEXT NOT NULL,     -- "pullRequest" | "issue" | "copilotSession" | "notificationOnly"
     number                         INTEGER,
     title                          TEXT NOT NULL,
     url                            TEXT NOT NULL,
     author_login                   TEXT NOT NULL,
+    author_avatar_url              TEXT,
     is_author_bot                  INTEGER NOT NULL DEFAULT 0,
+    sources_json                   TEXT NOT NULL,     -- JSON array of TaskSource values contributed by this slice
     is_open                        INTEGER NOT NULL DEFAULT 1,
     updated_at                     REAL NOT NULL,
     last_human_activity_at         REAL,
     last_activity_by_current_user  INTEGER NOT NULL DEFAULT 0,
-    pr_health_json                 TEXT,             -- serialized PRHealth with SignalAvailability
-    issue_metadata_json            TEXT,             -- serialized IssueMetadata (labels, issueType, ancestorIssueIDs, openBlockerCount)
-    workflow_json                  TEXT,             -- serialized WorkflowMetadata (labels, projectStatuses) for issues & PRs
-    copilot_state                  TEXT,             -- queued | in_progress | waiting_for_user | completed | failed | ...
+    pr_health_json                 TEXT,              -- serialized PRHealth with SignalAvailability
+    issue_metadata_json            TEXT,              -- serialized IssueMetadata (labels, issueType, ancestorIssueIDs, openBlockerCount)
+    workflow_json                  TEXT,              -- serialized WorkflowMetadata (labels, projectStatuses) for issues & PRs
+    copilot_state                  TEXT,              -- queued | in_progress | waiting_for_user | completed | failed | ...
     linked_pr_number               INTEGER,
     linked_issue_number            INTEGER,
     notification_thread_id         TEXT,
-    summary_excerpt                TEXT,             -- short inline preview (<= 512 chars)
-    body_blob_key                  TEXT,             -- optional pointer into artifact_index
     fetched_at                     REAL NOT NULL,
-    enriched_at                    REAL              -- last GraphQL PR health / Copilot detail enrichment
+    PRIMARY KEY (scope_key, source_kind, canonical_id)
 );
-CREATE INDEX idx_entities_owner ON cached_entities(repo_owner COLLATE NOCASE, is_open);
-CREATE INDEX idx_entities_repo_num ON cached_entities(repo_owner COLLATE NOCASE, repo_name COLLATE NOCASE, number);
-```
-
-#### `entity_sources` — Source Provenance Slices
-Tracks *which* GitHub API source(s) produced each entity. Separating sources from `cached_entities` allows atomic per-source refresh without losing provenance from other endpoints.
-
-```sql
-CREATE TABLE entity_sources (
-    canonical_id        TEXT NOT NULL REFERENCES cached_entities(canonical_id) ON DELETE CASCADE,
-    scope_key           TEXT NOT NULL,
-    source_kind         TEXT NOT NULL,       -- "assigned_issue" | "authored_pr" | "assigned_pr" | "review_direct" | "review_team" | "mention" | "notification" | "copilot_task"
-    source_qualifier    TEXT NOT NULL DEFAULT '', -- e.g. team slug, notification reason, or copilot taskID
-    source_updated_at   REAL NOT NULL,
-    fetched_at          REAL NOT NULL,
-    PRIMARY KEY (canonical_id, scope_key, source_kind, source_qualifier)
-);
-CREATE INDEX idx_entity_sources_slice ON entity_sources(scope_key, source_kind);
+CREATE INDEX idx_source_entities_scope_owner ON cached_source_entities(scope_key, repo_owner COLLATE NOCASE);
+CREATE INDEX idx_source_entities_canonical ON cached_source_entities(canonical_id);
+CREATE INDEX idx_source_entities_repo_num ON cached_source_entities(repo_owner COLLATE NOCASE, repo_name COLLATE NOCASE, number);
 ```
 
 #### `source_sync_state` — Per-Source Health & Partial-Failure Tracking
@@ -288,7 +275,7 @@ Lightweight, non-sensitive user preferences live in standard macOS `UserDefaults
 ## 4. Caching, Validation & Consistency Semantics
 
 ### 4.1 Stale-While-Revalidate (SWR) Read Path
-1. **Immediate Read:** When opening a workspace, `AppCore` reads `cached_entities` + `entity_sources` + `source_sync_state` joined against `snoozed_tasks` in one fast read.
+1. **Immediate Read:** When opening a workspace, `AppCore` reads `cached_source_entities` + `source_sync_state`, merges cross-source slices through `Domain.TaskDeduplicator`, and combines the result with `snoozed_tasks`.
    - If cached entities exist → rank immediately and emit `AsyncState.success(rankedTasks, metadata: LoadMetadata(isRefreshing: true, isFromCache: true, ...))`.
    - If cache is empty for this workspace → emit `AsyncState.loading`.
 2. **Conditional Revalidation:** For each source in the workspace:
@@ -297,11 +284,11 @@ Lightweight, non-sensitive user preferences live in standard macOS `UserDefaults
 3. **Response Handling:**
    - **`304 Not Modified`:** Update `http_validators.fetched_at`, `next_eligible_at`, and `source_sync_state.status = 'ok'` / `last_success_at = now`. Do **not** rewrite entity rows.
    - **`200 OK` (Complete Pagination):** Run an atomic SQLite write transaction:
-     1. Upsert normalized `cached_entities` (preserving richer `.known` fields if the current source only carries summary fields).
-     2. Replace `entity_sources` rows for `(scope_key, source_kind)` with the new set.
-     3. Delete any `cached_entities` row that now has **zero** rows in `entity_sources` (orphan garbage collection → zero ghost tasks).
+     1. Deduplicate intra-slice items via `TaskDeduplicator`.
+     2. Delete existing `cached_source_entities` rows for `(scope_key, source_kind)` (zero ghost tasks and zero stale per-source fields).
+     3. Insert/replace this source slice's rows without touching any other `source_kind`.
      4. Update `http_validators` and `source_sync_state` (`is_truncated = 0`).
-   - **`200 OK` (Truncated / Partial Pagination):** Upsert fetched items and record `is_truncated = 1`, but **do not** delete unvisited `entity_sources` rows so items on unfetched pages aren't falsely evicted.
+   - **`200 OK` (Truncated / Partial Pagination):** Upsert fetched items into `(scope_key, source_kind)` and record `is_truncated = 1`, without deleting unvisited rows so items on unfetched pages aren't falsely evicted.
    - **`403` / `429` (Rate Limit) or `403` (SAML SSO) or Network Error:** Preserve all existing cached rows for that source, record `source_sync_state` with `status`, `next_retry_at` (from `X-RateLimit-Reset` or `Retry-After`), and surface a partial-error warning in the UI.
 
 ### 4.2 Write-Through Mutation & Cache Invalidation
@@ -309,10 +296,10 @@ When an in-app GitHub action succeeds (`actionState: .submitting -> .succeeded`)
 
 | User Action | Immediate Local Cache Mutation | Validator Invalidation |
 | :--- | :--- | :--- |
-| **Mark Notification Read** | Delete `entity_sources` row where `source_kind = 'notification'`; clear `notification_thread_id`; GC entity if no other sources remain. | Clear `notifications` ETag for scope. |
-| **Close Issue / PR** | Set `is_open = 0` on `cached_entities` (removes from open queue unless unread error remains). | Clear `assigned_issues` / `authored_prs` ETag. |
-| **Reopen Issue / PR** | Set `is_open = 1`, touch `updated_at = now`. | Clear `assigned_issues` / `authored_prs` ETag. |
-| **Approve / Request Changes** | Remove `review_direct` / `review_team` source slice for current user; patch `pr_health_json.reviewDecision`. | Clear `review_requests` ETag. |
+| **Mark Notification Read** | Delete matching `notifications` slice row from `cached_source_entities` and clear `notification_thread_id` on any remaining slices. | Clear `notifications` ETag for scope. |
+| **Close Issue / PR** | Set `is_open = 0` on matching `cached_source_entities` slices (removes from open queue unless unread error remains). | Clear `assigned_issues` / `authored_prs` ETag. |
+| **Reopen Issue / PR** | Set `is_open = 1`, touch `updated_at = now` on matching slices. | Clear `assigned_issues` / `authored_prs` ETag. |
+| **Approve / Request Changes** | Delete matching `review_requested` slice row; patch `pr_health_json.reviewDecision` on any remaining slices for that PR. | Clear `review_requests` ETag. |
 | **Comment on Issue / PR** | Set `last_activity_by_current_user = 1`, `updated_at = now`, append preview if cached. | Invalidate entity's `comment_thread` blob. |
 | **Assign to Copilot / Start Task** | Upsert `copilot_task` source slice (`copilot_state = 'queued'`) and link to issue/PR. | Clear `copilot_tasks` ETag; shorten next poll TTL to 15s. |
 | **Snooze (Local)** | Insert/update `snoozed_tasks` in `user-state.sqlite`. | None (local-only). |

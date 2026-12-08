@@ -203,6 +203,28 @@ struct ActionCoordinatorTests {
             items: [pr],
             syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now)
         )
+        // Also seed a surviving slice so we verify reviewDecision patching after the reviewRequested slice is removed.
+        let assignedCopy = TaskItem(
+            canonicalID: pr.canonicalID,
+            repoOwner: pr.repoOwner,
+            repoName: pr.repoName,
+            kind: pr.kind,
+            number: pr.number,
+            title: pr.title,
+            url: pr.url,
+            authorLogin: pr.authorLogin,
+            sources: [.assignedPR],
+            isOpen: pr.isOpen,
+            updatedAt: pr.updatedAt,
+            prHealth: pr.prHealth
+        )
+        try await cacheDB.applySourceSync(
+            accountLogin: "abraham",
+            scope: scope,
+            sourceKind: .assignedPR,
+            items: [assignedCopy],
+            syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now)
+        )
         try await cacheDB.upsert(
             HTTPValidatorRecord(
                 cacheKey: "org:acme-org|review_requested",
@@ -254,6 +276,7 @@ struct ActionCoordinatorTests {
         #expect(await advances.count == 1)
         let patched = try await cacheDB.loadWorkspaceSnapshot(scope: scope).items.first
         #expect(patched?.prHealth?.reviewDecision == .known(.approved))
+        #expect(patched?.sources == [.assignedPR])
         let logs = try await userDB.recentEntries(filter: .actions, limit: 10)
         #expect(logs.count == 2)
     }

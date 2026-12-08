@@ -9,17 +9,33 @@ package struct TaskDeduplicator: Sendable {
         assertNotMainThread()
         guard !items.isEmpty else { return [] }
 
-        var buckets: [DeduplicationKey: TaskItem] = [:]
+        var grouped: [DeduplicationKey: [TaskItem]] = [:]
         for item in items {
             let key = deduplicationKey(for: item)
-            if let existing = buckets[key] {
-                buckets[key] = merge(existing, with: item, key: key)
-            } else {
-                buckets[key] = normalize(item, for: key)
-            }
+            grouped[key, default: []].append(normalize(item, for: key))
         }
 
-        return buckets.values.sorted { $0.canonicalID < $1.canonicalID }
+        var merged: [TaskItem] = []
+        merged.reserveCapacity(grouped.count)
+        for (key, group) in grouped {
+            let ordered = group.sorted { lhs, rhs in
+                let lf = entityFidelity(lhs)
+                let rf = entityFidelity(rhs)
+                if lf != rf { return lf > rf }
+                let la = authorFidelity(lhs)
+                let ra = authorFidelity(rhs)
+                if la != ra { return la > ra }
+                if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }
+                return lhs.canonicalID < rhs.canonicalID
+            }
+            var acc = ordered[0]
+            for next in ordered.dropFirst() {
+                acc = merge(acc, with: next, key: key)
+            }
+            merged.append(acc)
+        }
+
+        return merged.sorted { $0.canonicalID < $1.canonicalID }
     }
 
     // MARK: - Canonical Key Derivation
@@ -201,12 +217,21 @@ package struct TaskDeduplicator: Sendable {
     }
 
     private func isCopilotOnlyOrigin(_ item: TaskItem) -> Bool {
-        item.copilotState != nil
-            && item.prHealth == nil
-            && item.sources.allSatisfy {
-                if case .copilotAgentTask = $0 { return true }
-                return false
+        guard item.copilotState != nil,
+            item.prHealth == nil,
+            item.issueMetadata == nil,
+            item.workflow == nil
+        else {
+            return false
+        }
+        let onlyCopilotOrNotificationSources = item.sources.allSatisfy {
+            switch $0 {
+            case .copilotAgentTask, .unreadNotification: true
+            default: false
             }
+        }
+        return onlyCopilotOrNotificationSources
+            || item.authorLogin.caseInsensitiveCompare("copilot-swe-agent[bot]") == .orderedSame
     }
 
     private func entityFidelity(_ item: TaskItem) -> Int {

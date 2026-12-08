@@ -3,7 +3,7 @@ import Foundation
 import GRDB
 
 extension GitHubCacheDatabase {
-    static func decodeEntity(_ row: Row, sources: Set<TaskSource>) -> TaskItem? {
+    static func decodeEntity(_ row: Row) -> TaskItem? {
         guard let canonicalID: String = row["canonical_id"],
             let repoOwner: String = row["repo_owner"],
             let repoName: String = row["repo_name"],
@@ -17,20 +17,26 @@ extension GitHubCacheDatabase {
         else {
             return nil
         }
+        let decoder = JSONDecoder()
+        let sources: Set<TaskSource> =
+            (row["sources_json"] as String?)
+            .flatMap { $0.data(using: .utf8) }
+            .flatMap { try? decoder.decode([TaskSource].self, from: $0) }
+            .map(Set.init) ?? []
         let lastHuman: Double? = row["last_human_activity_at"]
         let copilotRaw: String? = row["copilot_state"]
         let prHealth: PRHealth? = (row["pr_health_json"] as String?)
             .flatMap { $0.data(using: .utf8) }
-            .flatMap { try? JSONDecoder().decode(CodablePRHealth.self, from: $0) }?
+            .flatMap { try? decoder.decode(CodablePRHealth.self, from: $0) }?
             .toDomain()
         let issueMetadata: IssueMetadata? = (row["issue_metadata_json"] as String?)
             .flatMap { $0.data(using: .utf8) }
-            .flatMap { try? JSONDecoder().decode(CodableIssueMetadata.self, from: $0) }?
+            .flatMap { try? decoder.decode(CodableIssueMetadata.self, from: $0) }?
             .toDomain()
 
         let workflow: WorkflowMetadata? = (row["workflow_json"] as String?)
             .flatMap { $0.data(using: .utf8) }
-            .flatMap { try? JSONDecoder().decode(CodableWorkflowMetadata.self, from: $0) }?
+            .flatMap { try? decoder.decode(CodableWorkflowMetadata.self, from: $0) }?
             .toDomain()
         let authorAvatarURL: URL? = (row["author_avatar_url"] as String?).flatMap(URL.init(string:))
 

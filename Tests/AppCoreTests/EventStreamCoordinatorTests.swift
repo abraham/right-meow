@@ -206,11 +206,20 @@ struct EventStreamCoordinatorTests {
             jitterFactor: { 0 }
         )
 
+        // Subscribe to PR #1 and then PR #2 at distinct clock times so PR #1 is strictly the least recently used.
         await coordinator.setAuthenticated(true, userEnabled: true)
         await coordinator.updateTargets(
-            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 1), makeRankedPR(number: 2)])
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 1)])
         )
-        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 2) })
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 1) })
+
+        clock.advance(by: 10)
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 2)])
+        )
+        #expect(await waitUntil { await coordinator.currentState().streams.map(\.prNumber) == [2] })
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 1) })
+        #expect(await client.deletedSubscriptionIDs.isEmpty)
 
         // Rotate to PRs #3 and #4 -> cachedSubscriptions grows to 4 (exceeds cap 3), evicting oldest inactive PR #1.
         clock.advance(by: 10)

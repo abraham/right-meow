@@ -56,8 +56,8 @@ struct CoreScreensTests {
             url: URL(string: "https://github.com/abraham/right-meow/pull/418")!,
             relativeUpdatedText: "12s ago",
             reasons: [
-                RankingReason(badgeText: "Merge conflict", severity: .critical, signalID: "pr.authored.merge_conflict"),
-                RankingReason(badgeText: "2 checks failing", severity: .critical, signalID: "pr.authored.ci_failing"),
+                RankingReason(badgeText: "Merge conflict", severity: .critical, signalID: .prAuthoredMergeConflict),
+                RankingReason(badgeText: "2 checks failing", severity: .critical, signalID: .prAuthoredCIFailing),
             ],
             contextBullets: [
                 ContextBulletSnapshot(id: "b1", symbolName: "arrow.triangle.branch", plainText: "fix/race → main")
@@ -76,7 +76,7 @@ struct CoreScreensTests {
             copilotState: .waitingForUser,
             reasons: [
                 RankingReason(
-                    badgeText: "Copilot waiting for you", severity: .critical, signalID: "copilot.waiting_for_user")
+                    badgeText: "Copilot waiting for you", severity: .critical, signalID: .copilotWaitingForUser)
             ],
             sourceLabels: ["Copilot Session"],
             hasUnreadNotification: false

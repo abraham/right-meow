@@ -277,19 +277,41 @@ package struct FocusCardView: View {
     }
 
     private func symbolName(for reason: RankingReason) -> String {
-        if reason.signalID.hasPrefix("copilot.") { return "sparkles" }
-        if reason.signalID.contains("workflows_awaiting_approval") { return "play.circle.fill" }
-        if reason.signalID.contains("merge_conflict") { return "exclamationmark.triangle.fill" }
-        if reason.signalID.contains("ci_failing") { return "xmark.octagon.fill" }
-        if reason.signalID.contains("changes_requested") { return "pencil.circle.fill" }
-        if reason.signalID.contains("ready_to_merge") { return "checkmark.seal.fill" }
-        if reason.signalID == "pr.draft.ready_for_review" { return "checkmark.circle.fill" }
-        if reason.signalID.contains("review_requested") { return "eye.fill" }
-        if reason.signalID.contains("mention") { return "at" }
-        if reason.signalID.contains("epic_sub_issue") { return "list.bullet.indent" }
-        if reason.signalID == "mod.security_or_bounty" { return "shield.lefthalf.filled" }
-        if reason.signalID == "repo.open_pr" { return "arrow.triangle.branch" }
-        return "circle.fill"
+        switch reason.signalID {
+        case .copilotWaitingForUser, .copilotCompletedReview, .copilotFailed,
+            .aiRefinementOnDevice, .aiRefinementRemote:
+            "sparkles"
+        case .prWorkflowsAwaitingApproval:
+            "play.circle.fill"
+        case .prAuthoredMergeConflict:
+            "exclamationmark.triangle.fill"
+        case .prAuthoredCIFailing, .modReviewCIFailing:
+            "xmark.octagon.fill"
+        case .prAuthoredChangesRequested:
+            "pencil.circle.fill"
+        case .prAuthoredUnresolvedThreads:
+            "text.bubble.fill"
+        case .prAuthoredReadyToMerge:
+            "checkmark.seal.fill"
+        case .prDraftReadyForReview:
+            "checkmark.circle.fill"
+        case .prReviewRequestedDirect, .prReviewRequestedTeam:
+            "eye.fill"
+        case .mentionDirect:
+            "at"
+        case .modEpicSubIssue:
+            "list.bullet.indent"
+        case .modSecurityOrBounty:
+            "shield.lefthalf.filled"
+        case .repoOpenPR:
+            "arrow.triangle.branch"
+        case .prAssignedOpen, .issueAssigned, .repoOpenIssue,
+            .notifUnreadAuthorOrComment, .notifUnreadSubscribed,
+            .modSnoozeWoke, .modSmallPRQuickWin, .modMultiSource,
+            .modBotAuthor, .modSelfLastActor, .modParked, .modBlocked, .modDraftPR,
+            .timeAdjustment, .fallbackOpen:
+            "circle.fill"
+        }
     }
 
     private var contextSection: some View {

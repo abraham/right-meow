@@ -23,7 +23,7 @@ struct SnapshotBuilderAndMotionTests {
             item: item,
             deterministicScore: 90,
             reasons: [
-                RankingReason(badgeText: "Merge conflict", severity: .critical, signalID: "pr.authored.merge_conflict")
+                RankingReason(badgeText: "Merge conflict", severity: .critical, signalID: .prAuthoredMergeConflict)
             ]
         )
 

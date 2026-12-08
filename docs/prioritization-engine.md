@@ -153,22 +153,22 @@ package struct TaskItem: Identifiable, Equatable, Sendable {
 
 ```swift
 package struct ScoreComponent: Equatable, Sendable {
-    package let signalID: String        // stable identifier, e.g. "pr.merge_conflict"
-    package let delta: Double           // signed point contribution
-    package let explanation: String     // concise human-readable label for inspector/UI
+    package let signalID: RankingSignalID // typed stable identifier, e.g. .prAuthoredMergeConflict
+    package let delta: Double             // signed point contribution
+    package let explanation: String       // concise human-readable label for inspector/UI
     package let category: SignalCategory
 }
 
 package struct RankingReason: Equatable, Sendable {
-    package let badgeText: String       // e.g. "Merge conflict", "Copilot waiting for you"
-    package let severity: Severity      // .critical, .high, .normal, .info
-    package let signalID: String
+    package let badgeText: String         // e.g. "Merge conflict", "Copilot waiting for you"
+    package let severity: Severity        // .critical, .high, .normal, .info
+    package let signalID: RankingSignalID
 }
 
 package struct RankedTask: Identifiable, Equatable, Sendable {
     package var id: TaskCanonicalID { item.canonicalID }
     package let item: TaskItem
-    package let primarySignalID: String?
+    package let primarySignalID: RankingSignalID?
     package let deterministicScore: Double
     package let finalScore: Double
     package let components: [ScoreComponent]

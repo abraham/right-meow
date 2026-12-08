@@ -258,7 +258,7 @@ struct GitHubSyncClientTests {
         let batch = try await client.fetchWorkspaceWork(
             scope: .organization(login: "acme-org"), currentUserLogin: "abraham")
         #expect(batch.assignedIssues.map(\.number) == [1, 2])
-        #expect(batch.isTruncatedBySource["assigned_issue"] == true)
+        #expect(batch.isTruncatedBySource[.assignedIssue] == true)
         #expect(batch.partialErrors == [.ssoRequired(organization: nil, authorizationURL: nil)])
     }
 
@@ -284,8 +284,8 @@ struct GitHubSyncClientTests {
         let batch = try await client.fetchWorkspaceWork(
             scope: .organization(login: "acme-org"), currentUserLogin: "abraham")
         #expect(batch.authoredPRs.isEmpty)
-        #expect(batch.isTruncatedBySource["authored_pr"] == true)
-        #expect(batch.isTruncatedBySource["assigned_pr"] == false)
+        #expect(batch.isTruncatedBySource[.authoredPR] == true)
+        #expect(batch.isTruncatedBySource[.assignedPR] == false)
         #expect(!batch.partialErrors.isEmpty)
     }
 
@@ -324,8 +324,8 @@ struct GitHubSyncClientTests {
         let batch = try await client.fetchWorkspaceWork(
             scope: .personal(ownerLogin: "abraham"), currentUserLogin: "abraham")
         #expect(batch.assignedIssues.map(\.number) == [7])
-        #expect(batch.isTruncatedBySource["owned_repo"] == true)
-        #expect(batch.isTruncatedBySource["assigned_issue"] == false)
+        #expect(batch.isTruncatedBySource[.ownedRepo] == true)
+        #expect(batch.isTruncatedBySource[.assignedIssue] == false)
         #expect(
             batch.partialErrors.contains {
                 if case .serverError(statusCode: 502, _) = $0 { return true }

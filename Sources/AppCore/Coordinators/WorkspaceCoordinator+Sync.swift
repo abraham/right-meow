@@ -107,7 +107,7 @@ extension WorkspaceCoordinator {
         do {
             let batch = try await syncClient.fetchWorkspaceWork(scope: scope, currentUserLogin: currentUserLogin)
             let timestamp = now()
-            var slices: [(kind: SourceKind, items: [TaskItem])] = [
+            var slices: [(slice: WorkSearchSlice, items: [TaskItem])] = [
                 (.authoredPR, batch.authoredPRs),
                 (.assignedPR, batch.assignedPRs),
                 (.reviewRequested, batch.reviewRequestedPRs),
@@ -117,13 +117,13 @@ extension WorkspaceCoordinator {
             if case .personal = scope {
                 slices.append((.ownedRepo, batch.namespaceItems))
             }
-            for slice in slices {
-                let truncated = batch.isTruncatedBySource[slice.kind.rawValue] ?? false
+            for entry in slices {
+                let truncated = batch.isTruncatedBySource[entry.slice] ?? false
                 try await cacheStore.applySourceSync(
                     accountLogin: currentUserLogin,
                     scope: scope,
-                    sourceKind: slice.kind,
-                    items: slice.items,
+                    sourceKind: Self.storageSourceKind(for: entry.slice),
+                    items: entry.items,
                     syncMeta: SourceSyncMetadata(
                         status: .ok,
                         attemptedAt: timestamp,
@@ -169,6 +169,17 @@ extension WorkspaceCoordinator {
     }
 
     private static let graphQLWorkEndpoint = "GraphQL WorkspaceWork"
+
+    private static func storageSourceKind(for slice: WorkSearchSlice) -> SourceKind {
+        switch slice {
+        case .authoredPR: .authoredPR
+        case .assignedPR: .assignedPR
+        case .reviewRequested: .reviewRequested
+        case .assignedIssue: .assignedIssue
+        case .mention: .mention
+        case .ownedRepo: .ownedRepo
+        }
+    }
 
     /// A REST source synced with conditional requests (`ETag` / `If-Modified-Since`) and a persisted poll interval.
     private struct ConditionalSource: Sendable {

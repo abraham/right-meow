@@ -30,9 +30,9 @@ package enum SnapshotFixtures {
         diffSummary: "+142 / -38",
         failingChecksSummary: "swift-test (macOS 26), lint-check",
         reasons: [
-            RankingReason(badgeText: "Merge conflict", severity: .critical, signalID: "pr.authored.merge_conflict"),
-            RankingReason(badgeText: "2 checks failing", severity: .critical, signalID: "pr.authored.ci_failing"),
-            RankingReason(badgeText: "Changes requested", severity: .high, signalID: "pr.authored.changes_requested"),
+            RankingReason(badgeText: "Merge conflict", severity: .critical, signalID: .prAuthoredMergeConflict),
+            RankingReason(badgeText: "2 checks failing", severity: .critical, signalID: .prAuthoredCIFailing),
+            RankingReason(badgeText: "Changes requested", severity: .high, signalID: .prAuthoredChangesRequested),
         ],
         contextBullets: [
             ContextBulletSnapshot(
@@ -67,7 +67,7 @@ package enum SnapshotFixtures {
         copilotState: .waitingForUser,
         reasons: [
             RankingReason(
-                badgeText: "Copilot waiting for you", severity: .critical, signalID: "copilot.waiting_for_user")
+                badgeText: "Copilot waiting for you", severity: .critical, signalID: .copilotWaitingForUser)
         ],
         contextBullets: [
             ContextBulletSnapshot(
@@ -90,8 +90,8 @@ package enum SnapshotFixtures {
         isOpen: true,
         relativeUpdatedText: "11m ago",
         reasons: [
-            RankingReason(badgeText: "Direct mention", severity: .high, signalID: "mention.direct"),
-            RankingReason(badgeText: "Assigned to you", severity: .normal, signalID: "issue.assigned"),
+            RankingReason(badgeText: "Direct mention", severity: .high, signalID: .mentionDirect),
+            RankingReason(badgeText: "Assigned to you", severity: .normal, signalID: .issueAssigned),
         ],
         sourceLabels: ["Assigned Issue", "Direct Mention"],
         hasUnreadNotification: true,

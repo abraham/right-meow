@@ -106,6 +106,15 @@ package struct PaginatedItems<Value: Sendable>: Sendable {
     }
 }
 
+package enum WorkSearchSlice: String, CaseIterable, Hashable, Sendable {
+    case authoredPR
+    case assignedPR
+    case reviewRequested
+    case assignedIssue
+    case mention
+    case ownedRepo
+}
+
 package struct WorkspaceWorkBatch: Equatable, Sendable {
     package let authoredPRs: [TaskItem]
     package let assignedPRs: [TaskItem]
@@ -113,7 +122,7 @@ package struct WorkspaceWorkBatch: Equatable, Sendable {
     package let assignedIssues: [TaskItem]
     package let mentionedItems: [TaskItem]
     package let namespaceItems: [TaskItem]
-    package let isTruncatedBySource: [String: Bool]
+    package let isTruncatedBySource: [WorkSearchSlice: Bool]
     package let partialErrors: [GitHubAPIError]
     package let rateLimitCost: Int?
     package let rateLimitRemaining: Int?
@@ -129,7 +138,7 @@ package struct WorkspaceWorkBatch: Equatable, Sendable {
         assignedIssues: [TaskItem] = [],
         mentionedItems: [TaskItem] = [],
         namespaceItems: [TaskItem] = [],
-        isTruncatedBySource: [String: Bool] = [:],
+        isTruncatedBySource: [WorkSearchSlice: Bool] = [:],
         partialErrors: [GitHubAPIError] = [],
         rateLimitCost: Int? = nil,
         rateLimitRemaining: Int? = nil

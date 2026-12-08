@@ -38,9 +38,7 @@ package actor GitHubSyncClient: GitHubSyncProviding {
     // MARK: - GraphQL Work Searches (one concurrent request per search)
 
     private struct WorkSearch: Sendable {
-        let alias: WorkAliasKind
-        /// `SourceKind` raw value, used as the `isTruncatedBySource` key.
-        let key: String
+        let slice: WorkSearchSlice
         let query: String
     }
 
@@ -58,25 +56,25 @@ package actor GitHubSyncClient: GitHubSyncProviding {
         let qualifier = Self.scopeSearchQualifier(for: scope)
         var searches = [
             WorkSearch(
-                alias: .authoredPR, key: "authored_pr",
+                slice: .authoredPR,
                 query: "is:pr is:open archived:false author:@me \(qualifier) sort:updated-desc"),
             WorkSearch(
-                alias: .assignedPR, key: "assigned_pr",
+                slice: .assignedPR,
                 query: "is:pr is:open archived:false assignee:@me \(qualifier) sort:updated-desc"),
             WorkSearch(
-                alias: .reviewRequestedPR, key: "review_requested",
+                slice: .reviewRequested,
                 query: "is:pr is:open archived:false review-requested:@me \(qualifier) sort:updated-desc"),
             WorkSearch(
-                alias: .assignedIssue, key: "assigned_issue",
+                slice: .assignedIssue,
                 query: "is:issue is:open archived:false assignee:@me \(qualifier) sort:updated-desc"),
             WorkSearch(
-                alias: .mentioned, key: "mention",
+                slice: .mention,
                 query: "is:open archived:false mentions:@me \(qualifier) sort:updated-desc"),
         ]
         if case .personal = scope {
             searches.append(
                 WorkSearch(
-                    alias: .namespaceItem, key: "owned_repo",
+                    slice: .ownedRepo,
                     query: "is:open archived:false \(qualifier) sort:updated-desc"))
         }
         let includeProjectStatus = GitHubAuthClient.canReadProjects(grantedScopes: await grantedScopes())
@@ -107,8 +105,8 @@ package actor GitHubSyncClient: GitHubSyncProviding {
             return collected.sorted { $0.0 < $1.0 }.map(\.1)
         }
 
-        var itemsByAlias: [WorkAliasKind: [TaskItem]] = [:]
-        var truncated: [String: Bool] = [:]
+        var itemsBySlice: [WorkSearchSlice: [TaskItem]] = [:]
+        var truncated: [WorkSearchSlice: Bool] = [:]
         var partialErrors: [GitHubAPIError] = []
         var failures: [any Error] = []
         var rateLimitCost: Int?
@@ -116,8 +114,8 @@ package actor GitHubSyncClient: GitHubSyncProviding {
         for (search, outcome) in zip(searches, outcomes) {
             switch outcome {
             case .success(let result):
-                itemsByAlias[search.alias] = result.items
-                truncated[search.key] = result.isTruncated
+                itemsBySlice[search.slice] = result.items
+                truncated[search.slice] = result.isTruncated
                 partialErrors.append(contentsOf: result.partialErrors)
                 if let cost = result.rateLimitCost {
                     rateLimitCost = (rateLimitCost ?? 0) + cost
@@ -134,7 +132,7 @@ package actor GitHubSyncClient: GitHubSyncProviding {
                 }
                 failures.append(error)
                 // A failed search keeps its cached slice: storage only prunes complete (non-truncated) slices.
-                truncated[search.key] = true
+                truncated[search.slice] = true
                 partialErrors.append(
                     error as? GitHubAPIError ?? .network(code: -1, message: error.localizedDescription))
             }
@@ -149,12 +147,12 @@ package actor GitHubSyncClient: GitHubSyncProviding {
         }
 
         return WorkspaceWorkBatch(
-            authoredPRs: itemsByAlias[.authoredPR] ?? [],
-            assignedPRs: itemsByAlias[.assignedPR] ?? [],
-            reviewRequestedPRs: itemsByAlias[.reviewRequestedPR] ?? [],
-            assignedIssues: itemsByAlias[.assignedIssue] ?? [],
-            mentionedItems: itemsByAlias[.mentioned] ?? [],
-            namespaceItems: itemsByAlias[.namespaceItem] ?? [],
+            authoredPRs: itemsBySlice[.authoredPR] ?? [],
+            assignedPRs: itemsBySlice[.assignedPR] ?? [],
+            reviewRequestedPRs: itemsBySlice[.reviewRequested] ?? [],
+            assignedIssues: itemsBySlice[.assignedIssue] ?? [],
+            mentionedItems: itemsBySlice[.mention] ?? [],
+            namespaceItems: itemsBySlice[.ownedRepo] ?? [],
             isTruncatedBySource: truncated,
             partialErrors: uniqueErrors,
             rateLimitCost: rateLimitCost,
@@ -172,7 +170,7 @@ package actor GitHubSyncClient: GitHubSyncProviding {
         includeProjectStatus: Bool
     ) async throws -> WorkSearchResult {
         let document = GitHubGraphQLQueries.workSearchPage(
-            alias: search.alias.graphQLField, includeProjectStatus: includeProjectStatus)
+            alias: search.slice.graphQLField, includeProjectStatus: includeProjectStatus)
         var cursor: String?
         var collected: [TaskItem] = []
         var errors: [GitHubAPIError] = []
@@ -189,7 +187,7 @@ package actor GitHubSyncClient: GitHubSyncProviding {
             )
         }
 
-        let pageLimit = search.alias == .namespaceItem ? min(maxNamespacePages, maxGraphQLPages) : maxGraphQLPages
+        let pageLimit = search.slice == .ownedRepo ? min(maxNamespacePages, maxGraphQLPages) : maxGraphQLPages
         for _ in 0..<pageLimit {
             var variables = ["searchQuery": search.query]
             if let cursor {
@@ -199,7 +197,7 @@ package actor GitHubSyncClient: GitHubSyncProviding {
             let response = try await executor.execute(
                 method: "POST",
                 url: graphqlURL,
-                operation: "GraphQL WorkspaceWork \(search.alias.graphQLField)",
+                operation: "GraphQL WorkspaceWork \(search.slice.graphQLField)",
                 body: body,
                 isIdempotentRead: true
             )
@@ -229,10 +227,10 @@ package actor GitHubSyncClient: GitHubSyncProviding {
                     resetAt: SyncMappers.parseISO8601(rateLimit.resetAt)
                 )
             }
-            guard let connection = data.connection(for: search.alias) else {
+            guard let connection = data.connection(for: search.slice) else {
                 return result(isTruncated: true)
             }
-            collected.append(contentsOf: mapConnection(connection, alias: search.alias, user: currentUserLogin))
+            collected.append(contentsOf: mapConnection(connection, slice: search.slice, user: currentUserLogin))
             guard connection.pageInfo.hasNextPage, let next = connection.pageInfo.endCursor else {
                 return result(isTruncated: false)
             }
@@ -243,12 +241,12 @@ package actor GitHubSyncClient: GitHubSyncProviding {
 
     private func mapConnection(
         _ connection: SearchConnectionDTO?,
-        alias: WorkAliasKind,
+        slice: WorkSearchSlice,
         user: String
     ) -> [TaskItem] {
         guard let nodes = connection?.nodes else { return [] }
         return nodes.compactMap { $0 }.compactMap { node in
-            SyncMappers.mapWorkNode(node, alias: alias, currentUserLogin: user)
+            SyncMappers.mapWorkNode(node, slice: slice, currentUserLogin: user)
         }
     }
 

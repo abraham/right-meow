@@ -5,15 +5,9 @@ import Foundation
 package struct RuleBasedPrioritizer: TaskPrioritizing {
     private static let secondaryScale: Double = 0.35
     private static let secondaryCap: Double = 35.0
-    private static let epicSubIssueBoost: Double = 10.0
-    private static let securityOrBountyBoost: Double = 25.0
-    private static let parkedPenalty: Double = -30.0
-    private static let blockedPenalty: Double = -30.0
     /// Kanban labels and project columns that mean "not now", in `normalizedWorkflowTerm` form.
     private static let parkedTerms: Set<String> = ["backlog", "icebox", "someday", "later", "onhold"]
     private static let blockedTerms: Set<String> = ["blocked"]
-    private static let minTimeAdjustment: Double = -15.0
-    private static let maxTimeAdjustment: Double = 18.0
 
     private let deduplicator: TaskDeduplicator
 
@@ -119,7 +113,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
     // MARK: - Stage 4 & 5: Signal Extraction & Scoring
 
     private struct SignalMatch {
-        let signalID: String
+        let signalID: RankingSignalID
         let weight: Double
         let badgeText: String
         let severity: ReasonSeverity
@@ -148,28 +142,31 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             let toggleScale: Double = policy.prioritizeCopilotSessions ? 1.0 : 0.45
             switch copilotState {
             case .waitingForUser:
+                let signal: RankingSignalID = .copilotWaitingForUser
                 signals.append(
                     SignalMatch(
-                        signalID: "copilot.waiting_for_user",
-                        weight: (95 + presetBoost) * toggleScale,
+                        signalID: signal,
+                        weight: (signal.baseWeight + presetBoost) * toggleScale,
                         badgeText: "Copilot waiting for you",
                         severity: .critical,
                         category: .copilot
                     ))
             case .completed:
+                let signal: RankingSignalID = .copilotCompletedReview
                 signals.append(
                     SignalMatch(
-                        signalID: "copilot.completed_review",
-                        weight: (70 + presetBoost) * toggleScale,
+                        signalID: signal,
+                        weight: (signal.baseWeight + presetBoost) * toggleScale,
                         badgeText: "Copilot ready for review",
                         severity: .high,
                         category: .copilot
                     ))
             case .failed, .timedOut:
+                let signal: RankingSignalID = .copilotFailed
                 signals.append(
                     SignalMatch(
-                        signalID: "copilot.failed",
-                        weight: (68 + presetBoost) * toggleScale,
+                        signalID: signal,
+                        weight: (signal.baseWeight + presetBoost) * toggleScale,
                         badgeText: "Copilot task failed",
                         severity: .high,
                         category: .copilot
@@ -193,10 +190,11 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             let presetBoost: Double = (policy.preset == .unblockTeam || policy.preset == .shipMyPRs) ? 10 : 0
             let blockerScale: Double = policy.prioritizePRBlockers ? 1.0 : 0.50
             let label = count == 1 ? "1 workflow awaiting approval" : "\(count) workflows awaiting approval"
+            let signal: RankingSignalID = .prWorkflowsAwaitingApproval
             signals.append(
                 SignalMatch(
-                    signalID: "pr.workflows_awaiting_approval",
-                    weight: (88 + presetBoost) * blockerScale,
+                    signalID: signal,
+                    weight: (signal.baseWeight + presetBoost) * blockerScale,
                     badgeText: label,
                     severity: .critical,
                     category: .prBlocker
@@ -208,10 +206,11 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
 
             if health.mergeableState == .known(.conflicting) {
                 matchedPRBlocker = true
+                let signal: RankingSignalID = .prAuthoredMergeConflict
                 signals.append(
                     SignalMatch(
-                        signalID: "pr.authored.merge_conflict",
-                        weight: (90 + shipBoost) * blockerScale,
+                        signalID: signal,
+                        weight: (signal.baseWeight + shipBoost) * blockerScale,
                         badgeText: "Merge conflict",
                         severity: .critical,
                         category: .prBlocker
@@ -220,10 +219,11 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             if case .known(.failing(let count)) = health.checksState {
                 matchedPRBlocker = true
                 let label = count == 1 ? "1 check failing" : "\(count) checks failing"
+                let signal: RankingSignalID = .prAuthoredCIFailing
                 signals.append(
                     SignalMatch(
-                        signalID: "pr.authored.ci_failing",
-                        weight: (85 + shipBoost) * blockerScale,
+                        signalID: signal,
+                        weight: (signal.baseWeight + shipBoost) * blockerScale,
                         badgeText: label,
                         severity: .critical,
                         category: .prBlocker
@@ -231,20 +231,22 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             }
             if health.reviewDecision == .known(.changesRequested) {
                 matchedPRBlocker = true
+                let signal: RankingSignalID = .prAuthoredChangesRequested
                 signals.append(
                     SignalMatch(
-                        signalID: "pr.authored.changes_requested",
-                        weight: (80 + shipBoost) * blockerScale,
+                        signalID: signal,
+                        weight: (signal.baseWeight + shipBoost) * blockerScale,
                         badgeText: "Changes requested",
                         severity: .high,
                         category: .prBlocker
                     ))
             } else if health.hasUnresolvedReviewThreads == .known(true) {
                 matchedPRBlocker = true
+                let signal: RankingSignalID = .prAuthoredUnresolvedThreads
                 signals.append(
                     SignalMatch(
-                        signalID: "pr.authored.unresolved_threads",
-                        weight: (72 + shipBoost) * blockerScale,
+                        signalID: signal,
+                        weight: (signal.baseWeight + shipBoost) * blockerScale,
                         badgeText: "Unresolved comments",
                         severity: .high,
                         category: .prBlocker
@@ -257,10 +259,11 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
                 health.hasUnresolvedReviewThreads != .known(true)
             {
                 matchedReadyToMerge = true
+                let signal: RankingSignalID = .prAuthoredReadyToMerge
                 signals.append(
                     SignalMatch(
-                        signalID: "pr.authored.ready_to_merge",
-                        weight: 62 + shipBoost,
+                        signalID: signal,
+                        weight: signal.baseWeight + shipBoost,
                         badgeText: "Ready to merge",
                         severity: .high,
                         category: .prShip
@@ -279,10 +282,11 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         {
             matchedDraftReadyForReview = true
             let shipBoost: Double = (policy.preset == .shipMyPRs) ? 15 : 0
+            let signal: RankingSignalID = .prDraftReadyForReview
             signals.append(
                 SignalMatch(
-                    signalID: "pr.draft.ready_for_review",
-                    weight: 58 + shipBoost,
+                    signalID: signal,
+                    weight: signal.baseWeight + shipBoost,
                     badgeText: "Draft CI passing",
                     severity: .high,
                     category: .prShip
@@ -299,19 +303,21 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             let teamBoost: Double = (policy.preset == .unblockTeam) ? 15 : 0
             let reviewScale: Double = policy.boostMentionsAndReviews ? 1.0 : 0.70
             if hasDirectReview {
+                let signal: RankingSignalID = .prReviewRequestedDirect
                 signals.append(
                     SignalMatch(
-                        signalID: "pr.review_requested.direct",
-                        weight: (75 + teamBoost) * reviewScale,
+                        signalID: signal,
+                        weight: (signal.baseWeight + teamBoost) * reviewScale,
                         badgeText: "Review requested",
                         severity: .high,
                         category: .review
                     ))
             } else if hasTeamReview {
+                let signal: RankingSignalID = .prReviewRequestedTeam
                 signals.append(
                     SignalMatch(
-                        signalID: "pr.review_requested.team",
-                        weight: (45 + teamBoost) * reviewScale,
+                        signalID: signal,
+                        weight: (signal.baseWeight + teamBoost) * reviewScale,
                         badgeText: "Team review requested",
                         severity: .normal,
                         category: .review
@@ -323,10 +329,11 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         if item.sources.contains(.directMention) && !item.lastActivityByCurrentUser {
             let teamBoost: Double = (policy.preset == .unblockTeam) ? 10 : 0
             let mentionScale: Double = policy.boostMentionsAndReviews ? 1.0 : 0.70
+            let signal: RankingSignalID = .mentionDirect
             signals.append(
                 SignalMatch(
-                    signalID: "mention.direct",
-                    weight: (65 + teamBoost) * mentionScale,
+                    signalID: signal,
+                    weight: (signal.baseWeight + teamBoost) * mentionScale,
                     badgeText: "Direct mention",
                     severity: .high,
                     category: .mention
@@ -336,10 +343,11 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         // 5. Ownership / Assignment
         let triageIssueBoost: Double = (policy.preset == .inboxTriage) ? 10 : 0
         if item.kind == .issue && item.isOpen && item.sources.contains(.assignedIssue) {
+            let signal: RankingSignalID = .issueAssigned
             signals.append(
                 SignalMatch(
-                    signalID: "issue.assigned",
-                    weight: 50 + triageIssueBoost,
+                    signalID: signal,
+                    weight: signal.baseWeight + triageIssueBoost,
                     badgeText: "Assigned to you",
                     severity: .normal,
                     category: .assigned
@@ -348,10 +356,11 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         if item.kind == .pullRequest && item.isOpen && item.sources.contains(.assignedPR) && !matchedPRBlocker
             && !matchedDraftReadyForReview
         {
+            let signal: RankingSignalID = .prAssignedOpen
             signals.append(
                 SignalMatch(
-                    signalID: "pr.assigned.open",
-                    weight: 42 + triageIssueBoost,
+                    signalID: signal,
+                    weight: signal.baseWeight + triageIssueBoost,
                     badgeText: "Assigned PR",
                     severity: .normal,
                     category: .assigned
@@ -368,19 +377,21 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
                 !hasTeamReview,
                 !item.sources.contains(.assignedPR)
             {
+                let signal: RankingSignalID = .repoOpenPR
                 signals.append(
                     SignalMatch(
-                        signalID: "repo.open_pr",
-                        weight: 40,
+                        signalID: signal,
+                        weight: signal.baseWeight,
                         badgeText: "Open PR",
                         severity: .normal,
                         category: .repository
                     ))
             } else if item.kind == .issue, !item.sources.contains(.assignedIssue) {
+                let signal: RankingSignalID = .repoOpenIssue
                 signals.append(
                     SignalMatch(
-                        signalID: "repo.open_issue",
-                        weight: 30,
+                        signalID: signal,
+                        weight: signal.baseWeight,
                         badgeText: "Open issue",
                         severity: .normal,
                         category: .repository
@@ -399,19 +410,21 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
                 .author, .comment, .ciActivity, .assign, .mention, .reviewRequested,
             ]
             if notifReasons.contains(where: { highValueReasons.contains($0) }) {
+                let signal: RankingSignalID = .notifUnreadAuthorOrComment
                 signals.append(
                     SignalMatch(
-                        signalID: "notif.unread.author_or_comment",
-                        weight: 35 + triageNotifBoost,
+                        signalID: signal,
+                        weight: signal.baseWeight + triageNotifBoost,
                         badgeText: "Unread activity",
                         severity: .normal,
                         category: .notification
                     ))
             } else {
+                let signal: RankingSignalID = .notifUnreadSubscribed
                 signals.append(
                     SignalMatch(
-                        signalID: "notif.unread.subscribed",
-                        weight: 15 + triageNotifBoost,
+                        signalID: signal,
+                        weight: signal.baseWeight + triageNotifBoost,
                         badgeText: "Subscribed update",
                         severity: .info,
                         category: .notification
@@ -527,8 +540,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         if isEpicSubIssue {
             reasonCandidates.append(
                 (
-                    RankingReason(badgeText: "Epic sub-issue", severity: .normal, signalID: "mod.epic_sub_issue"),
-                    Self.epicSubIssueBoost * policy.multiplier(for: "mod.epic_sub_issue")
+                    RankingReason(badgeText: "Epic sub-issue", severity: .normal, signalID: .modEpicSubIssue),
+                    RankingSignalID.modEpicSubIssue.baseWeight * policy.multiplier(for: .modEpicSubIssue)
                 ))
         }
         if let securityOrBounty {
@@ -537,9 +550,9 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
                     RankingReason(
                         badgeText: securityOrBounty.badgeText,
                         severity: .high,
-                        signalID: "mod.security_or_bounty"
+                        signalID: .modSecurityOrBounty
                     ),
-                    Self.securityOrBountyBoost * policy.multiplier(for: "mod.security_or_bounty")
+                    RankingSignalID.modSecurityOrBounty.baseWeight * policy.multiplier(for: .modSecurityOrBounty)
                 ))
         }
         reasonCandidates.sort { lhs, rhs in
@@ -550,7 +563,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         }
         var reasons = reasonCandidates.prefix(3).map(\.reason)
         if reasons.isEmpty {
-            reasons = [RankingReason(badgeText: "Needs attention", severity: .info, signalID: "fallback.open")]
+            reasons = [RankingReason(badgeText: "Needs attention", severity: .info, signalID: .fallbackOpen)]
         }
 
         let ranked = RankedTask(
@@ -674,10 +687,11 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         // 1. Multi-source convergence (+6 per extra independent actionable channel, cap +12)
         let independentChannels = countIndependentActionableChannels(item)
         if independentChannels >= 2 {
-            let bonus = min(Double(independentChannels - 1) * 6.0, 12.0)
+            let range = RankingSignalID.modMultiSource.weightRange ?? 6...12
+            let bonus = min(Double(independentChannels - 1) * range.lowerBound, range.upperBound)
             result.append(
                 ScoreComponent(
-                    signalID: "mod.multi_source",
+                    signalID: .modMultiSource,
                     delta: bonus,
                     explanation: "Multiple signals (\(independentChannels) sources)",
                     category: .modifier
@@ -690,8 +704,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             if elapsed >= 0 && elapsed <= RankingContext.defaultSnoozeWakeWindow {
                 result.append(
                     ScoreComponent(
-                        signalID: "mod.snooze_woke",
-                        delta: 15,
+                        signalID: .modSnoozeWoke,
+                        delta: RankingSignalID.modSnoozeWoke.baseWeight,
                         explanation: "Snooze expired",
                         category: .modifier
                     ))
@@ -706,8 +720,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         {
             result.append(
                 ScoreComponent(
-                    signalID: "mod.small_pr_quick_win",
-                    delta: 8,
+                    signalID: .modSmallPRQuickWin,
+                    delta: RankingSignalID.modSmallPRQuickWin.baseWeight,
                     explanation: "Quick small PR review",
                     category: .modifier
                 ))
@@ -717,8 +731,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         if isEpicSubIssue {
             result.append(
                 ScoreComponent(
-                    signalID: "mod.epic_sub_issue",
-                    delta: Self.epicSubIssueBoost,
+                    signalID: .modEpicSubIssue,
+                    delta: RankingSignalID.modEpicSubIssue.baseWeight,
                     explanation: "Sub-issue of assigned epic",
                     category: .modifier
                 ))
@@ -728,8 +742,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         if let securityOrBounty {
             result.append(
                 ScoreComponent(
-                    signalID: "mod.security_or_bounty",
-                    delta: Self.securityOrBountyBoost,
+                    signalID: .modSecurityOrBounty,
+                    delta: RankingSignalID.modSecurityOrBounty.baseWeight,
                     explanation: securityOrBounty.explanation,
                     category: .modifier
                 ))
@@ -739,8 +753,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         if item.prHealth?.isDraft == true && !matchedWorkflowApproval && !matchedDraftReadyForReview {
             result.append(
                 ScoreComponent(
-                    signalID: "mod.draft_pr",
-                    delta: -35,
+                    signalID: .modDraftPR,
+                    delta: RankingSignalID.modDraftPR.baseWeight,
                     explanation: "Draft PR",
                     category: .modifier
                 ))
@@ -750,8 +764,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         if let marker = Self.parkedMarker(in: item.workflow) {
             result.append(
                 ScoreComponent(
-                    signalID: "mod.parked",
-                    delta: Self.parkedPenalty,
+                    signalID: .modParked,
+                    delta: RankingSignalID.modParked.baseWeight,
                     explanation: "Parked: \(marker)",
                     category: .modifier
                 ))
@@ -761,8 +775,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         if let marker = Self.blockedMarker(for: item) {
             result.append(
                 ScoreComponent(
-                    signalID: "mod.blocked",
-                    delta: Self.blockedPenalty,
+                    signalID: .modBlocked,
+                    delta: RankingSignalID.modBlocked.baseWeight,
                     explanation: marker,
                     category: .modifier
                 ))
@@ -772,8 +786,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         if item.isAuthorBot && item.copilotState == nil && !matchedWorkflowApproval {
             result.append(
                 ScoreComponent(
-                    signalID: "mod.bot_author",
-                    delta: -20,
+                    signalID: .modBotAuthor,
+                    delta: RankingSignalID.modBotAuthor.baseWeight,
                     explanation: "Bot-authored",
                     category: .modifier
                 ))
@@ -790,8 +804,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         {
             result.append(
                 ScoreComponent(
-                    signalID: "mod.self_last_actor",
-                    delta: -25,
+                    signalID: .modSelfLastActor,
+                    delta: RankingSignalID.modSelfLastActor.baseWeight,
                     explanation: "Waiting on reply",
                     category: .modifier
                 ))
@@ -805,8 +819,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         {
             result.append(
                 ScoreComponent(
-                    signalID: "mod.review_ci_failing",
-                    delta: -15,
+                    signalID: .modReviewCIFailing,
+                    delta: RankingSignalID.modReviewCIFailing.baseWeight,
                     explanation: "Author's CI is failing",
                     category: .modifier
                 ))
@@ -818,7 +832,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
     private func evaluateTimeDynamics(
         item: TaskItem,
         context: RankingContext,
-        primarySignalID: String?,
+        primarySignalID: RankingSignalID?,
         isReviewRequest: Bool
     ) -> ScoreComponent {
         let referenceDate = item.lastHumanActivityAt ?? item.updatedAt
@@ -864,16 +878,17 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         }
 
         // 4. Passive subscribed notification decay (> 3 days: -3/day down to -15)
-        if primarySignalID == "notif.unread.subscribed" && age > 259_200 {
+        if primarySignalID == .notifUnreadSubscribed && age > 259_200 {
             let daysStale = (age - 259_200) / 86_400
             let decay = min(daysStale * 3.0, 15.0)
             total -= decay
             notes.append("aging notification")
         }
 
-        let clamped = min(max(total, Self.minTimeAdjustment), Self.maxTimeAdjustment)
+        let bounds = RankingSignalID.timeAdjustment.weightRange ?? (-15)...18
+        let clamped = min(max(total, bounds.lowerBound), bounds.upperBound)
         return ScoreComponent(
-            signalID: "time.adjustment",
+            signalID: .timeAdjustment,
             delta: clamped,
             explanation: notes.isEmpty ? "Time neutral" : notes.joined(separator: ", "),
             category: .time

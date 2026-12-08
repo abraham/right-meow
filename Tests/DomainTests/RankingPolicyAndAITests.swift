@@ -188,21 +188,23 @@ struct RankingPolicyAndAITests {
         "RankingPolicy clamps per-signal multipliers to 0.1...2.0, decodes legacy payloads, and scales all signal types"
     )
     func perSignalMultipliersClampDecodeAndRerank() async throws {
-        // Every catalog signal has a unique ID.
+        // Every catalog signal has a unique ID and matches all configurable RankingSignalID cases.
         let ids = RankingPolicy.allSignals.map(\.id)
         #expect(Set(ids).count == ids.count)
+        #expect(Set(ids) == Set(RankingSignalID.allCases.filter { $0.definition != nil }))
 
         // Clamping, tenths rounding, and reset-to-default pruning.
         var policy = RankingPolicy.balanced
-        policy.setMultiplier(0.0, for: "issue.assigned")
-        #expect(policy.multiplier(for: "issue.assigned") == 0.1)
-        policy.setMultiplier(3.5, for: "issue.assigned")
-        #expect(policy.multiplier(for: "issue.assigned") == 2.0)
-        policy.setMultiplier(1.0001, for: "issue.assigned")
-        #expect(policy.signalMultipliers["issue.assigned"] == nil)
+        policy.setMultiplier(0.0, for: .issueAssigned)
+        #expect(policy.multiplier(for: .issueAssigned) == 0.1)
+        policy.setMultiplier(3.5, for: .issueAssigned)
+        #expect(policy.multiplier(for: .issueAssigned) == 2.0)
+        policy.setMultiplier(1.0001, for: .issueAssigned)
+        #expect(policy.signalMultipliers[.issueAssigned] == nil)
         #expect(policy.hasCustomSignalMultipliers == false)
 
-        // Legacy saved preferences JSON without `signalMultipliers` decodes cleanly.
+        // Legacy saved preferences JSON without `signalMultipliers` decodes cleanly, and
+        // persisted JSON object keys round-trip while ignoring unknown/retired signal keys.
         let legacyJSON = """
             {
               "preset": "balanced",
@@ -214,6 +216,19 @@ struct RankingPolicyAndAITests {
             """
         let decodedLegacy = try JSONDecoder().decode(RankingPolicy.self, from: Data(legacyJSON.utf8))
         #expect(decodedLegacy == .balanced)
+
+        let unknownKeyJSON = """
+            {
+              "preset": "balanced",
+              "prioritizePRBlockers": true,
+              "prioritizeCopilotSessions": true,
+              "boostMentionsAndReviews": true,
+              "includeDraftPRs": true,
+              "signalMultipliers": { "issue.assigned": 1.5, "retired.signal": 2.0 }
+            }
+            """
+        let decodedUnknown = try JSONDecoder().decode(RankingPolicy.self, from: Data(unknownKeyJSON.utf8))
+        #expect(decodedUnknown.signalMultipliers == [.issueAssigned: 1.5])
 
         // Scaling a primary signal (issue.assigned 2.0x = 100) overtakes direct review (75);
         // scaling a modifier (mod.parked 2.0x = -60) and time.adjustment (2.0x) scales their deltas proportionally.
@@ -237,9 +252,12 @@ struct RankingPolicyAndAITests {
             owner: "abraham", number: 3, kind: .pullRequest, sources: [.reviewRequestedDirectly])
 
         var tuned = RankingPolicy.balanced
-        tuned.setMultiplier(2.0, for: "issue.assigned")
-        tuned.setMultiplier(2.0, for: "mod.parked")
-        tuned.setMultiplier(2.0, for: "time.adjustment")
+        tuned.setMultiplier(2.0, for: .issueAssigned)
+        tuned.setMultiplier(2.0, for: .modParked)
+        tuned.setMultiplier(2.0, for: .timeAdjustment)
+
+        let roundTripped = try JSONDecoder().decode(RankingPolicy.self, from: try JSONEncoder().encode(tuned))
+        #expect(roundTripped == tuned)
 
         let ranked = await Task.detached {
             self.prioritizer.rank(items: [directReview, parkedIssue, assignedIssue], context: ctx, policy: tuned)
@@ -248,13 +266,13 @@ struct RankingPolicyAndAITests {
 
         #expect(ranked.first?.id == assignedIssue.canonicalID)
         #expect(
-            byID[assignedIssue.canonicalID]?.components.first { $0.signalID == "issue.assigned" }?.delta == 100.0
+            byID[assignedIssue.canonicalID]?.components.first { $0.signalID == .issueAssigned }?.delta == 100.0
         )
         #expect(
-            byID[assignedIssue.canonicalID]?.components.first { $0.signalID == "time.adjustment" }?.delta == 30.0
+            byID[assignedIssue.canonicalID]?.components.first { $0.signalID == .timeAdjustment }?.delta == 30.0
         )
         #expect(
-            byID[parkedIssue.canonicalID]?.components.first { $0.signalID == "mod.parked" }?.delta == -60.0
+            byID[parkedIssue.canonicalID]?.components.first { $0.signalID == .modParked }?.delta == -60.0
         )
     }
 }

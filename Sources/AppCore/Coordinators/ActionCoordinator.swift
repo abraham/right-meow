@@ -70,8 +70,9 @@ package actor ActionCoordinator {
 
     // MARK: - GitHub Write Actions
 
-    package func postComment(task: TaskItem, scope: WorkspaceScope, body: String, primarySignalID: String? = nil) async
-    {
+    package func postComment(
+        task: TaskItem, scope: WorkspaceScope, body: String, primarySignalID: RankingSignalID? = nil
+    ) async {
         assertNotMainThread()
         guard !isSubmitting, let number = task.number else { return }
         isSubmitting = true
@@ -111,7 +112,7 @@ package actor ActionCoordinator {
         scope: WorkspaceScope,
         event: ReviewEvent,
         body: String?,
-        primarySignalID: String? = nil
+        primarySignalID: RankingSignalID? = nil
     ) async {
         assertNotMainThread()
         guard !isSubmitting, task.kind == .pullRequest, let number = task.number else { return }
@@ -166,7 +167,7 @@ package actor ActionCoordinator {
         scope: WorkspaceScope,
         isClosing: Bool,
         issueReason: IssueStateReason?,
-        primarySignalID: String? = nil,
+        primarySignalID: RankingSignalID? = nil,
         shouldMarkNotificationDone: Bool = true
     ) async {
         assertNotMainThread()
@@ -251,7 +252,7 @@ package actor ActionCoordinator {
         scope: WorkspaceScope,
         method: MergeMethod,
         expectedHeadSHA: String,
-        primarySignalID: String? = nil
+        primarySignalID: RankingSignalID? = nil
     ) async {
         assertNotMainThread()
         guard !isSubmitting, task.kind == .pullRequest, let number = task.number else { return }
@@ -299,7 +300,9 @@ package actor ActionCoordinator {
     /// Approves pending GitHub Actions workflow runs on the PR's current head commit.
     /// Uses `/approve` for fork PRs and falls back to `/rerun` when GitHub rejects `/approve` on same-repo
     /// (e.g. Copilot coding agent) PRs.
-    package func approveWorkflows(task: TaskItem, scope: WorkspaceScope, primarySignalID: String? = nil) async {
+    package func approveWorkflows(
+        task: TaskItem, scope: WorkspaceScope, primarySignalID: RankingSignalID? = nil
+    ) async {
         assertNotMainThread()
         guard !isSubmitting, task.kind == .pullRequest, let number = task.number else { return }
         isSubmitting = true
@@ -383,7 +386,9 @@ package actor ActionCoordinator {
         }
     }
 
-    package func markNotificationDone(task: TaskItem, scope: WorkspaceScope, primarySignalID: String? = nil) async {
+    package func markNotificationDone(
+        task: TaskItem, scope: WorkspaceScope, primarySignalID: RankingSignalID? = nil
+    ) async {
         assertNotMainThread()
         guard !isSubmitting, let threadID = task.notificationThreadID, !threadID.isEmpty else { return }
         isSubmitting = true
@@ -537,7 +542,7 @@ package actor ActionCoordinator {
         task: TaskItem,
         scope: WorkspaceScope,
         assignment: CopilotIssueAssignment,
-        primarySignalID: String? = nil
+        primarySignalID: RankingSignalID? = nil
     ) async {
         assertNotMainThread()
         guard !isSubmitting, let number = task.number else { return }
@@ -642,7 +647,9 @@ package actor ActionCoordinator {
 
     // MARK: - Local Actions
 
-    package func snooze(task: TaskItem, scope: WorkspaceScope, until: Date, primarySignalID: String? = nil) async {
+    package func snooze(
+        task: TaskItem, scope: WorkspaceScope, until: Date, primarySignalID: RankingSignalID? = nil
+    ) async {
         assertNotMainThread()
         let current = now()
         do {
@@ -662,7 +669,8 @@ package actor ActionCoordinator {
             return
         }
         if let signal = primarySignalID {
-            try? await userStateStore.recordRankingDiagnostic(signalID: signal, event: .snoozed, now: current)
+            try? await userStateStore.recordRankingDiagnostic(
+                signalID: signal.rawValue, event: .snoozed, now: current)
         }
         await activityLogStore.append(
             ActivityEntry(
@@ -791,12 +799,12 @@ package actor ActionCoordinator {
         endpoint: String,
         start: ContinuousClock.Instant,
         webURL: URL?,
-        primarySignalID: String?
+        primarySignalID: RankingSignalID?
     ) async {
         let elapsedMs = Self.elapsedMilliseconds(since: start)
         let current = now()
         if let signal = primarySignalID {
-            try? await userStateStore.recordRankingDiagnostic(signalID: signal, event: .acted, now: current)
+            try? await userStateStore.recordRankingDiagnostic(signalID: signal.rawValue, event: .acted, now: current)
         }
         await activityLogStore.append(
             ActivityEntry(

@@ -72,6 +72,7 @@ extension WorkspaceCoordinator {
         }
         if !anyHealthy && !hasCachedItems, let primaryError = fatalFailures.first {
             let (display, retry) = Self.mapFatalFailure(primaryError)
+            hasActiveCopilotSessionInScope = false
             state = WorkspaceCoreState(
                 activeScope: scope,
                 workspaces: state.workspaces,
@@ -81,7 +82,7 @@ extension WorkspaceCoordinator {
             return
         }
 
-        let updatedLoadState = await buildRankedLoadState(
+        let updated = await buildRankedLoadState(
             scope: scope,
             currentUserLogin: currentUserLogin,
             isRefreshing: false,
@@ -90,14 +91,15 @@ extension WorkspaceCoordinator {
         )
 
         guard capturedEpoch == epoch, !Task.isCancelled else { return }
+        hasActiveCopilotSessionInScope = updated.hasActiveCopilotSession
         state = WorkspaceCoreState(
             activeScope: scope,
             workspaces: state.workspaces,
-            loadState: updatedLoadState,
-            focusedDetail: currentFocusedDetail(for: updatedLoadState)
+            loadState: updated.loadState,
+            focusedDetail: currentFocusedDetail(for: updated.loadState)
         )
         await observer(state)
-        scheduleFocusedEnrichmentIfNeeded(for: updatedLoadState, expectedEpoch: capturedEpoch)
+        scheduleFocusedEnrichmentIfNeeded(for: updated.loadState, expectedEpoch: capturedEpoch)
     }
 
     private func syncGraphQLWork(scope: WorkspaceScope, currentUserLogin: String) async -> SourceSyncOutcome {

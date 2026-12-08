@@ -5,26 +5,41 @@ import Storage
 // MARK: - Ranking, focus pin & passive-refresh hysteresis
 
 extension WorkspaceCoordinator {
+    struct RankedWorkspaceLoad: Sendable {
+        let loadState: AsyncState<FocusQueueState, WorkspaceErrorDisplay>
+        /// Derived from pre-filter cached items so standalone `.queued`/`.inProgress` Copilot sessions
+        /// (which Stage 3 drops from `rankedTasks`) still drive `SyncScheduler` fast polling.
+        let hasActiveCopilotSession: Bool
+    }
+
     func loadCachedStateForSWR(
         scope: WorkspaceScope,
         currentUserLogin: String,
         isRefreshing: Bool
-    ) async -> AsyncState<FocusQueueState, WorkspaceErrorDisplay> {
+    ) async -> RankedWorkspaceLoad {
         let snapshot: WorkspaceCacheSnapshot
         do {
             snapshot = try await cacheStore.loadWorkspaceSnapshot(scope: scope)
         } catch {
-            return await cacheReadFailureState(error)
+            return RankedWorkspaceLoad(
+                loadState: await cacheReadFailureState(error),
+                hasActiveCopilotSession: false
+            )
         }
         guard !snapshot.items.isEmpty || snapshot.lastUpdated != nil else {
-            return .loading(statusMessage: "Fetching issues, PRs, notifications, reviews, and Copilot sessions...")
+            return RankedWorkspaceLoad(
+                loadState: .loading(
+                    statusMessage: "Fetching issues, PRs, notifications, reviews, and Copilot sessions..."),
+                hasActiveCopilotSession: false
+            )
         }
         return await buildRankedLoadState(
             scope: scope,
             currentUserLogin: currentUserLogin,
             isRefreshing: isRefreshing,
             isFromCache: true,
-            trigger: .workspaceSwitch
+            trigger: .workspaceSwitch,
+            preloadedSnapshot: snapshot
         )
     }
 
@@ -33,18 +48,34 @@ extension WorkspaceCoordinator {
         currentUserLogin: String,
         isRefreshing: Bool,
         isFromCache: Bool,
-        trigger: SyncTrigger
-    ) async -> AsyncState<FocusQueueState, WorkspaceErrorDisplay> {
+        trigger: SyncTrigger,
+        preloadedSnapshot: WorkspaceCacheSnapshot? = nil
+    ) async -> RankedWorkspaceLoad {
         let timestamp = now()
         let snapshot: WorkspaceCacheSnapshot
         let activeSnoozes: [SnoozedTask]
         do {
-            snapshot = try await cacheStore.loadWorkspaceSnapshot(scope: scope)
+            if let preloadedSnapshot {
+                snapshot = preloadedSnapshot
+            } else {
+                snapshot = try await cacheStore.loadWorkspaceSnapshot(scope: scope)
+            }
             activeSnoozes = try await userStateStore.activeSnoozes(scope: scope, now: timestamp)
         } catch {
-            return await cacheReadFailureState(error)
+            let failureState = await cacheReadFailureState(error)
+            let preserveCopilotFlag: Bool =
+                if case .failure(_, let previous, _) = failureState, previous != nil {
+                    hasActiveCopilotSessionInScope
+                } else {
+                    false
+                }
+            return RankedWorkspaceLoad(
+                loadState: failureState,
+                hasActiveCopilotSession: preserveCopilotFlag
+            )
         }
         let prefs = await preferencesStore.load()
+        let hasActiveCopilot = snapshot.items.contains { Self.isActiveCopilotSession($0, in: scope) }
 
         let context = RankingContext(
             currentUserLogin: currentUserLogin,
@@ -61,7 +92,7 @@ extension WorkspaceCoordinator {
             rankedTasks: ranked,
             snoozedCount: activeSnoozes.count
         )
-        return .success(
+        let loadState: AsyncState<FocusQueueState, WorkspaceErrorDisplay> = .success(
             queue,
             metadata: LoadMetadata(
                 isRefreshing: isRefreshing,
@@ -70,6 +101,13 @@ extension WorkspaceCoordinator {
                 isFromCache: isFromCache
             )
         )
+        return RankedWorkspaceLoad(loadState: loadState, hasActiveCopilotSession: hasActiveCopilot)
+    }
+
+    private static func isActiveCopilotSession(_ item: TaskItem, in scope: WorkspaceScope) -> Bool {
+        scope.matches(repoOwner: item.repoOwner)
+            && item.isOpen
+            && (item.copilotState == .queued || item.copilotState == .inProgress)
     }
 
     /// A failed cache or snooze read must not render as an empty queue ("all caught up"): keep the last loaded

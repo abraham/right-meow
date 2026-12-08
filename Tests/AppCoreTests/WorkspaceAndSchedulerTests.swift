@@ -845,4 +845,132 @@ struct WorkspaceAndSchedulerTests {
 
         await prefs.resetToDefaults()
     }
+
+    @Test(
+        "hasActiveCopilotSession tracks pre-filter standalone queued/in-progress Copilot sessions and snoozed tasks, and resets on completion or workspace switch"
+    )
+    func hasActiveCopilotSessionTracksPreFilterSessions() async throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let personal = WorkspaceScope.personal(ownerLogin: "abraham")
+        let org = WorkspaceScope.organization(login: "acme-org")
+        let cache = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.copilot-poll.\(UUID().uuidString)")
+        await prefs.resetToDefaults()
+        _ = await prefs.update { $0.autoRefreshSeconds = 60 }
+
+        let standaloneQueued = TaskItem(
+            canonicalID: TaskCanonicalID("copilot:solo-1"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .copilotSession,
+            number: nil,
+            title: "Implement feature",
+            url: URL(string: "https://github.com/abraham/right-meow/copilot/tasks/solo-1")!,
+            authorLogin: "copilot-swe-agent[bot]",
+            isAuthorBot: true,
+            sources: [.copilotAgentTask(taskID: "solo-1")],
+            isOpen: true,
+            updatedAt: now,
+            copilotState: .queued
+        )
+        actor CopilotItemsBox {
+            var items: [TaskItem] = []
+            func set(_ items: [TaskItem]) { self.items = items }
+        }
+        let copilotBox = CopilotItemsBox()
+        await copilotBox.set([standaloneQueued])
+
+        let syncClient = StubGitHubSyncClient(
+            copilotHandler: { scope, _ in
+                if scope == personal {
+                    return .modified(PaginatedItems(items: await copilotBox.items), validator: nil)
+                }
+                return .modified(PaginatedItems(items: []), validator: nil)
+            }
+        )
+
+        let coordinator = WorkspaceCoordinator(
+            syncClient: syncClient,
+            cacheStore: cache,
+            validatorStore: cache,
+            userStateStore: userDB,
+            preferencesStore: prefs,
+            now: { now }
+        )
+        let scheduler = SyncScheduler(
+            preferencesStore: prefs,
+            onBackgroundRefresh: {},
+            onSnoozeWake: {},
+            hasActiveCopilotSession: { await coordinator.hasActiveCopilotSession() },
+            now: { now }
+        )
+
+        await coordinator.selectWorkspace(personal, currentUserLogin: "abraham")
+        await coordinator.waitForActiveSync()
+
+        // Stage 3 drops standalone queued Copilot sessions from rankedTasks, yet fast polling must stay active.
+        if case .success(let queue, _) = await coordinator.currentState().loadState {
+            #expect(queue.rankedTasks.isEmpty)
+        } else {
+            Issue.record("Expected .success state")
+        }
+        #expect(await coordinator.hasActiveCopilotSession() == true)
+        let activePlan = await scheduler.nextTickPlan()
+        #expect(activePlan.delaySeconds == 15)
+        #expect(activePlan.isSnoozeWakeOnly == false)
+
+        // Switching to a workspace with no active Copilot sessions clears the fast-poll flag.
+        await coordinator.selectWorkspace(org, currentUserLogin: "abraham")
+        await coordinator.waitForActiveSync()
+        #expect(await coordinator.hasActiveCopilotSession() == false)
+        #expect(await scheduler.nextTickPlan().delaySeconds == 60)
+
+        // Switching back to Personal with a snoozed PR whose Copilot session is inProgress still keeps fast polling on.
+        let snoozedPR = makeTask(
+            number: 99,
+            title: "Snoozed PR with active Copilot",
+            sources: [.authoredPR, .copilotAgentTask(taskID: "t-99")],
+            prHealth: PRHealth(
+                isDraft: false,
+                mergeableState: .known(.clean),
+                checksState: .known(.pending),
+                reviewDecision: .unknown(reason: "none"),
+                hasUnresolvedReviewThreads: .known(false)
+            ),
+            copilotState: .inProgress,
+            now: now
+        )
+        try await userDB.snooze(
+            canonicalID: snoozedPR.canonicalID,
+            scope: personal,
+            title: snoozedPR.title,
+            until: now.addingTimeInterval(3_600),
+            now: now
+        )
+        await syncClient.setWorkHandler { _, _ in WorkspaceWorkBatch(authoredPRs: [snoozedPR]) }
+        await copilotBox.set([])
+        await coordinator.selectWorkspace(personal, currentUserLogin: "abraham")
+        await coordinator.waitForActiveSync()
+        if case .success(let queue, _) = await coordinator.currentState().loadState {
+            #expect(queue.rankedTasks.isEmpty)
+        }
+        #expect(await coordinator.hasActiveCopilotSession() == true)
+
+        // Once Copilot finishes (waitingForUser), fast polling turns off.
+        let waitingPR = makeTask(
+            number: 99,
+            title: "Snoozed PR with active Copilot",
+            sources: [.authoredPR, .copilotAgentTask(taskID: "t-99")],
+            prHealth: snoozedPR.prHealth,
+            copilotState: .waitingForUser,
+            now: now.addingTimeInterval(60)
+        )
+        await syncClient.setWorkHandler { _, _ in WorkspaceWorkBatch(authoredPRs: [waitingPR]) }
+        await coordinator.refresh(trigger: .manual)
+        await coordinator.waitForActiveSync()
+        #expect(await coordinator.hasActiveCopilotSession() == false)
+
+        await prefs.resetToDefaults()
+    }
 }

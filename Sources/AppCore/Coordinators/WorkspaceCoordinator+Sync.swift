@@ -1,4 +1,4 @@
-import Domain
+package import Domain
 import Foundation
 import GitHubAPI
 import Storage
@@ -11,6 +11,76 @@ extension WorkspaceCoordinator {
         case notModified
         case skippedFresh
         case failed(GitHubAPIError)
+    }
+
+    /// Targeted single-PR refresh triggered by a live Event Streams notification.
+    /// Does not bump `epoch` (so an in-flight full workspace sync is undisturbed), honors `isFocusPinned`
+    /// and passive hysteresis, and refreshes focused-#1 enrichment if the focused PR changed.
+    package func refreshPullRequest(
+        owner: String,
+        repo: String,
+        number: Int,
+        canonicalID: TaskCanonicalID
+    ) async {
+        assertNotMainThread()
+        guard let scope = state.activeScope,
+            let login = currentUserLogin,
+            scope.matches(repoOwner: owner)
+        else { return }
+        let capturedEpoch = epoch
+
+        let refreshedPR: TaskItem?
+        do {
+            refreshedPR = try await syncClient.fetchPullRequest(
+                owner: owner,
+                repo: repo,
+                number: number,
+                currentUserLogin: login
+            )
+        } catch is CancellationError {
+            return
+        } catch let apiError as GitHubAPIError {
+            if case .unauthorized = apiError {
+                await onUnauthorized(.tokenExpiredOrRevoked)
+            }
+            return
+        } catch {
+            return
+        }
+
+        guard capturedEpoch == epoch, !Task.isCancelled, let refreshedPR else { return }
+
+        do {
+            try await cacheStore.updateCachedPullRequest(refreshedPR, scope: scope, fetchedAt: now())
+        } catch {
+            return
+        }
+
+        let existingRefreshing: Bool =
+            if case .success(_, let meta) = state.loadState {
+                meta.isRefreshing
+            } else {
+                false
+            }
+        let updated = await buildRankedLoadState(
+            scope: scope,
+            currentUserLogin: login,
+            isRefreshing: existingRefreshing,
+            isFromCache: false,
+            trigger: .background
+        )
+        guard capturedEpoch == epoch, !Task.isCancelled else { return }
+
+        hasActiveCopilotSessionInScope = updated.hasActiveCopilotSession
+        state = WorkspaceCoreState(
+            activeScope: scope,
+            workspaces: state.workspaces,
+            loadState: updated.loadState,
+            focusedDetail: currentFocusedDetail(for: updated.loadState)
+        )
+        await recordShownAsTopIfChanged(for: updated.loadState)
+        await observer(state)
+        scheduleFocusedEnrichmentIfNeeded(for: updated.loadState, expectedEpoch: capturedEpoch)
     }
 
     func performSync(

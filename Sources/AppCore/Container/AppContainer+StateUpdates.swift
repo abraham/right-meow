@@ -10,6 +10,13 @@ extension AppContainer {
         await publishState()
     }
 
+    func applyEventStreamsState(_ eventStreamsState: EventStreamsCoreState) async {
+        guard currentState.eventStreams != eventStreamsState else { return }
+        currentState.eventStreams = eventStreamsState
+        currentState.activity = await activityCoordinator.reloadedState()
+        await publishState()
+    }
+
     func isActionFocusPinned() -> Bool {
         currentState.action.isFocusPinned
     }
@@ -31,6 +38,19 @@ extension AppContainer {
         currentState.workspace = workspaceState
         currentState.activity = await activityCoordinator.reloadedState()
         await publishState()
+
+        // Reconcile live PR streams asynchronously at `.utility` priority so workspace rendering never blocks on SSE.
+        let queue: FocusQueueState? =
+            switch workspaceState.loadState {
+            case .success(let q, _): q
+            case .failure(_, let previous, _): previous
+            case .initial, .loading: nil
+            }
+        let streamCoordinator = eventStreamCoordinator
+        eventStreamTargetSyncTask?.cancel()
+        eventStreamTargetSyncTask = Task.detached(priority: .utility) {
+            await streamCoordinator.updateTargets(from: queue)
+        }
     }
 
     func applyAuthOutcome(_ outcome: AuthOutcome) async {
@@ -44,6 +64,7 @@ extension AppContainer {
             }
             let personalScope = WorkspaceScope.personal(ownerLogin: user.login)
             if outcome.didSwitchAccount {
+                await eventStreamCoordinator.resetForSignOutOrAccountSwitch()
                 await workspaceCoordinator.resetForSignOutOrAccountSwitch()
                 _ = await preferencesStore.update { $0.lastWorkspaceScope = personalScope }
             }
@@ -61,6 +82,8 @@ extension AppContainer {
             await publishAuthState(outcome.state, preferences: prefs)
             if configuration.enableBackgroundPolling {
                 await syncScheduler.setAuthenticated(true)
+                await eventStreamCoordinator.setAuthenticated(
+                    true, userEnabled: prefs.liveEventStreamingEnabled)
             }
             await workspaceCoordinator.selectWorkspace(
                 targetScope,
@@ -71,12 +94,17 @@ extension AppContainer {
 
         case .reauthenticationRequired:
             await syncScheduler.setAuthenticated(false)
+            await eventStreamCoordinator.setAuthenticated(
+                false, userEnabled: prefs.liveEventStreamingEnabled)
             await workspaceCoordinator.cancelAllWork()
             await publishAuthState(outcome.state, preferences: prefs)
 
         case .signedOut:
             currentSignedInLogin = nil
+            eventStreamTargetSyncTask?.cancel()
+            eventStreamTargetSyncTask = nil
             await syncScheduler.setAuthenticated(false)
+            await eventStreamCoordinator.resetForSignOutOrAccountSwitch()
             await workspaceCoordinator.resetForSignOutOrAccountSwitch()
             currentState.workspace = WorkspaceCoreState()
             currentState.action = .idle

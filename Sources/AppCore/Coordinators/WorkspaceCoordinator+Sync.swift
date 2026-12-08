@@ -62,14 +62,11 @@ extension WorkspaceCoordinator {
             }
         }
 
-        let hasCachedItems: Bool
-        do {
-            hasCachedItems = try await !cacheStore.loadWorkspaceSnapshot(scope: scope).items.isEmpty
-        } catch {
-            // Nothing readable to fall back on, so the GitHub failure below is the right screen. When a source did
-            // succeed, `buildRankedLoadState` reads again and reports the cache error itself.
-            hasCachedItems = false
-        }
+        // Read once and reuse in `buildRankedLoadState` (avoids a duplicate SQLite read on every sync).
+        // When the read fails and a source succeeded, `preloadedSnapshot` stays nil so `buildRankedLoadState`
+        // retries and surfaces the cache-read error itself.
+        let preloadedSnapshot = try? await cacheStore.loadWorkspaceSnapshot(scope: scope)
+        let hasCachedItems = !(preloadedSnapshot?.items.isEmpty ?? true)
         if !anyHealthy && !hasCachedItems, let primaryError = fatalFailures.first {
             let (display, retry) = Self.mapFatalFailure(primaryError)
             hasActiveCopilotSessionInScope = false
@@ -87,7 +84,8 @@ extension WorkspaceCoordinator {
             currentUserLogin: currentUserLogin,
             isRefreshing: false,
             isFromCache: false,
-            trigger: trigger
+            trigger: trigger,
+            preloadedSnapshot: preloadedSnapshot
         )
 
         guard capturedEpoch == epoch, !Task.isCancelled else { return }

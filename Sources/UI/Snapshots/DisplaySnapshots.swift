@@ -96,6 +96,30 @@ package struct FocusedTaskDetailInput: Equatable, Sendable {
     }
 }
 
+package struct ScoreComponentSnapshot: Identifiable, Equatable, Sendable {
+    package let id: String
+    package let explanation: String
+    package let deltaText: String
+    package let isPositive: Bool
+
+    package init(id: String, explanation: String, deltaText: String, isPositive: Bool) {
+        self.id = id
+        self.explanation = explanation
+        self.deltaText = deltaText
+        self.isPositive = isPositive
+    }
+}
+
+package struct ScoreBreakdownSnapshot: Equatable, Sendable {
+    package let finalScoreText: String
+    package let components: [ScoreComponentSnapshot]
+
+    package init(finalScoreText: String, components: [ScoreComponentSnapshot]) {
+        self.finalScoreText = finalScoreText
+        self.components = components
+    }
+}
+
 package struct FocusCardSnapshot: Identifiable, Equatable, Sendable {
     package let id: TaskCanonicalID
     package let kind: TaskKind
@@ -127,6 +151,7 @@ package struct FocusCardSnapshot: Identifiable, Equatable, Sendable {
     package let initiator: TaskInitiatorSnapshot?
     package var authorAvatar: DecodedAvatar? { author?.avatar }
     package let aiRationale: String?
+    package let scoreBreakdown: ScoreBreakdownSnapshot?
 
     package init(
         id: TaskCanonicalID,
@@ -151,7 +176,8 @@ package struct FocusCardSnapshot: Identifiable, Equatable, Sendable {
         hasUnreadNotification: Bool,
         author: TaskPersonSnapshot? = nil,
         initiator: TaskInitiatorSnapshot? = nil,
-        aiRationale: String? = nil
+        aiRationale: String? = nil,
+        scoreBreakdown: ScoreBreakdownSnapshot? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -176,6 +202,7 @@ package struct FocusCardSnapshot: Identifiable, Equatable, Sendable {
         self.author = author
         self.initiator = initiator
         self.aiRationale = aiRationale
+        self.scoreBreakdown = scoreBreakdown
     }
 }
 
@@ -185,6 +212,7 @@ package struct FocusQueueSnapshot: Equatable, Sendable {
     package let totalQueuedCount: Int
     package let nextUpSummary: String?
     package let snoozedCount: Int
+    package let skippedCount: Int
 
     package var isEmpty: Bool { focusedCard == nil }
 
@@ -193,13 +221,15 @@ package struct FocusQueueSnapshot: Equatable, Sendable {
         focusedCard: FocusCardSnapshot?,
         totalQueuedCount: Int,
         nextUpSummary: String?,
-        snoozedCount: Int
+        snoozedCount: Int,
+        skippedCount: Int = 0
     ) {
         self.scopeTitle = scopeTitle
         self.focusedCard = focusedCard
         self.totalQueuedCount = totalQueuedCount
         self.nextUpSummary = nextUpSummary
         self.snoozedCount = snoozedCount
+        self.skippedCount = skippedCount
     }
 }
 
@@ -323,6 +353,7 @@ package struct DisplaySnapshotBuilder: Sendable {
         scope: WorkspaceScope,
         rankedTasks: [RankedTask],
         snoozedCount: Int,
+        skippedCount: Int = 0,
         focusedDetail: FocusedTaskDetailInput? = nil,
         now: Date = Date()
     ) -> FocusQueueSnapshot {
@@ -336,7 +367,8 @@ package struct DisplaySnapshotBuilder: Sendable {
             focusedCard: focusedCard,
             totalQueuedCount: rankedTasks.count,
             nextUpSummary: nextUpSummary,
-            snoozedCount: snoozedCount
+            snoozedCount: snoozedCount,
+            skippedCount: skippedCount
         )
     }
 
@@ -584,6 +616,21 @@ package struct DisplaySnapshotBuilder: Sendable {
             )
         }()
 
+        let scoreBreakdown: ScoreBreakdownSnapshot? =
+            ranked.components.isEmpty
+            ? nil
+            : ScoreBreakdownSnapshot(
+                finalScoreText: Self.formatScoreNumber(ranked.finalScore),
+                components: ranked.components.enumerated().map { idx, comp in
+                    ScoreComponentSnapshot(
+                        id: "\(idx):\(comp.signalID.rawValue)",
+                        explanation: comp.explanation,
+                        deltaText: Self.formatSignedDelta(comp.delta),
+                        isPositive: comp.delta >= 0
+                    )
+                }
+            )
+
         return FocusCardSnapshot(
             id: item.canonicalID,
             kind: item.kind,
@@ -609,8 +656,22 @@ package struct DisplaySnapshotBuilder: Sendable {
             hasUnreadNotification: item.notificationThreadID != nil,
             author: authorSnapshot,
             initiator: initiatorSnapshot,
-            aiRationale: ranked.aiAnnotation?.rationale
+            aiRationale: ranked.aiAnnotation?.rationale,
+            scoreBreakdown: scoreBreakdown
         )
+    }
+
+    private static func formatScoreNumber(_ value: Double) -> String {
+        let rounded = (value * 10).rounded() / 10
+        if abs(rounded - rounded.rounded()) < 0.05 {
+            return "\(Int(rounded.rounded()))"
+        }
+        return String(format: "%.1f", rounded)
+    }
+
+    private static func formatSignedDelta(_ value: Double) -> String {
+        let formatted = formatScoreNumber(abs(value))
+        return value >= 0 ? "+\(formatted)" : "-\(formatted)"
     }
 
     private static func displayAuthorLogin(detailLogin: String?, fallback: String) -> String? {

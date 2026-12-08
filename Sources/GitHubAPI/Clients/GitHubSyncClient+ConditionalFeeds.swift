@@ -125,10 +125,10 @@ extension GitHubSyncClient {
             )
         }
 
-        let mapped = rawTasks.compactMap { SyncMappers.mapCopilotTask($0, scope: scope) }
+        let currentDate = now()
+        let mapped = rawTasks.compactMap { SyncMappers.mapCopilotTask($0, scope: scope, now: currentDate) }
         let hasActiveSession = mapped.contains { $0.copilotState == .queued || $0.copilotState == .inProgress }
         let ttl: TimeInterval = hasActiveSession ? 15 : 30
-        let currentDate = now()
         let etag = GitHubRequestExecutor.headerValue("ETag", in: response.headers)
         let newValidator = HTTPValidator(
             cacheKey: validator?.cacheKey ?? "\(scope.scopeKey)|copilot_tasks",

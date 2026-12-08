@@ -98,6 +98,9 @@ extension AppContainer {
         case .skipFocusedTask:
             await workspaceCoordinator.skipFocusedTask()
 
+        case .unskipAllTasks:
+            await workspaceCoordinator.unskipAllTasks()
+
         case .updateRankingPolicy(let policy):
             let updated = await preferencesStore.update { $0.rankingPolicy = policy }
             currentState.preferences = updated

@@ -16,8 +16,6 @@ package actor WorkspaceCoordinator {
     package typealias NowFunction = @Sendable () -> Date
     package typealias Observer = @Sendable (WorkspaceCoreState) async -> Void
 
-    static let passiveSwitchHysteresisPoints: Double = 12.0
-
     let syncClient: any GitHubSyncProviding
     let cacheStore: any GitHubCacheStore
     let validatorStore: any HTTPValidatorStore
@@ -230,6 +228,13 @@ package actor WorkspaceCoordinator {
             }
             await rerankLocally(trigger: .postAction)
         }
+    }
+
+    package func unskipAllTasks() async {
+        assertNotMainThread()
+        guard !skippedIDs.isEmpty else { return }
+        skippedIDs.removeAll()
+        await rerankLocally(trigger: .postAction)
     }
 
     func recordShownAsTopIfChanged(for loadState: AsyncState<FocusQueueState, WorkspaceErrorDisplay>) async {

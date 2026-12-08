@@ -42,6 +42,7 @@ package enum IntentTranslator {
         case .copyActivityLog: .core(.copyActivityLog)
         case .clearActivityLog: .core(.clearActivityLog)
         case .skipFocusedTask: .core(.skipFocusedTask)
+        case .unskipAllTasks: .core(.unskipAllTasks)
         case .openExternalURL(let url): .core(.openExternalURL(url))
         case .submitComment(let taskID, let body):
             .core(.submitComment(taskID: taskID, body: body))

@@ -73,6 +73,7 @@ struct IntentTranslatorTests {
             IntentTranslator.route(for: .approveWorkflows(taskID: taskID))
                 == .core(.approveWorkflows(taskID: taskID))
         )
+        #expect(IntentTranslator.route(for: .unskipAllTasks) == .core(.unskipAllTasks))
     }
 
     @Test("Assigning an issue to Copilot carries every sheet field")

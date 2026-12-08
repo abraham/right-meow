@@ -62,14 +62,21 @@ package struct FocusQueueState: Equatable, Sendable {
     package let scope: WorkspaceScope
     package let rankedTasks: [RankedTask]
     package let snoozedCount: Int
+    package let skippedCount: Int
 
     package var focusedTask: RankedTask? { rankedTasks.first }
     package var nextUpTask: RankedTask? { rankedTasks.dropFirst().first }
 
-    package init(scope: WorkspaceScope, rankedTasks: [RankedTask] = [], snoozedCount: Int = 0) {
+    package init(
+        scope: WorkspaceScope,
+        rankedTasks: [RankedTask] = [],
+        snoozedCount: Int = 0,
+        skippedCount: Int = 0
+    ) {
         self.scope = scope
         self.rankedTasks = rankedTasks
         self.snoozedCount = snoozedCount
+        self.skippedCount = skippedCount
     }
 }
 

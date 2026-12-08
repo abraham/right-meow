@@ -234,6 +234,7 @@ package actor AppContainer: AppCoreDriving {
         case .selectWorkspace,
             .refreshWorkspace,
             .skipFocusedTask,
+            .unskipAllTasks,
             .updateRankingPolicy,
             .updatePreferences,
             .clearLocalCache:

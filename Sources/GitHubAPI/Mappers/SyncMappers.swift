@@ -76,24 +76,13 @@ enum SyncMappers {
         let isAuthorBot = (node.author?.typeName == "Bot") || authorLogin.hasSuffix("[bot]")
         let isOpen = (node.state?.uppercased() ?? "OPEN") == "OPEN"
 
-        let latestComment = node.comments?.nodes.compactMap { $0 }.last
-        let latestCommentDate = parseISO8601(latestComment?.updatedAt)
-        let latestCommentAuthor = latestComment?.author?.login
-        let latestCommentIsBot =
-            (latestComment?.author?.typeName == "Bot")
-            || (latestCommentAuthor?.hasSuffix("[bot]") ?? false)
-
-        let lastHumanActivityAt: Date?
-        if let commentDate = latestCommentDate, !latestCommentIsBot {
-            lastHumanActivityAt = commentDate
-        } else if !isAuthorBot {
-            lastHumanActivityAt = updatedAt
-        } else {
-            lastHumanActivityAt = nil
-        }
-
-        let lastActorLogin = latestCommentAuthor ?? authorLogin
-        let lastActivityByCurrentUser = lastActorLogin.caseInsensitiveCompare(currentUserLogin) == .orderedSame
+        let (lastHumanActivityAt, lastActivityByCurrentUser) = resolveLatestActivity(
+            node: node,
+            authorLogin: authorLogin,
+            isAuthorBot: isAuthorBot,
+            updatedAt: updatedAt,
+            currentUserLogin: currentUserLogin
+        )
 
         var sources: Set<TaskSource> = []
         switch slice {
@@ -142,6 +131,75 @@ enum SyncMappers {
             issueMetadata: issueMetadata,
             workflow: workflow
         )
+    }
+
+    private struct ActivitySample {
+        let date: Date
+        let actorLogin: String?
+        let isBot: Bool
+    }
+
+    private static func isBotActor(_ actor: ActorDTO?) -> Bool {
+        (actor?.typeName == "Bot") || (actor?.login?.hasSuffix("[bot]") ?? false)
+    }
+
+    /// Resolves the most recent activity actor across issue/PR comments, PR reviews, and head commits so
+    /// a reviewer's review or commit isn't overshadowed by an older comment from the PR author.
+    private static func resolveLatestActivity(
+        node: WorkNodeDTO,
+        authorLogin: String,
+        isAuthorBot: Bool,
+        updatedAt: Date,
+        currentUserLogin: String
+    ) -> (lastHumanActivityAt: Date?, lastActivityByCurrentUser: Bool) {
+        var samples: [ActivitySample] = []
+
+        if let latestComment = node.comments?.nodes.compactMap({ $0 }).last,
+            let date = parseISO8601(latestComment.updatedAt)
+        {
+            samples.append(
+                ActivitySample(
+                    date: date,
+                    actorLogin: latestComment.author?.login,
+                    isBot: isBotActor(latestComment.author)
+                ))
+        }
+        if let latestReview = node.reviews?.nodes.compactMap({ $0 }).last,
+            let date = parseISO8601(latestReview.submittedAt) ?? parseISO8601(latestReview.updatedAt)
+        {
+            samples.append(
+                ActivitySample(
+                    date: date,
+                    actorLogin: latestReview.author?.login,
+                    isBot: isBotActor(latestReview.author)
+                ))
+        }
+        if let latestCommit = node.commits?.nodes.compactMap({ $0 }).last?.commit,
+            let date = parseISO8601(latestCommit.committedDate)
+        {
+            let commitUser = latestCommit.author?.user
+            samples.append(
+                ActivitySample(
+                    date: date,
+                    actorLogin: commitUser?.login,
+                    isBot: isBotActor(commitUser)
+                ))
+        }
+
+        let newestHuman = samples.filter { !$0.isBot }.max { $0.date < $1.date }
+        let lastHumanActivityAt: Date? =
+            if let newestHuman {
+                newestHuman.date
+            } else if !isAuthorBot {
+                updatedAt
+            } else {
+                nil
+            }
+
+        let newestSample = samples.max { $0.date < $1.date }
+        let lastActorLogin = newestSample?.actorLogin ?? authorLogin
+        let lastActivityByCurrentUser = lastActorLogin.caseInsensitiveCompare(currentUserLogin) == .orderedSame
+        return (lastHumanActivityAt, lastActivityByCurrentUser)
     }
 
     private static func mapIssueMetadata(from node: WorkNodeDTO) -> IssueMetadata {
@@ -352,10 +410,10 @@ enum SyncMappers {
         }
 
         var sources: Set<TaskSource> = [.unreadNotification(reason: reason)]
+        // Keep Stage 1 factual: GitHub uses `review_requested` for both direct and team reviews,
+        // so only GraphQL's `reviewRequests` slice determines `.reviewRequestedDirectly` vs team.
         if reason == .mention {
             sources.insert(.directMention)
-        } else if reason == .reviewRequested {
-            sources.insert(.reviewRequestedDirectly)
         }
 
         return TaskItem(
@@ -398,12 +456,12 @@ enum SyncMappers {
         return nil
     }
 
-    static func mapCopilotTask(_ dto: CopilotTaskDTO, scope: WorkspaceScope) -> TaskItem? {
+    static func mapCopilotTask(_ dto: CopilotTaskDTO, scope: WorkspaceScope, now: Date) -> TaskItem? {
         guard dto.repository?.archived != true, dto.archivedAt == nil else { return nil }
         guard let repoIdentity = extractCopilotRepoIdentity(from: dto) else { return nil }
         guard scope.matches(repoOwner: repoIdentity.owner) else { return nil }
 
-        let updatedAt = parseISO8601(dto.updatedAt) ?? parseISO8601(dto.createdAt) ?? Date()
+        let updatedAt = parseISO8601(dto.updatedAt) ?? parseISO8601(dto.createdAt) ?? now
         let state = dto.state.flatMap(CopilotSessionState.init(rawValue:)) ?? .unknown
         let linkedPR = dto.artifacts?
             .first(where: { $0.type?.lowercased() == "pull" })

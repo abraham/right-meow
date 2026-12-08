@@ -20,6 +20,7 @@ package enum UIIntent: Equatable, Sendable {
     case copyActivityLog
     case clearActivityLog
     case skipFocusedTask
+    case unskipAllTasks
     case openExternalURL(URL)
     case submitComment(taskID: TaskCanonicalID, body: String)
     case submitPRReview(taskID: TaskCanonicalID, event: ReviewEvent, body: String)
@@ -74,6 +75,7 @@ package final class AppUIStore {
     package private(set) var undoReopenToast: UndoReopenToastState?
     package private(set) var copilotDelegation: CopilotDelegationSheetState?
     package private(set) var isSnoozePopoverPresented: Bool = false
+    package private(set) var isScoreBreakdownPresented: Bool = false
     package private(set) var isManageSnoozedPresented: Bool = false
     package private(set) var snoozedItems: [SnoozedItemDisplay] = []
     package private(set) var expandedActivityEntryIDs: Set<UUID> = []
@@ -234,6 +236,10 @@ package final class AppUIStore {
         isSnoozePopoverPresented = presented
     }
 
+    package func setScoreBreakdownPresented(_ presented: Bool) {
+        isScoreBreakdownPresented = presented
+    }
+
     package func toggleSnoozePopover() {
         isSnoozePopoverPresented.toggle()
     }
@@ -274,6 +280,7 @@ package final class AppUIStore {
         closeCopilotDelegation()
         isWorkspaceSwitcherPresented = false
         isSnoozePopoverPresented = false
+        isScoreBreakdownPresented = false
         isManageSnoozedPresented = false
     }
 

@@ -55,6 +55,8 @@ enum GitHubGraphQLQueries {
             commits(last: 1) {
               nodes {
                 commit {
+                  committedDate
+                  author { user { login } }
                   statusCheckRollup {
                     state
                     contexts(first: 50) {
@@ -75,6 +77,9 @@ enum GitHubGraphQLQueries {
                   }
                 }
               }
+            }
+            reviews(last: 1) {
+              nodes { author { login __typename } submittedAt updatedAt }
             }
             reviewThreads(first: 20) {
               nodes { isResolved }

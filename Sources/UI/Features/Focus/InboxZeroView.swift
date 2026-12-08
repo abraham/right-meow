@@ -4,22 +4,28 @@ package import SwiftUI
 package struct InboxZeroView: View {
     private let scopeTitle: String
     private let snoozedCount: Int
+    private let skippedCount: Int
     private let onCheckAgain: () -> Void
     private let onNewCopilotTask: () -> Void
     private let onViewSnoozed: () -> Void
+    private let onShowSkipped: () -> Void
 
     package init(
         scopeTitle: String,
         snoozedCount: Int,
+        skippedCount: Int = 0,
         onCheckAgain: @escaping () -> Void,
         onNewCopilotTask: @escaping () -> Void = {},
-        onViewSnoozed: @escaping () -> Void = {}
+        onViewSnoozed: @escaping () -> Void = {},
+        onShowSkipped: @escaping () -> Void = {}
     ) {
         self.scopeTitle = scopeTitle
         self.snoozedCount = snoozedCount
+        self.skippedCount = skippedCount
         self.onCheckAgain = onCheckAgain
         self.onNewCopilotTask = onNewCopilotTask
         self.onViewSnoozed = onViewSnoozed
+        self.onShowSkipped = onShowSkipped
     }
 
     package var body: some View {
@@ -64,6 +70,18 @@ package struct InboxZeroView: View {
                         .buttonStyle(.link)
                 }
                 .padding(.top, 4)
+            }
+
+            if skippedCount > 0 {
+                HStack(spacing: 6) {
+                    Text("\(skippedCount) skipped \(skippedCount == 1 ? "task" : "tasks") hidden this session ·")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button("Show Skipped", action: onShowSkipped)
+                        .font(.caption.weight(.medium))
+                        .buttonStyle(.link)
+                }
+                .padding(.top, snoozedCount > 0 ? 0 : 4)
             }
         }
         .padding(32)

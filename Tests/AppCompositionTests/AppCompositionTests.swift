@@ -436,6 +436,124 @@ struct AppCoreBridgeTests {
         await bridge.shutdown()
         await prefs.resetToDefaults()
     }
+
+    @Test("Stream-only updates reuse cached workspace snapshot without rebuilding focus queue formatting")
+    func streamOnlyUpdatesReuseWorkspaceSnapshot() async throws {
+        let initialTime = Date(timeIntervalSince1970: 1_796_558_400)
+        let clock = TestClock(initialTime)
+        let suite = "com.abraham.right-meow.bridge-incremental.\(UUID().uuidString)"
+        let prefs = UserDefaultsPreferencesStore(suiteName: suite)
+        await prefs.resetToDefaults()
+
+        let cache = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let pr = TaskItem(
+            canonicalID: TaskCanonicalID("pr:abraham/right-meow#7"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 7,
+            title: "Keep incremental updates fast",
+            url: URL(string: "https://github.com/abraham/right-meow/pull/7")!,
+            authorLogin: "abraham",
+            sources: [.authoredPR],
+            isOpen: true,
+            updatedAt: initialTime.addingTimeInterval(-120)
+        )
+        try await cache.applySourceSync(
+            accountLogin: "abraham",
+            scope: .personal(ownerLogin: "abraham"),
+            sourceKind: .authoredPR,
+            items: [pr],
+            syncMeta: SourceSyncMetadata(
+                status: .ok,
+                attemptedAt: initialTime,
+                succeededAt: initialTime,
+                httpStatus: 200
+            )
+        )
+
+        let tokenStore = InMemoryTokenStore(
+            initialSession: AuthSession(
+                accessToken: "test-token",
+                user: AuthenticatedUser(login: "abraham"),
+                scopes: ["repo"],
+                createdAt: initialTime
+            )
+        )
+        let httpTransport = FakeHTTPTransport(responses: [
+            HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"data":{}}"#.utf8))
+        ])
+        let streamingTransport = FakeHTTPStreamingTransport(responses: [])
+
+        let bridge = AppCoreBridge()
+        let uiStore = await MainActor.run {
+            AppUIStore { intent in bridge.enqueue(intent) }
+        }
+
+        await bridge.start(attaching: uiStore) {
+            AppDependencies(
+                configuration: AppConfiguration(oauthClientID: "test", enableBackgroundPolling: true),
+                transport: httpTransport,
+                streamingTransport: streamingTransport,
+                cacheStore: cache,
+                validatorStore: cache,
+                blobStore: InMemoryArtifactBlobStore(),
+                userStateStore: userDB,
+                activityLogStore: userDB,
+                tokenStore: tokenStore,
+                preferencesStore: prefs,
+                urlOpener: RecordingSystemIO(),
+                clipboardCopier: RecordingSystemIO(),
+                now: { clock.now() }
+            )
+        }
+
+        // Wait until the initial workspace sync settles (not just the SWR loading frame).
+        let deadline = ContinuousClock.now + .seconds(2)
+        var initialAgeText: String?
+        while ContinuousClock.now < deadline {
+            initialAgeText = await MainActor.run {
+                if case .success(let queue, let metadata) = uiStore.workspaceState, !metadata.isRefreshing {
+                    return queue.focusedCard?.relativeUpdatedText
+                }
+                return nil
+            }
+            if initialAgeText != nil { break }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        // Let any initial Event Streams availability probe settle before advancing the clock.
+        try? await Task.sleep(for: .milliseconds(50))
+        let baselineAge = try #require(initialAgeText)
+
+        // Advance clock by 2 hours, then trigger a stream-only lifecycle transition (offline).
+        // Because AppCoreBridge reuses the cached FocusQueueSnapshot, relativeUpdatedText must remain unchanged
+        // while eventStreams updates to "Paused (Offline)".
+        clock.advance(by: 7_200)
+        bridge.enqueueLifecycle(.networkChanged(isOnline: false))
+
+        let offlineDeadline = ContinuousClock.now + .seconds(2)
+        var reachedOffline = false
+        while ContinuousClock.now < offlineDeadline {
+            if await MainActor.run(body: { uiStore.eventStreams.statusTitle }) == "Paused (Offline)" {
+                reachedOffline = true
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(reachedOffline)
+
+        let afterAge: String? = await MainActor.run {
+            if case .success(let queue, _) = uiStore.workspaceState {
+                return queue.focusedCard?.relativeUpdatedText
+            }
+            return nil
+        }
+        #expect(afterAge == baselineAge)
+
+        await bridge.shutdown()
+        await prefs.resetToDefaults()
+    }
 }
 
 private actor StartupGate {

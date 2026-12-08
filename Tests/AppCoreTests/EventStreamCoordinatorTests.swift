@@ -886,6 +886,73 @@ struct EventStreamCoordinatorTests {
 
         await coordinator.shutdownAndCleanup()
     }
+
+    @Test("Routine Event Streams transitions avoid redundant Activity Log and Snooze store reads")
+    func routineStreamTransitionsSkipRedundantStoreReads() async throws {
+        let now = Date(timeIntervalSince1970: 1_765_100_000)
+        let cache = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let suite = "com.abraham.right-meow.stream-reads.\(UUID().uuidString)"
+        let prefs = UserDefaultsPreferencesStore(suiteName: suite)
+        await prefs.resetToDefaults()
+
+        let countingUserStore = CountingUserStateStore()
+        let countingActivityStore = CountingActivityLogStore()
+        let tokenStore = InMemoryTokenStore(
+            initialSession: AuthSession(
+                accessToken: "token",
+                user: AuthenticatedUser(login: "abraham"),
+                scopes: ["repo"],
+                createdAt: now
+            )
+        )
+        let pr1 = makeRankedPR(number: 1).item
+        let syncClient = StubGitHubSyncClient(workHandler: { _, _ in WorkspaceWorkBatch(authoredPRs: [pr1]) })
+        let channels = StreamChannelHub()
+        let streamClient = StubGitHubEventStreamClient(
+            availabilityHandler: { .available },
+            openStreamHandler: { subID in await channels.openStream(for: subID) }
+        )
+        let fallbackGitHub = GitHubClient(transport: FakeHTTPTransport(), clientID: "test")
+
+        let container = AppContainer(
+            configuration: AppConfiguration(oauthClientID: "test", enableBackgroundPolling: true),
+            authClient: fallbackGitHub,
+            syncClient: syncClient,
+            actionClient: fallbackGitHub,
+            eventStreamClient: streamClient,
+            cacheStore: cache,
+            validatorStore: cache,
+            blobStore: InMemoryArtifactBlobStore(),
+            userStateStore: countingUserStore,
+            preferencesStore: prefs,
+            activityLogStore: countingActivityStore,
+            tokenStore: tokenStore,
+            urlOpener: RecordingSystemIO(),
+            clipboardCopier: RecordingSystemIO(),
+            now: { now }
+        )
+
+        await container.start()
+        await container.waitForWorkspaceSync()
+        let connected = await waitUntil {
+            let status = await container.snapshot().eventStreams.overallStatus
+            return status == .live(connectedCount: 1)
+        }
+        #expect(connected)
+
+        // Reset counters after initial startup, then cycle stream pause/resume via offline/online.
+        await countingActivityStore.resetReadCount()
+        await countingUserStore.resetSnoozeReadCount()
+
+        await container.handleLifecycle(.networkChanged(isOnline: false))
+        #expect(await container.snapshot().eventStreams.overallStatus == .paused(.offline))
+
+        #expect(await countingActivityStore.recentEntriesReadCount == 0)
+        #expect(await countingUserStore.allActiveSnoozesReadCount == 0)
+
+        await container.shutdown()
+        await prefs.resetToDefaults()
+    }
 }
 
 // MARK: - Test Helpers
@@ -1068,6 +1135,66 @@ private actor WatchdogSleepController {
             }
         }
         countWaiters = remaining
+    }
+}
+
+private actor CountingUserStateStore: UserStateStore {
+    private let backing = InMemoryUserStateStore()
+    private(set) var allActiveSnoozesReadCount = 0
+
+    func resetSnoozeReadCount() { allActiveSnoozesReadCount = 0 }
+
+    func activeSnoozes(scope: WorkspaceScope, now: Date) async throws -> [SnoozedTask] {
+        try await backing.activeSnoozes(scope: scope, now: now)
+    }
+
+    func allActiveSnoozes(now: Date) async throws -> [SnoozedTask] {
+        allActiveSnoozesReadCount += 1
+        return try await backing.allActiveSnoozes(now: now)
+    }
+
+    func recentlyExpiredSnoozes(scope: WorkspaceScope, within window: TimeInterval, now: Date) async throws
+        -> [SnoozedTask]
+    {
+        try await backing.recentlyExpiredSnoozes(scope: scope, within: window, now: now)
+    }
+
+    func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date, now: Date)
+        async throws
+    {
+        try await backing.snooze(canonicalID: canonicalID, scope: scope, title: title, until: until, now: now)
+    }
+
+    func unsnooze(canonicalID: TaskCanonicalID) async throws {
+        try await backing.unsnooze(canonicalID: canonicalID)
+    }
+
+    func recordRankingDiagnostic(signalID: String, event: DiagnosticEvent, now: Date) async throws {
+        try await backing.recordRankingDiagnostic(signalID: signalID, event: event, now: now)
+    }
+
+    func rankingDiagnostics() async throws -> [RankingDiagnosticRecord] {
+        try await backing.rankingDiagnostics()
+    }
+}
+
+private actor CountingActivityLogStore: ActivityLogStore {
+    private let backing = InMemoryActivityLogStore()
+    private(set) var recentEntriesReadCount = 0
+
+    func resetReadCount() { recentEntriesReadCount = 0 }
+
+    func append(_ entry: ActivityEntry) async {
+        await backing.append(entry)
+    }
+
+    func recentEntries(filter: ActivityFilter, limit: Int) async throws -> [ActivityEntry] {
+        recentEntriesReadCount += 1
+        return try await backing.recentEntries(filter: filter, limit: limit)
+    }
+
+    func clearAll() async throws {
+        try await backing.clearAll()
     }
 }
 

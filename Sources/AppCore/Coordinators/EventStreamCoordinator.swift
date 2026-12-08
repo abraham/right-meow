@@ -74,7 +74,7 @@ package actor EventStreamCoordinator {
     var cachedSubscriptions: [TaskCanonicalID: CachedSubscription] = [:]
     var debounceTasks: [TaskCanonicalID: Task<Void, Never>] = [:]
     var probeTask: Task<Void, Never>?
-    var cleanupTasks: [Task<Void, Never>] = []
+    var cleanupTasks: [UUID: Task<Void, Never>] = [:]
     var nextGeneration: UInt64 = 0
     var lastPublishedState: EventStreamsCoreState?
 
@@ -462,22 +462,28 @@ package actor EventStreamCoordinator {
             }
         }
         guard !idsToDelete.isEmpty, let client else { return }
-        let cleanup = Task.detached(priority: .utility) {
+        let cleanupID = UUID()
+        let cleanup = Task.detached(priority: .utility) { [weak self] in
             for subscriptionID in idsToDelete {
                 try? await client.deleteSubscription(id: subscriptionID)
             }
+            await self?.finishCleanupTask(id: cleanupID)
         }
-        cleanupTasks.append(cleanup)
-        cleanupTasks.removeAll { $0.isCancelled }
+        cleanupTasks[cleanupID] = cleanup
+    }
+
+    private func finishCleanupTask(id: UUID) {
+        cleanupTasks.removeValue(forKey: id)
     }
 
     private func stopAndDeleteOwnedSubscriptions() async {
         // Close every SSE stream before issuing any DELETE (GitHub DELETE does not close open streams).
         await cancelAllStreams()
-        for task in cleanupTasks {
+        let pendingCleanups = Array(cleanupTasks.values)
+        cleanupTasks.removeAll()
+        for task in pendingCleanups {
             await task.value
         }
-        cleanupTasks.removeAll()
 
         let ownedIDs = cachedSubscriptions.values
             .filter(\.createdByUs)

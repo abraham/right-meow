@@ -26,33 +26,45 @@ package enum SSEStreamItem: Equatable, Sendable {
 
 package enum SSEParserError: Error, LocalizedError, Equatable, Sendable {
     case lineTooLong(maxBytes: Int)
+    case frameTooLarge(maxBytes: Int)
 
     package var errorDescription: String? {
         switch self {
         case .lineTooLong(let maxBytes):
             return "SSE stream exceeded maximum line length of \(maxBytes) bytes."
+        case .frameTooLarge(let maxBytes):
+            return "SSE stream exceeded maximum frame size of \(maxBytes) bytes."
         }
     }
 }
 
 /// Incremental WHATWG HTML §9.2.5 / §9.2.6 Server-Sent Events parser.
 /// Handles `\r\n`, `\n`, and `\r` line endings across arbitrary chunk boundaries, strips a leading UTF-8 BOM,
-/// caps individual line lengths, reports comment heartbeats, and discards unterminated trailing frames on EOF.
+/// caps individual line lengths and total frame size, reports comment heartbeats, and discards unterminated
+/// trailing frames on EOF.
 package struct SSEFrameParser: Sendable {
     /// Caps a single SSE line at 64 KiB, matching GitHub CLI's stream reader.
     package static let defaultMaxLineBytes = 64 * 1024
+    /// Caps total accumulated `data:` payload bytes for a single frame at 256 KiB.
+    package static let defaultMaxFrameBytes = 256 * 1024
 
     private let maxLineBytes: Int
+    private let maxFrameBytes: Int
     private var lineBytes: [UInt8] = []
     private var skipNextLF = false
     private var hasProcessedFirstLine = false
     private var lastEventID = ""
     private var eventType = ""
     private var dataLines: [String] = []
+    private var bufferedFrameBytes = 0
     private var frameHasInvalidUTF8 = false
 
-    package init(maxLineBytes: Int = defaultMaxLineBytes) {
+    package init(
+        maxLineBytes: Int = defaultMaxLineBytes,
+        maxFrameBytes: Int = defaultMaxFrameBytes
+    ) {
         self.maxLineBytes = maxLineBytes
+        self.maxFrameBytes = maxFrameBytes
     }
 
     /// Feeds raw bytes from the stream and returns every comment or dispatched frame completed by this chunk.
@@ -68,7 +80,7 @@ package struct SSEFrameParser: Sendable {
             }
 
             if byte == 0x0D {
-                if let item = processLine() {
+                if let item = try processLine() {
                     emitted.append(item)
                 }
                 skipNextLF = true
@@ -76,7 +88,7 @@ package struct SSEFrameParser: Sendable {
             }
 
             if byte == 0x0A {
-                if let item = processLine() {
+                if let item = try processLine() {
                     emitted.append(item)
                 }
                 continue
@@ -97,17 +109,19 @@ package struct SSEFrameParser: Sendable {
         skipNextLF = false
         eventType = ""
         dataLines.removeAll(keepingCapacity: false)
+        bufferedFrameBytes = 0
         frameHasInvalidUTF8 = false
     }
 
     /// Transforms an async byte-chunk stream into parsed SSE items.
     package static func parse(
         _ chunks: AsyncThrowingStream<Data, any Error>,
-        maxLineBytes: Int = defaultMaxLineBytes
+        maxLineBytes: Int = defaultMaxLineBytes,
+        maxFrameBytes: Int = defaultMaxFrameBytes
     ) -> AsyncThrowingStream<SSEStreamItem, any Error> {
-        AsyncThrowingStream { continuation in
+        AsyncThrowingStream(bufferingPolicy: .bufferingOldest(64)) { continuation in
             let task = Task {
-                var parser = SSEFrameParser(maxLineBytes: maxLineBytes)
+                var parser = SSEFrameParser(maxLineBytes: maxLineBytes, maxFrameBytes: maxFrameBytes)
                 do {
                     for try await chunk in chunks {
                         let items = try parser.feed(chunk)
@@ -129,7 +143,7 @@ package struct SSEFrameParser: Sendable {
         }
     }
 
-    private mutating func processLine() -> SSEStreamItem? {
+    private mutating func processLine() throws -> SSEStreamItem? {
         defer { lineBytes.removeAll(keepingCapacity: true) }
 
         var slice = lineBytes[...]
@@ -150,6 +164,7 @@ package struct SSEFrameParser: Sendable {
             defer {
                 eventType = ""
                 dataLines.removeAll(keepingCapacity: true)
+                bufferedFrameBytes = 0
                 frameHasInvalidUTF8 = false
             }
             guard !dataLines.isEmpty, !frameHasInvalidUTF8 else {
@@ -196,6 +211,12 @@ package struct SSEFrameParser: Sendable {
         case "event":
             eventType = String(value)
         case "data":
+            let separatorBytes = dataLines.isEmpty ? 0 : 1
+            let nextFrameBytes = bufferedFrameBytes + separatorBytes + value.utf8.count
+            if nextFrameBytes > maxFrameBytes {
+                throw SSEParserError.frameTooLarge(maxBytes: maxFrameBytes)
+            }
+            bufferedFrameBytes = nextFrameBytes
             dataLines.append(String(value))
         case "id":
             if !value.unicodeScalars.contains("\0") {

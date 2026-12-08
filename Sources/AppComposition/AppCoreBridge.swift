@@ -28,6 +28,8 @@ package actor AppCoreBridge {
     private var isShutDown = false
     private var pendingIntents: [UIIntent] = []
     private var pendingLifecycleEvents: [AppLifecycleEvent] = []
+    private var lastPublishedCore: AppCoreSnapshot?
+    private var lastPublishedDisplay: AppDisplaySnapshot?
 
     package init() {
         let (stream, continuation) = AsyncStream.makeStream(of: BridgeEvent.self)
@@ -233,10 +235,48 @@ package actor AppCoreBridge {
 
     private func publish(_ core: AppCoreSnapshot) async {
         assertNotMainThread()
-        let display = mapper.displaySnapshot(from: core, now: now())
+        if let lastCore = lastPublishedCore, lastCore == core {
+            return
+        }
+
+        let display: AppDisplaySnapshot
+        if let lastCore = lastPublishedCore,
+            let lastDisplay = lastPublishedDisplay,
+            Self.onlyEventStreamsChanged(from: lastCore, to: core)
+        {
+            // Routine SSE transitions only rebuild the lightweight Event Streams snapshot,
+            // avoiding full Focus Queue / Markdown / Activity Log / Snooze re-formatting.
+            let updatedStreams = mapper.eventStreamsSnapshot(from: core.eventStreams, now: now())
+            display = AppDisplaySnapshot(
+                auth: lastDisplay.auth,
+                activeScope: lastDisplay.activeScope,
+                workspaces: lastDisplay.workspaces,
+                workspaceState: lastDisplay.workspaceState,
+                actionState: lastDisplay.actionState,
+                activityLog: lastDisplay.activityLog,
+                eventStreams: updatedStreams,
+                preferences: lastDisplay.preferences,
+                snoozedItems: lastDisplay.snoozedItems
+            )
+        } else {
+            display = mapper.displaySnapshot(from: core, now: now())
+        }
+
+        lastPublishedCore = core
+        lastPublishedDisplay = display
         await applyToStore { store in
             store.commit(display)
         }
+    }
+
+    private static func onlyEventStreamsChanged(from previous: AppCoreSnapshot, to current: AppCoreSnapshot) -> Bool {
+        previous.eventStreams != current.eventStreams
+            && previous.auth == current.auth
+            && previous.workspace == current.workspace
+            && previous.action == current.action
+            && previous.activity == current.activity
+            && previous.preferences == current.preferences
+            && previous.snoozedTasks == current.snoozedTasks
     }
 
     private func applyToStore(_ update: @MainActor @Sendable (AppUIStore) -> Void) async {

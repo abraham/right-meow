@@ -36,7 +36,8 @@ package actor FakeHTTPStreamingTransport: HTTPStreamingTransport {
     package static func makeResponse(
         statusCode: Int = 200,
         headers: [String: String] = ["Content-Type": "text/event-stream"],
-        chunks: [Data]
+        chunks: [Data],
+        onCancel: (@Sendable () -> Void)? = nil
     ) -> HTTPStreamResponse {
         let stream = AsyncThrowingStream<Data, any Error> { continuation in
             for chunk in chunks {
@@ -44,15 +45,21 @@ package actor FakeHTTPStreamingTransport: HTTPStreamingTransport {
             }
             continuation.finish()
         }
-        return HTTPStreamResponse(statusCode: statusCode, headers: headers, chunks: stream)
+        return HTTPStreamResponse(statusCode: statusCode, headers: headers, chunks: stream, onCancel: onCancel)
     }
 
     /// Convenience builder taking UTF-8 string chunks.
     package static func makeTextResponse(
         statusCode: Int = 200,
         headers: [String: String] = ["Content-Type": "text/event-stream"],
-        chunks: [String]
+        chunks: [String],
+        onCancel: (@Sendable () -> Void)? = nil
     ) -> HTTPStreamResponse {
-        makeResponse(statusCode: statusCode, headers: headers, chunks: chunks.map { Data($0.utf8) })
+        makeResponse(
+            statusCode: statusCode,
+            headers: headers,
+            chunks: chunks.map { Data($0.utf8) },
+            onCancel: onCancel
+        )
     }
 }

@@ -21,6 +21,7 @@ package actor SyncScheduler {
 
     private var isAuthenticated = false
     private var isAppActive = true
+    private var isSystemAwake = true
     private var isOnline = true
     private var lastRefreshTriggeredAt: Date?
     private var loopTask: Task<Void, Never>?
@@ -54,7 +55,7 @@ package actor SyncScheduler {
     package func handleLifecycle(_ event: AppLifecycleEvent) async {
         assertNotMainThread()
         switch event {
-        case .didBecomeActive, .didWakeFromSleep:
+        case .didBecomeActive:
             isAppActive = true
             updateLoopState()
             await triggerDebouncedRefreshIfEligible()
@@ -62,6 +63,15 @@ package actor SyncScheduler {
         case .didResignActive:
             isAppActive = false
             updateLoopState()
+
+        case .willSleep:
+            isSystemAwake = false
+            updateLoopState()
+
+        case .didWakeFromSleep:
+            isSystemAwake = true
+            updateLoopState()
+            await triggerDebouncedRefreshIfEligible()
 
         case .networkChanged(let online):
             let wasOffline = !isOnline
@@ -121,7 +131,7 @@ package actor SyncScheduler {
     }
 
     private var canPoll: Bool {
-        isAuthenticated && isAppActive && isOnline
+        isAuthenticated && isAppActive && isSystemAwake && isOnline
     }
 
     private func updateLoopState() {

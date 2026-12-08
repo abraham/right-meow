@@ -26,6 +26,7 @@ package struct AppConfiguration: Equatable, Sendable {
 package enum AppLifecycleEvent: Equatable, Sendable {
     case didBecomeActive
     case didResignActive
+    case willSleep
     case didWakeFromSleep
     case networkChanged(isOnline: Bool)
     case willTerminate

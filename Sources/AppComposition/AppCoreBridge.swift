@@ -23,9 +23,11 @@ package actor AppCoreBridge {
     private var now: AppDependencies.NowFunction = Date.init
     private var makeDependencies: DependencyFactory?
     private var isStarting = false
-    /// False until `AppContainer.start()` finishes; intents are buffered until then.
+    /// False until `AppContainer.start()` finishes; intents and lifecycle events are buffered until then.
     private var isReady = false
+    private var isShutDown = false
     private var pendingIntents: [UIIntent] = []
+    private var pendingLifecycleEvents: [AppLifecycleEvent] = []
 
     package init() {
         let (stream, continuation) = AsyncStream.makeStream(of: BridgeEvent.self)
@@ -54,7 +56,7 @@ package actor AppCoreBridge {
     }
 
     private func attemptStartup() async {
-        guard container == nil, !isStarting, let makeDependencies else { return }
+        guard container == nil, !isStarting, !isShutDown, let makeDependencies else { return }
         isStarting = true
         defer { isStarting = false }
 
@@ -68,6 +70,7 @@ package actor AppCoreBridge {
             }
             return
         }
+        guard !isShutDown else { return }
         await applyToStore { store in
             store.presentStartupFailure(nil)
         }
@@ -80,16 +83,47 @@ package actor AppCoreBridge {
         await builtContainer.setStateObserver { [weak self] snapshot in
             await self?.publish(snapshot)
         }
-        await builtContainer.start()
 
-        // Intents that arrive while draining are appended and drained in order before going live.
-        while !pendingIntents.isEmpty {
-            await dispatch(IntentTranslator.route(for: pendingIntents.removeFirst()), to: builtContainer)
+        // Apply any pre-startup lifecycle state (e.g. launching offline or in the background)
+        // before starting coordinators so background sync/streaming won't launch prematurely.
+        while !pendingLifecycleEvents.isEmpty, !isShutDown {
+            let event = pendingLifecycleEvents.removeFirst()
+            await builtContainer.handleLifecycle(event)
+        }
+        guard !isShutDown else {
+            await builtContainer.shutdown()
+            return
+        }
+
+        await builtContainer.start()
+        guard !isShutDown else {
+            await builtContainer.shutdown()
+            return
+        }
+
+        // Intents and lifecycle events that arrived during startup are drained in order before going live.
+        while !pendingLifecycleEvents.isEmpty || !pendingIntents.isEmpty, !isShutDown {
+            while !pendingLifecycleEvents.isEmpty, !isShutDown {
+                let event = pendingLifecycleEvents.removeFirst()
+                await builtContainer.handleLifecycle(event)
+            }
+            if !pendingIntents.isEmpty, !isShutDown {
+                await dispatch(IntentTranslator.route(for: pendingIntents.removeFirst()), to: builtContainer)
+            }
+        }
+        guard !isShutDown else {
+            await builtContainer.shutdown()
+            return
         }
         isReady = true
     }
 
     package func shutdown() async {
+        guard !isShutDown else { return }
+        isShutDown = true
+        isReady = false
+        pendingIntents.removeAll()
+        pendingLifecycleEvents.removeAll()
         eventContinuation.finish()
         eventWorkerTask?.cancel()
         eventWorkerTask = nil
@@ -113,12 +147,25 @@ package actor AppCoreBridge {
     }
 
     private func handleLifecycle(_ event: AppLifecycleEvent) async {
-        if isReady {
-            await container?.handleLifecycle(event)
-        }
         if event == .willTerminate {
             await shutdown()
+            return
         }
+        if isReady {
+            await container?.handleLifecycle(event)
+        } else if !isShutDown {
+            recordPendingLifecycle(event)
+        }
+    }
+
+    private func recordPendingLifecycle(_ event: AppLifecycleEvent) {
+        if pendingLifecycleEvents.last == event {
+            return
+        }
+        if pendingLifecycleEvents.count >= 32 {
+            pendingLifecycleEvents.removeFirst()
+        }
+        pendingLifecycleEvents.append(event)
     }
 
     private func forwardAPITrace(_ trace: APITraceEvent) async {

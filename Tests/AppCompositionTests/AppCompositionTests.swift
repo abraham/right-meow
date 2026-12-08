@@ -3,6 +3,7 @@ import Domain
 import Foundation
 import GitHubAPI
 import Storage
+import TestSupport
 import Testing
 import UI
 
@@ -352,5 +353,105 @@ struct DisplaySnapshotMapperTests {
         ).eventStreams
         #expect(limitDegraded.tone == .warning)
         #expect(limitDegraded.limitReached)
+    }
+}
+
+@Suite("AppCoreBridge")
+struct AppCoreBridgeTests {
+    @Test("Pre-startup lifecycle events are buffered and applied instead of dropped, and shutdown is idempotent")
+    func preStartupLifecycleBufferingAndIdempotentShutdown() async throws {
+        let now = Date(timeIntervalSince1970: 1_796_558_400)
+        let suite = "com.abraham.right-meow.bridge.\(UUID().uuidString)"
+        let prefs = UserDefaultsPreferencesStore(suiteName: suite)
+        await prefs.resetToDefaults()
+
+        let cache = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let tokenStore = InMemoryTokenStore(
+            initialSession: AuthSession(
+                accessToken: "test-token",
+                user: AuthenticatedUser(login: "abraham"),
+                scopes: ["repo"],
+                createdAt: now
+            )
+        )
+        let streamingTransport = FakeHTTPStreamingTransport(responses: [])
+        let httpTransport = FakeHTTPTransport(responses: [
+            HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"data":{}}"#.utf8))
+        ])
+
+        let gate = StartupGate()
+        let bridge = AppCoreBridge()
+        let uiStore = await MainActor.run {
+            AppUIStore { intent in
+                bridge.enqueue(intent)
+            }
+        }
+
+        // Start bridge in background, pausing inside makeDependencies so we can enqueue lifecycle events pre-ready.
+        let startTask = Task.detached {
+            await bridge.start(attaching: uiStore) {
+                await gate.wait()
+                return AppDependencies(
+                    configuration: AppConfiguration(oauthClientID: "test", enableBackgroundPolling: true),
+                    transport: httpTransport,
+                    streamingTransport: streamingTransport,
+                    cacheStore: cache,
+                    validatorStore: cache,
+                    blobStore: InMemoryArtifactBlobStore(),
+                    userStateStore: userDB,
+                    activityLogStore: userDB,
+                    tokenStore: tokenStore,
+                    preferencesStore: prefs,
+                    urlOpener: RecordingSystemIO(),
+                    clipboardCopier: RecordingSystemIO(),
+                    now: { now }
+                )
+            }
+        }
+
+        // Wait briefly for startEventWorker() to begin, then enqueue offline BEFORE dependencies finish loading.
+        try? await Task.sleep(for: .milliseconds(30))
+        bridge.enqueueLifecycle(.networkChanged(isOnline: false))
+        try? await Task.sleep(for: .milliseconds(30))
+
+        await gate.open()
+        await startTask.value
+
+        let deadline = ContinuousClock.now + .seconds(2)
+        var reachedOfflinePause = false
+        while ContinuousClock.now < deadline {
+            let title = await MainActor.run { uiStore.eventStreams.statusTitle }
+            if title == "Paused (Offline)" {
+                reachedOfflinePause = true
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(reachedOfflinePause)
+        #expect(await streamingTransport.requests.isEmpty)
+
+        // Calling shutdown repeatedly is safe and idempotent.
+        await bridge.shutdown()
+        await bridge.shutdown()
+        await prefs.resetToDefaults()
+    }
+}
+
+private actor StartupGate {
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var isOpen = false
+
+    func wait() async {
+        guard !isOpen else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        for waiter in waiters {
+            waiter.resume()
+        }
+        waiters.removeAll()
     }
 }

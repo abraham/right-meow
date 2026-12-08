@@ -171,6 +171,9 @@ package actor AppContainer: AppCoreDriving {
         await authCoordinator.setObserver { [weak self] outcome in
             await self?.applyAuthOutcome(outcome)
         }
+        await authCoordinator.setBeforeSessionInvalidationHandler { [weak self] in
+            await self?.cleanupStreamsBeforeSessionInvalidation()
+        }
         await workspaceCoordinator.setObserver { [weak self] workspaceState in
             await self?.applyWorkspaceState(workspaceState)
         }
@@ -239,11 +242,12 @@ package actor AppContainer: AppCoreDriving {
 
     package func handleLifecycle(_ event: AppLifecycleEvent) async {
         assertNotMainThread()
-        await syncScheduler.handleLifecycle(event)
-        await eventStreamCoordinator.handleLifecycle(event)
         if event == .willTerminate {
             await shutdown()
+            return
         }
+        await syncScheduler.handleLifecycle(event)
+        await eventStreamCoordinator.handleLifecycle(event)
     }
 
     package func shutdown() async {

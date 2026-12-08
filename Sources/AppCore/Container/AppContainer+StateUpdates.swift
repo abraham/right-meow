@@ -53,6 +53,12 @@ extension AppContainer {
         }
     }
 
+    func cleanupStreamsBeforeSessionInvalidation() async {
+        eventStreamTargetSyncTask?.cancel()
+        eventStreamTargetSyncTask = nil
+        await eventStreamCoordinator.resetForSignOutOrAccountSwitch()
+    }
+
     func applyAuthOutcome(_ outcome: AuthOutcome) async {
         let prefs = await preferencesStore.load()
 

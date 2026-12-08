@@ -64,6 +64,7 @@ package actor EventStreamCoordinator {
     var availability: EventStreamAvailability = .unknown
     var isAuthenticated = false
     var isAppActive = true
+    var isSystemAwake = true
     var isOnline = true
     var isUserEnabled = true
     var limitReached = false
@@ -148,7 +149,7 @@ package actor EventStreamCoordinator {
     package func handleLifecycle(_ event: AppLifecycleEvent) async {
         assertNotMainThread()
         switch event {
-        case .didBecomeActive, .didWakeFromSleep:
+        case .didBecomeActive:
             isAppActive = true
             await reconcileOrProbe()
 
@@ -157,10 +158,27 @@ package actor EventStreamCoordinator {
             await cancelAllStreams()
             await publishStateIfChanged()
 
+        case .willSleep:
+            isSystemAwake = false
+            await cancelAllStreams()
+            await publishStateIfChanged()
+
+        case .didWakeFromSleep:
+            isSystemAwake = true
+            // Recycle any surviving sockets in case sleep occurred without a prior `.willSleep`
+            // (so half-open pre-sleep TCP connections are never reused), then reconnect only if active & online.
+            if !activeStreams.isEmpty {
+                await cancelAllStreams()
+            }
+            await reconcileOrProbe()
+
         case .networkChanged(let online):
+            let wasOnline = isOnline
             isOnline = online
             if online {
-                await reconcileOrProbe()
+                if !wasOnline {
+                    await reconcileOrProbe()
+                }
             } else {
                 await cancelAllStreams()
                 await publishStateIfChanged()
@@ -256,7 +274,7 @@ package actor EventStreamCoordinator {
     }
 
     var canRunStreams: Bool {
-        isAuthenticated && isAppActive && isOnline && isUserEnabled
+        isAuthenticated && isAppActive && isSystemAwake && isOnline && isUserEnabled
     }
 
     var currentPauseReason: EventStreamPauseReason? {
@@ -269,7 +287,7 @@ package actor EventStreamCoordinator {
         if !isOnline {
             return .offline
         }
-        if !isAppActive {
+        if !isAppActive || !isSystemAwake {
             return .inactive
         }
         return nil

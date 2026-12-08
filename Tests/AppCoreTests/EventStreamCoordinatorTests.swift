@@ -459,6 +459,178 @@ struct EventStreamCoordinatorTests {
             Issue.record("Expected .success queue after unpinned refreshPullRequest")
         }
     }
+
+    @Test("Sleep pauses streams, background wake does not resume, and active wake recycles surviving sockets")
+    func sleepAndBackgroundWakeLifecycle() async {
+        let channels = StreamChannelHub()
+        let client = StubGitHubEventStreamClient(
+            availabilityHandler: { .available },
+            openStreamHandler: { subID in
+                await channels.openStream(for: subID)
+            }
+        )
+        let coordinator = EventStreamCoordinator(
+            client: client,
+            idleTimeoutSeconds: 60,
+            onPullRequestRefresh: { _, _, _, _ in },
+            sleep: { seconds in try await Task.sleep(for: .seconds(seconds)) },
+            jitterFactor: { 0 }
+        )
+
+        await coordinator.setAuthenticated(true, userEnabled: true)
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 1)])
+        )
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 1) })
+        #expect(await client.openedSubscriptionIDs == ["sub-1"])
+
+        // System/display/lock sleep pauses streams cleanly.
+        await coordinator.handleLifecycle(.willSleep)
+        #expect(await coordinator.currentState().overallStatus == .paused(.inactive))
+        #expect(await coordinator.currentState().streams.isEmpty)
+
+        // If the app is in the background when the Mac wakes, streams must stay paused.
+        await coordinator.handleLifecycle(.didResignActive)
+        await coordinator.handleLifecycle(.didWakeFromSleep)
+        #expect(await coordinator.currentState().overallStatus == .paused(.inactive))
+        #expect(await client.openedSubscriptionIDs == ["sub-1"])
+
+        // Returning to foreground resumes streaming.
+        await coordinator.handleLifecycle(.didBecomeActive)
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 1) })
+        #expect(await client.openedSubscriptionIDs == ["sub-1", "sub-1"])
+
+        // Wake without a prior `.willSleep` must still recycle pre-sleep sockets so half-open TCP isn't kept.
+        await coordinator.handleLifecycle(.didWakeFromSleep)
+        #expect(await waitUntil { await client.openedSubscriptionIDs.count == 3 })
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 1) })
+
+        await coordinator.shutdownAndCleanup()
+    }
+
+    @Test("Sign-out and account switch delete owned subscriptions before removing or replacing the OAuth token")
+    func signOutAndAccountSwitchDeleteSubscriptionsBeforeTokenChanges() async throws {
+        let now = Date(timeIntervalSince1970: 1_765_100_000)
+        let cache = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let suite = "com.abraham.right-meow.stream-auth.\(UUID().uuidString)"
+        let prefs = UserDefaultsPreferencesStore(suiteName: suite)
+        await prefs.resetToDefaults()
+
+        let tokenStore = InMemoryTokenStore(
+            initialSession: AuthSession(
+                accessToken: "alice-token-1",
+                user: AuthenticatedUser(login: "alice"),
+                scopes: ["repo"],
+                createdAt: now
+            )
+        )
+        let pr1 = TaskItem(
+            canonicalID: TaskCanonicalID("pr:alice/right-meow#1"),
+            repoOwner: "alice",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 1,
+            title: "Alice PR #1",
+            url: URL(string: "https://github.com/alice/right-meow/pull/1")!,
+            authorLogin: "alice",
+            sources: [.authoredPR],
+            isOpen: true,
+            updatedAt: now
+        )
+        let syncClient = StubGitHubSyncClient(
+            workHandler: { _, _ in WorkspaceWorkBatch(authoredPRs: [pr1]) }
+        )
+        let authClient = SwitchingTestAuthClient(
+            nextToken: "bob-token",
+            nextUser: AuthenticatedUser(login: "bob")
+        )
+        let deleteTokens = TokenCaptureRecorder()
+        let channels = StreamChannelHub()
+        let streamClient = StubGitHubEventStreamClient(
+            availabilityHandler: { .available },
+            deleteHandler: { subID in
+                let token = try? await tokenStore.loadSession()?.accessToken
+                await deleteTokens.record(subscriptionID: subID, token: token)
+            },
+            openStreamHandler: { subID in
+                await channels.openStream(for: subID)
+            }
+        )
+        let fallbackGitHub = GitHubClient(transport: FakeHTTPTransport(), clientID: "test")
+
+        let container = AppContainer(
+            configuration: AppConfiguration(oauthClientID: "test", enableBackgroundPolling: true),
+            authClient: authClient,
+            syncClient: syncClient,
+            actionClient: fallbackGitHub,
+            eventStreamClient: streamClient,
+            cacheStore: cache,
+            validatorStore: cache,
+            blobStore: InMemoryArtifactBlobStore(),
+            userStateStore: userDB,
+            preferencesStore: prefs,
+            activityLogStore: userDB,
+            tokenStore: tokenStore,
+            urlOpener: RecordingSystemIO(),
+            clipboardCopier: RecordingSystemIO(),
+            sleep: { seconds in
+                // Fast-forward 1s device-flow polling while keeping 45s watchdog and 60s sync scheduler idle.
+                if seconds <= 1 {
+                    try await Task.sleep(for: .milliseconds(10))
+                } else {
+                    try await Task.sleep(for: .seconds(seconds))
+                }
+            },
+            now: { now }
+        )
+
+        await container.start()
+        await container.waitForWorkspaceSync()
+        let connectedFirst = await waitUntil {
+            let status = await container.snapshot().eventStreams.overallStatus
+            return status == .live(connectedCount: 1)
+        }
+        #expect(connectedFirst)
+
+        // 1. Explicit sign-out must delete owned subscription while alice's token is still in TokenStore.
+        await container.handle(.signOut)
+        let afterSignOutDeletes = await deleteTokens.records
+        #expect(afterSignOutDeletes == [.init(subscriptionID: "sub-1", token: "alice-token-1")])
+        #expect(try await tokenStore.loadSession() == nil)
+
+        // 2. Sign back in as alice, open stream again, then switch directly to bob via Device Flow.
+        try await tokenStore.saveSession(
+            AuthSession(
+                accessToken: "alice-token-2",
+                user: AuthenticatedUser(login: "alice"),
+                scopes: ["repo"],
+                createdAt: now
+            )
+        )
+        await container.start()
+        await container.waitForWorkspaceSync()
+        let connectedSecond = await waitUntil {
+            let status = await container.snapshot().eventStreams.overallStatus
+            return status == .live(connectedCount: 1)
+        }
+        #expect(connectedSecond)
+
+        await container.handle(.startDeviceSignIn)
+        await container.waitForAuthPolling()
+
+        let allDeletes = await deleteTokens.records
+        #expect(
+            allDeletes == [
+                .init(subscriptionID: "sub-1", token: "alice-token-1"),
+                .init(subscriptionID: "sub-1", token: "alice-token-2"),
+            ]
+        )
+        #expect(try await tokenStore.loadSession()?.accessToken == "bob-token")
+
+        await container.shutdown()
+        await prefs.resetToDefaults()
+    }
 }
 
 // MARK: - Test Helpers
@@ -543,4 +715,40 @@ private actor FocusPinBox {
     var isPinned: Bool
     init(pinned: Bool) { self.isPinned = pinned }
     func setPinned(_ pinned: Bool) { self.isPinned = pinned }
+}
+
+private actor TokenCaptureRecorder {
+    struct Record: Equatable, Sendable {
+        let subscriptionID: String
+        let token: String?
+    }
+    private(set) var records: [Record] = []
+    func record(subscriptionID: String, token: String?) {
+        records.append(Record(subscriptionID: subscriptionID, token: token))
+    }
+}
+
+private struct SwitchingTestAuthClient: GitHubAuthProviding {
+    let nextToken: String
+    let nextUser: AuthenticatedUser
+
+    func requestDeviceCode(scopes: [String]) async throws -> DeviceCodeChallenge {
+        DeviceCodeChallenge(
+            deviceCode: "dev-code",
+            userCode: "ABCD-1234",
+            verificationURI: URL(string: "https://github.com/login/device")!,
+            expiresAt: Date(timeIntervalSince1970: 1_765_100_900),
+            pollIntervalSeconds: 1
+        )
+    }
+
+    func pollDeviceTokenOnce(deviceCode: String) async throws -> DeviceTokenPollResult {
+        .authorized(accessToken: nextToken, scopes: ["repo"])
+    }
+
+    func fetchAuthenticatedUser(token: String) async throws -> AuthenticatedUserResult {
+        AuthenticatedUserResult(user: nextUser, grantedScopes: ["repo"])
+    }
+
+    func fetchOrganizations(token: String) async throws -> [WorkspaceSummary] { [] }
 }

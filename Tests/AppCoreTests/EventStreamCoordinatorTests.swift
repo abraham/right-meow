@@ -1,0 +1,546 @@
+import AppCore
+import Domain
+import Foundation
+import GitHubAPI
+import Storage
+import TestSupport
+import Testing
+
+@Suite("EventStreamCoordinator & Live PR Refresh Tests")
+struct EventStreamCoordinatorTests {
+    private let scope = WorkspaceScope.personal(ownerLogin: "abraham")
+
+    private func makeRankedPR(
+        number: Int,
+        title: String? = nil,
+        isOpen: Bool = true,
+        checks: SignalAvailability<ChecksRollup> = .known(.pending),
+        reviewDecision: SignalAvailability<ReviewDecision> = .known(.reviewRequired),
+        score: Double = 50
+    ) -> RankedTask {
+        let item = TaskItem(
+            canonicalID: TaskCanonicalID("pr:abraham/right-meow#\(number)"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: number,
+            title: title ?? "PR #\(number)",
+            url: URL(string: "https://github.com/abraham/right-meow/pull/\(number)")!,
+            authorLogin: "abraham",
+            sources: [.authoredPR],
+            isOpen: isOpen,
+            updatedAt: Date(timeIntervalSince1970: 1_765_100_000),
+            prHealth: PRHealth(
+                isDraft: false,
+                mergeableState: .known(.clean),
+                checksState: checks,
+                reviewDecision: reviewDecision,
+                hasUnresolvedReviewThreads: .known(false)
+            )
+        )
+        return RankedTask(
+            item: item,
+            deterministicScore: score,
+            finalScore: score,
+            reasons: []
+        )
+    }
+
+    private func waitUntil(
+        timeoutSeconds: TimeInterval = 2.0,
+        _ condition: @Sendable () async -> Bool
+    ) async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(timeoutSeconds)
+        while ContinuousClock.now < deadline {
+            if await condition() {
+                return true
+            }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return await condition()
+    }
+
+    @Test("Preview unavailable stays dormant with zero retries and records one informational Activity entry")
+    func previewNotEnabledDormancy() async {
+        let client = StubGitHubEventStreamClient(availabilityHandler: { .previewNotEnabled })
+        let recorder = ActivityRecorder()
+        let coordinator = EventStreamCoordinator(
+            client: client,
+            onPullRequestRefresh: { _, _, _, _ in },
+            onActivityEntry: { entry in await recorder.append(entry) },
+            sleep: { _ in }
+        )
+
+        await coordinator.setAuthenticated(true, userEnabled: true)
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 1)])
+        )
+
+        let probed = await waitUntil {
+            await coordinator.currentState().availability == .previewNotEnabled
+        }
+        #expect(probed)
+        #expect(await client.availabilityCallCount == 1)
+        #expect(await client.createdResources.isEmpty)
+        #expect(await coordinator.currentState().overallStatus == .unavailable(.previewNotEnabled))
+
+        // Further target updates never re-probe or create subscriptions.
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 2)])
+        )
+        #expect(await client.availabilityCallCount == 1)
+        #expect(await client.createdResources.isEmpty)
+
+        let entries = await recorder.entries
+        #expect(entries.count == 1)
+        #expect(entries.first?.outcome == .ok)
+    }
+
+    @Test("Streams top 5 open PRs, never emits UI snapshots on heartbeats, and coalesces burst events into 1 refresh")
+    func topFiveCapHeartbeatsAndBurstCoalescing() async {
+        let channels = StreamChannelHub()
+        let client = StubGitHubEventStreamClient(
+            availabilityHandler: { .available },
+            openStreamHandler: { subID in
+                await channels.openStream(for: subID)
+            }
+        )
+        let refreshes = RefreshRecorder()
+        let stateEmissions = StateEmissionRecorder()
+
+        let coordinator = EventStreamCoordinator(
+            client: client,
+            maxConcurrentStreams: 5,
+            idleTimeoutSeconds: 60,
+            eventDebounceSeconds: 0.05,
+            onPullRequestRefresh: { owner, repo, number, id in
+                await refreshes.record(owner: owner, repo: repo, number: number, id: id)
+            },
+            sleep: { seconds in try await Task.sleep(for: .seconds(seconds)) },
+            jitterFactor: { 0 },
+            observer: { state in await stateEmissions.record(state) }
+        )
+
+        await coordinator.setAuthenticated(true, userEnabled: true)
+        let sevenPRs = (1...7).map { makeRankedPR(number: $0, score: Double(100 - $0)) }
+        await coordinator.updateTargets(from: FocusQueueState(scope: scope, rankedTasks: sevenPRs))
+
+        let allFiveConnected = await waitUntil {
+            await coordinator.currentState().overallStatus == .live(connectedCount: 5)
+        }
+        #expect(allFiveConnected)
+
+        let state = await coordinator.currentState()
+        #expect(state.streams.map(\.prNumber) == [1, 2, 3, 4, 5])
+        #expect(state.streams.first?.isFocusedTask == true)
+        #expect(state.streams.dropFirst().allSatisfy { !$0.isFocusedTask })
+
+        // Heartbeats must never trigger observer / UI snapshot emissions.
+        let countBeforeHeartbeats = await stateEmissions.count
+        for _ in 0..<5 {
+            await channels.yield(.heartbeat, to: "sub-1")
+        }
+        try? await Task.sleep(for: .milliseconds(40))
+        #expect(await stateEmissions.count == countBeforeHeartbeats)
+
+        // Burst of 3 check suite events on PR #1 within debounce window coalesces into 1 refresh.
+        for idx in 1...3 {
+            await channels.yield(
+                .event(
+                    GitHubCloudEvent(
+                        id: "evt-\(idx)",
+                        type: .pullRequestCheckSuiteStatusChanged,
+                        rawType: "com.github.pull_request.check_suite.status.changed.v1",
+                        conclusion: idx == 3 ? "failure" : "success"
+                    )
+                ),
+                to: "sub-1"
+            )
+        }
+
+        let refreshed = await waitUntil {
+            await refreshes.records.count == 1
+        }
+        #expect(refreshed)
+        try? await Task.sleep(for: .milliseconds(80))
+        #expect(await refreshes.records.count == 1)
+        #expect(await refreshes.records.first?.number == 1)
+
+        await coordinator.shutdownAndCleanup()
+    }
+
+    @Test("LRU eviction and sign-out delete only Right Meow-created subscriptions after closing streams")
+    func lruAndSignOutCleanup() async {
+        let channels = StreamChannelHub()
+        let clock = TestClock()
+        let client = StubGitHubEventStreamClient(
+            availabilityHandler: { .available },
+            createHandler: { url, types in
+                let num = url.lastPathComponent
+                let now = clock.now()
+                // PR #2 simulates a pre-existing external subscription (wasCreated == false) that we must NOT delete.
+                return CreateSubscriptionResult(
+                    subscription: GitHubEventSubscription(
+                        id: "sub-\(num)",
+                        resourceURL: url,
+                        eventTypes: types,
+                        createdAt: now,
+                        expiresAt: now.addingTimeInterval(86_400)
+                    ),
+                    wasCreated: num != "2"
+                )
+            },
+            openStreamHandler: { subID in
+                await channels.openStream(for: subID)
+            }
+        )
+
+        let coordinator = EventStreamCoordinator(
+            client: client,
+            maxConcurrentStreams: 2,
+            maxCachedSubscriptions: 3,
+            idleTimeoutSeconds: 60,
+            onPullRequestRefresh: { _, _, _, _ in },
+            sleep: { seconds in try await Task.sleep(for: .seconds(seconds)) },
+            now: { clock.now() },
+            jitterFactor: { 0 }
+        )
+
+        // Subscribe to PR #1 and then PR #2 at distinct clock times so PR #1 is strictly the least recently used.
+        await coordinator.setAuthenticated(true, userEnabled: true)
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 1)])
+        )
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 1) })
+
+        clock.advance(by: 10)
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 2)])
+        )
+        #expect(await waitUntil { await coordinator.currentState().streams.map(\.prNumber) == [2] })
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 1) })
+        #expect(await client.deletedSubscriptionIDs.isEmpty)
+
+        // Rotate PR #1 out first so its lastUsedAt stays oldest, keeping PR #2 active at t+5.
+        clock.advance(by: 5)
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 2), makeRankedPR(number: 3)])
+        )
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 2) })
+
+        // Rotate to PRs #3 and #4 -> cachedSubscriptions grows to 4 (exceeds cap 3), evicting oldest inactive PR #1.
+        clock.advance(by: 10)
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 3), makeRankedPR(number: 4)])
+        )
+        #expect(await waitUntil { await client.deletedSubscriptionIDs.contains("sub-1") })
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 2) })
+
+        // Sign out deletes our remaining owned subscriptions (#3, #4) but preserves external #2.
+        await coordinator.resetForSignOutOrAccountSwitch()
+        let deleted = Set(await client.deletedSubscriptionIDs)
+        #expect(deleted == ["sub-1", "sub-3", "sub-4"])
+        #expect(!deleted.contains("sub-2"))
+    }
+
+    @Test("Handles streamEnd reconnect, expired resubscribe, access_revoked stop, and idle watchdog reconnect")
+    func streamEndAndIdleWatchdogBehavior() async {
+        let script = StreamScriptActor()
+        let clock = TestClock()
+        let subCounter = CallCounter()
+        let refreshes = RefreshRecorder()
+
+        let client = StubGitHubEventStreamClient(
+            availabilityHandler: { .available },
+            createHandler: { url, types in
+                await subCounter.increment()
+                let idx = await subCounter.count
+                let now = clock.now()
+                return CreateSubscriptionResult(
+                    subscription: GitHubEventSubscription(
+                        id: "sub-gen-\(idx)",
+                        resourceURL: url,
+                        eventTypes: types,
+                        createdAt: now,
+                        expiresAt: now.addingTimeInterval(86_400)
+                    ),
+                    wasCreated: true
+                )
+            },
+            openStreamHandler: { subID in
+                await script.nextStream(for: subID)
+            }
+        )
+
+        // Script for PR #1:
+        // 1st open -> streamEnd(reconnect) -> reopens same sub-gen-1
+        // 2nd open -> stalls -> idle watchdog fires -> reopens same sub-gen-1
+        // 3rd open -> streamEnd(subscription_ended, expired) -> creates sub-gen-2 and opens it
+        // 4th open -> streamEnd(subscription_ended, access_revoked) -> marks .failed and stops
+        await script.enqueue([
+            .immediate([.streamEnd(GitHubStreamEnd(outcome: "reconnect", reason: "max_age"))]),
+            .stall,
+            .immediate([.streamEnd(GitHubStreamEnd(outcome: "subscription_ended", reason: "expired"))]),
+            .immediate([.streamEnd(GitHubStreamEnd(outcome: "subscription_ended", reason: "access_revoked"))]),
+        ])
+
+        let coordinator = EventStreamCoordinator(
+            client: client,
+            maxConcurrentStreams: 1,
+            idleTimeoutSeconds: 0.03,
+            eventDebounceSeconds: 0.01,
+            onPullRequestRefresh: { owner, repo, number, id in
+                await refreshes.record(owner: owner, repo: repo, number: number, id: id)
+            },
+            sleep: { seconds in
+                // Run watchdog delays briefly; compress reconnect backoff for fast deterministic test.
+                let capped = min(seconds, 0.03)
+                try await Task.sleep(for: .seconds(capped))
+            },
+            now: { clock.now() },
+            jitterFactor: { 0 }
+        )
+
+        await coordinator.setAuthenticated(true, userEnabled: true)
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 1)])
+        )
+
+        let reachedFailed = await waitUntil(timeoutSeconds: 3.0) {
+            if case .failed = await coordinator.currentState().streams.first?.connectionState {
+                return true
+            }
+            return false
+        }
+        #expect(reachedFailed)
+        #expect(await client.openedSubscriptionIDs == ["sub-gen-1", "sub-gen-1", "sub-gen-1", "sub-gen-2"])
+        #expect(await subCounter.count == 2)
+        // Catch-up refreshes fired after reconnects / resubscribe.
+        #expect(await refreshes.records.count >= 1)
+    }
+
+    @Test("401 triggers auth recovery, 422 marks limitReached, and lifecycle pauses/resumes streams cleanly")
+    func unauthorizedLimitAndLifecycle() async {
+        let channels = StreamChannelHub()
+        let unauthorizedCount = CallCounter()
+        let client = StubGitHubEventStreamClient(
+            availabilityHandler: { .available },
+            openStreamHandler: { subID in
+                await channels.openStream(for: subID)
+            }
+        )
+
+        let coordinator = EventStreamCoordinator(
+            client: client,
+            maxConcurrentStreams: 2,
+            idleTimeoutSeconds: 60,
+            onPullRequestRefresh: { _, _, _, _ in },
+            onUnauthorized: { _ in await unauthorizedCount.increment() },
+            sleep: { seconds in try await Task.sleep(for: .seconds(seconds)) },
+            jitterFactor: { 0 }
+        )
+
+        await coordinator.setAuthenticated(true, userEnabled: true)
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 1)])
+        )
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 1) })
+
+        // Resign active pauses streaming cleanly.
+        await coordinator.handleLifecycle(.didResignActive)
+        #expect(await coordinator.currentState().overallStatus == .paused(.inactive))
+        #expect(await coordinator.currentState().streams.isEmpty)
+
+        // Become active reconnects.
+        await coordinator.handleLifecycle(.didBecomeActive)
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 1) })
+
+        // Offline pauses, online resumes.
+        await coordinator.handleLifecycle(.networkChanged(isOnline: false))
+        #expect(await coordinator.currentState().overallStatus == .paused(.offline))
+        await coordinator.handleLifecycle(.networkChanged(isOnline: true))
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 1) })
+
+        // 422 limit on a new PR marks limitReached without spinning.
+        await client.setCreateHandler { _, _ in
+            throw GitHubEventStreamError.subscriptionLimitReached(message: "Subscription limit exceeded")
+        }
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 1), makeRankedPR(number: 99)])
+        )
+        #expect(await waitUntil { await coordinator.currentState().limitReached })
+        #expect(await coordinator.currentState().overallStatus == .degraded(connectedCount: 1, totalCount: 1))
+
+        // 401 stops streams and calls onUnauthorized.
+        await client.setCreateHandler { _, _ in
+            throw GitHubAPIError.unauthorized(message: "Bad credentials")
+        }
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 100)])
+        )
+        #expect(await waitUntil { await unauthorizedCount.count == 1 })
+        #expect(await coordinator.currentState().overallStatus == .paused(.unauthenticated))
+    }
+
+    @Test("WorkspaceCoordinator.refreshPullRequest updates cached PR health while respecting focus pin")
+    func workspaceRefreshPullRequestHonorsFocusPin() async throws {
+        let now = Date(timeIntervalSince1970: 1_765_100_000)
+        let cache = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.stream.\(UUID().uuidString)")
+        await prefs.resetToDefaults()
+
+        let pr1 = makeRankedPR(number: 1, checks: .known(.pending)).item
+        let pr2 = makeRankedPR(number: 2, checks: .known(.passing)).item
+        let pr2NowFailing = TaskItem(
+            canonicalID: pr2.canonicalID,
+            repoOwner: pr2.repoOwner,
+            repoName: pr2.repoName,
+            kind: .pullRequest,
+            number: 2,
+            title: "PR #2 failing CI",
+            url: pr2.url,
+            authorLogin: pr2.authorLogin,
+            sources: [],
+            isOpen: true,
+            updatedAt: now.addingTimeInterval(60),
+            prHealth: PRHealth(
+                isDraft: false,
+                mergeableState: .known(.conflicting),
+                checksState: .known(.failing(count: 2)),
+                reviewDecision: .known(.changesRequested),
+                hasUnresolvedReviewThreads: .known(true)
+            )
+        )
+
+        let pinState = FocusPinBox(pinned: true)
+        let syncClient = StubGitHubSyncClient(
+            workHandler: { _, _ in WorkspaceWorkBatch(authoredPRs: [pr1, pr2]) },
+            singlePullRequestHandler: { _, _, number, _ in
+                number == 2 ? pr2NowFailing : nil
+            }
+        )
+        let coordinator = WorkspaceCoordinator(
+            syncClient: syncClient,
+            cacheStore: cache,
+            validatorStore: cache,
+            userStateStore: userDB,
+            preferencesStore: prefs,
+            isFocusPinned: { await pinState.isPinned },
+            now: { now }
+        )
+
+        await coordinator.selectWorkspace(scope, currentUserLogin: "abraham")
+        await coordinator.waitForActiveSync()
+
+        // While pinned on PR #1, refreshing PR #2 updates its cached health/title without yanking focus.
+        await coordinator.refreshPullRequest(
+            owner: "abraham", repo: "right-meow", number: 2, canonicalID: pr2.canonicalID
+        )
+        #expect(await syncClient.singlePullRequestCallCount == 1)
+        if case .success(let queue, _) = await coordinator.currentState().loadState {
+            #expect(queue.focusedTask?.id == pr1.canonicalID)
+            let updatedPR2 = try #require(queue.rankedTasks.first { $0.id == pr2.canonicalID })
+            #expect(updatedPR2.item.title == "PR #2 failing CI")
+            #expect(updatedPR2.item.prHealth?.checksState == .known(.failing(count: 2)))
+            #expect(updatedPR2.item.sources == [.authoredPR])
+        } else {
+            Issue.record("Expected .success queue after refreshPullRequest")
+        }
+
+        // Once unpinned, a subsequent live refresh promotes critical PR #2 to #1.
+        await pinState.setPinned(false)
+        await coordinator.refreshPullRequest(
+            owner: "abraham", repo: "right-meow", number: 2, canonicalID: pr2.canonicalID
+        )
+        if case .success(let queue, _) = await coordinator.currentState().loadState {
+            #expect(queue.focusedTask?.id == pr2.canonicalID)
+        } else {
+            Issue.record("Expected .success queue after unpinned refreshPullRequest")
+        }
+    }
+}
+
+// MARK: - Test Helpers
+
+private actor ActivityRecorder {
+    private(set) var entries: [ActivityEntry] = []
+    func append(_ entry: ActivityEntry) { entries.append(entry) }
+}
+
+private actor RefreshRecorder {
+    struct Record: Equatable, Sendable {
+        let owner: String
+        let repo: String
+        let number: Int
+        let id: TaskCanonicalID
+    }
+    private(set) var records: [Record] = []
+    func record(owner: String, repo: String, number: Int, id: TaskCanonicalID) {
+        records.append(Record(owner: owner, repo: repo, number: number, id: id))
+    }
+}
+
+private actor StateEmissionRecorder {
+    private(set) var count = 0
+    private(set) var last: EventStreamsCoreState?
+    func record(_ state: EventStreamsCoreState) {
+        count += 1
+        last = state
+    }
+}
+
+private actor StreamChannelHub {
+    private var continuations: [String: AsyncThrowingStream<GitHubStreamMessage, any Error>.Continuation] = [:]
+
+    func openStream(for subscriptionID: String) -> AsyncThrowingStream<GitHubStreamMessage, any Error> {
+        let (stream, continuation) = AsyncThrowingStream.makeStream(of: GitHubStreamMessage.self)
+        continuations[subscriptionID] = continuation
+        continuation.onTermination = { _ in
+            Task { await self.remove(subscriptionID: subscriptionID) }
+        }
+        return stream
+    }
+
+    func yield(_ message: GitHubStreamMessage, to subscriptionID: String) {
+        continuations[subscriptionID]?.yield(message)
+    }
+
+    private func remove(subscriptionID: String) {
+        continuations.removeValue(forKey: subscriptionID)
+    }
+}
+
+private actor StreamScriptActor {
+    enum Step: Sendable {
+        case immediate([GitHubStreamMessage])
+        case stall
+    }
+
+    private var steps: [Step] = []
+
+    func enqueue(_ newSteps: [Step]) {
+        steps.append(contentsOf: newSteps)
+    }
+
+    func nextStream(for _: String) -> AsyncThrowingStream<GitHubStreamMessage, any Error> {
+        let step = steps.isEmpty ? .stall : steps.removeFirst()
+        switch step {
+        case .immediate(let messages):
+            return AsyncThrowingStream { continuation in
+                for msg in messages {
+                    continuation.yield(msg)
+                }
+                continuation.finish()
+            }
+        case .stall:
+            return AsyncThrowingStream { _ in }
+        }
+    }
+}
+
+private actor FocusPinBox {
+    var isPinned: Bool
+    init(pinned: Bool) { self.isPinned = pinned }
+    func setPinned(_ pinned: Bool) { self.isPinned = pinned }
+}

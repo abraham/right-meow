@@ -242,6 +242,9 @@ struct FocusStabilityAndAIRefinerTests {
                 try await base.replaceWorkspaceRepositories(scope: scope, repos: repos, fetchedAt: fetchedAt)
             }
             func cachedAccountLogin() async throws -> String? { try await base.cachedAccountLogin() }
+            func updateCachedPullRequest(_ item: TaskItem, scope: WorkspaceScope, fetchedAt: Date) async throws {
+                try await base.updateCachedPullRequest(item, scope: scope, fetchedAt: fetchedAt)
+            }
             func purgeAllCachedData() async throws { try await base.purgeAllCachedData() }
         }
 

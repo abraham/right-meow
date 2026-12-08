@@ -13,6 +13,7 @@ package actor AppContainer: AppCoreDriving {
     let workspaceCoordinator: WorkspaceCoordinator
     let actionCoordinator: ActionCoordinator
     let activityCoordinator: ActivityCoordinator
+    let eventStreamCoordinator: EventStreamCoordinator
     let syncScheduler: SyncScheduler
     let cacheStore: any GitHubCacheStore
     let userStateStore: any UserStateStore
@@ -27,12 +28,14 @@ package actor AppContainer: AppCoreDriving {
     var currentState = AppCoreSnapshot()
     var currentSignedInLogin: String?
     var lastClosedTask: TaskItem?
+    var eventStreamTargetSyncTask: Task<Void, Never>?
 
     package init(
         configuration: AppConfiguration,
         authClient: any GitHubAuthProviding,
         syncClient: any GitHubSyncProviding,
         actionClient: any GitHubActionProviding,
+        eventStreamClient: (any GitHubEventStreamProviding)? = nil,
         cacheStore: any GitHubCacheStore,
         validatorStore: any HTTPValidatorStore,
         blobStore: any ArtifactBlobStore,
@@ -123,6 +126,26 @@ package actor AppContainer: AppCoreDriving {
             now: now
         )
 
+        self.eventStreamCoordinator = EventStreamCoordinator(
+            client: eventStreamClient,
+            onPullRequestRefresh: { owner, repo, number, canonicalID in
+                await workspaceCoord.refreshPullRequest(
+                    owner: owner,
+                    repo: repo,
+                    number: number,
+                    canonicalID: canonicalID
+                )
+            },
+            onUnauthorized: { reason in
+                await authCoord.handleUnauthorized(reason: reason)
+            },
+            onActivityEntry: { entry in
+                await activityCoord.record(entry)
+            },
+            sleep: sleep,
+            now: now
+        )
+
         self.cacheStore = cacheStore
         self.userStateStore = userStateStore
         self.preferencesStore = preferencesStore
@@ -157,12 +180,16 @@ package actor AppContainer: AppCoreDriving {
         await activityCoordinator.setObserver { [weak self] activityState in
             await self?.applyActivityState(activityState)
         }
+        await eventStreamCoordinator.setObserver { [weak self] eventStreamsState in
+            await self?.applyEventStreamsState(eventStreamsState)
+        }
         await workspaceCoordinator.setFocusPinProvider { [weak self] in
             await self?.isActionFocusPinned() ?? false
         }
         let prefs = await preferencesStore.load()
         currentState.action = .idle
         currentState.activity = ActivityLogCoreState(isVisible: prefs.sidebarVisible)
+        currentState.eventStreams = await eventStreamCoordinator.currentState()
         currentState.preferences = prefs
         _ = await activityCoordinator.bootstrap(isVisible: prefs.sidebarVisible)
         _ = await authCoordinator.bootstrap()
@@ -213,6 +240,7 @@ package actor AppContainer: AppCoreDriving {
     package func handleLifecycle(_ event: AppLifecycleEvent) async {
         assertNotMainThread()
         await syncScheduler.handleLifecycle(event)
+        await eventStreamCoordinator.handleLifecycle(event)
         if event == .willTerminate {
             await shutdown()
         }
@@ -220,7 +248,10 @@ package actor AppContainer: AppCoreDriving {
 
     package func shutdown() async {
         assertNotMainThread()
+        eventStreamTargetSyncTask?.cancel()
+        eventStreamTargetSyncTask = nil
         await syncScheduler.stop()
+        await eventStreamCoordinator.shutdownAndCleanup()
         await workspaceCoordinator.cancelAllWork()
     }
 

@@ -110,6 +110,7 @@ extension AppContainer {
         case .updatePreferences(let prefs):
             let updated = await preferencesStore.update { $0 = prefs }
             currentState.preferences = updated
+            await eventStreamCoordinator.setUserEnabled(updated.liveEventStreamingEnabled)
             await workspaceCoordinator.rerankLocally(trigger: .postAction)
             await publishState()
 

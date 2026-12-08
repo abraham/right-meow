@@ -124,11 +124,43 @@ package struct ActivityLogCoreState: Equatable, Sendable {
     }
 }
 
+package struct EventStreamsCoreState: Equatable, Sendable {
+    package let availability: EventStreamAvailability
+    package let maxConcurrentStreams: Int
+    package let streams: [ActiveEventStream]
+    package let pauseReason: EventStreamPauseReason?
+    package let limitReached: Bool
+
+    package var overallStatus: EventStreamOverallStatus {
+        EventStreamOverallStatus.resolve(
+            availability: availability,
+            pauseReason: pauseReason,
+            limitReached: limitReached,
+            streams: streams
+        )
+    }
+
+    package init(
+        availability: EventStreamAvailability = .unknown,
+        maxConcurrentStreams: Int = 5,
+        streams: [ActiveEventStream] = [],
+        pauseReason: EventStreamPauseReason? = nil,
+        limitReached: Bool = false
+    ) {
+        self.availability = availability
+        self.maxConcurrentStreams = maxConcurrentStreams
+        self.streams = streams
+        self.pauseReason = pauseReason
+        self.limitReached = limitReached
+    }
+}
+
 package struct AppCoreSnapshot: Equatable, Sendable {
     package var auth: AuthState
     package var workspace: WorkspaceCoreState
     package var action: ActionState
     package var activity: ActivityLogCoreState
+    package var eventStreams: EventStreamsCoreState
     package var preferences: AppPreferences
     package var snoozedTasks: [SnoozedTask]
 
@@ -137,6 +169,7 @@ package struct AppCoreSnapshot: Equatable, Sendable {
         workspace: WorkspaceCoreState = WorkspaceCoreState(),
         action: ActionState = .idle,
         activity: ActivityLogCoreState = ActivityLogCoreState(),
+        eventStreams: EventStreamsCoreState = EventStreamsCoreState(),
         preferences: AppPreferences = .default,
         snoozedTasks: [SnoozedTask] = []
     ) {
@@ -144,6 +177,7 @@ package struct AppCoreSnapshot: Equatable, Sendable {
         self.workspace = workspace
         self.action = action
         self.activity = activity
+        self.eventStreams = eventStreams
         self.preferences = preferences
         self.snoozedTasks = snoozedTasks
     }

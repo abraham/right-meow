@@ -197,6 +197,9 @@ package protocol GitHubCacheStore: Sendable {
         items: [TaskItem],
         syncMeta: SourceSyncMetadata
     ) async throws
+    /// Updates cached rows for an existing PR in `scope` (e.g. after an Event Streams refresh)
+    /// without altering slice provenance (`sources_json`), `source_sync_state`, or unrelated entities.
+    func updateCachedPullRequest(_ item: TaskItem, scope: WorkspaceScope, fetchedAt: Date) async throws
     func applyOptimisticPatch(_ patch: CacheMutationPatch) async throws
     func recordSourceNotModified(scope: WorkspaceScope, sourceKind: SourceKind, at: Date) async throws
     func recordSourceFailure(

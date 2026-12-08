@@ -156,6 +156,14 @@ Centralizes operational telemetry feeding the toggleable Activity Log sidebar (`
 - Persists every entry asynchronously to `ActivityLogStore.append(_:)` (which enforces secret redaction and the 500-row FIFO cap).
 - Only queries and emits full filtered `ActivityLogSnapshot` updates to `UI` while the sidebar is visible (`isSidebarVisible == true`), publishing only lightweight warning/error badge counts when collapsed.
 
+### 3.6 `EventStreamCoordinator` (Actor)
+
+Manages live GitHub Event Streams SSE subscriptions in `.utility`-priority background tasks for up to the top 5 open pull requests in the active workspace (focused `#1` PR first):
+- Probes preview availability once per signed-in session (`GET /event-subscriptions?per_page=1`), staying dormant with zero retries when unavailable (`previewNotEnabled` / `unsupportedHost`).
+- Enforces a 45 s idle watchdog per stream, jittered exponential reconnect backoff (`1 s → 30 s`) on `github.stream.end(outcome: "reconnect")`, catch-up refreshes after disconnects, and 1 s per-PR burst debouncing into `WorkspaceCoordinator.refreshPullRequest` (preserving `isFocusPinned` and passive hysteresis).
+- Heartbeats reset the idle watchdog internally without publishing UI snapshots; snapshots emit only on real availability, stream membership, connection state, or event timestamp changes.
+- Enforces close-before-delete LRU cleanup (cap 10) and sign-out/shutdown deletion strictly for Right Meow–created subscriptions (`wasCreated == true`), and pauses/resumes streams alongside macOS lifecycle events.
+
 ---
 
 ## 4. `AppCore` ↔ `UI` Contract
@@ -200,4 +208,5 @@ All tests run off-main using `:memory:` `Storage`, `MockHTTPTransport`, `TestClo
 
 ## 6. Change Log
 
+- **v1.1 (2026-12-08):** Added `EventStreamCoordinator` for background live PR SSE streaming (top 5 open PRs, 45 s idle watchdog, burst coalescing, close-before-delete LRU & sign-out subscription cleanup) and `WorkspaceCoordinator.refreshPullRequest`.
 - **v1 (2026-12-06):** Initial living specification for `AppCore`, defining `AuthCoordinator`, `WorkspaceCoordinator`, `ActionCoordinator`, `SyncScheduler`, and `ActivityCoordinator`, mid-session `401` recovery, lifecycle/polling rules, graceful shutdown, and verification matrix.

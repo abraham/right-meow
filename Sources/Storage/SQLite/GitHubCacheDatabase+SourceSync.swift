@@ -125,6 +125,51 @@ extension GitHubCacheDatabase {
         }
     }
 
+    package func updateCachedPullRequest(_ item: TaskItem, scope: WorkspaceScope, fetchedAt: Date) async throws {
+        assertNotMainThread()
+        let encoder = JSONEncoder()
+        let prHealthJSON: String? = item.prHealth.flatMap { health in
+            try? String(data: encoder.encode(CodablePRHealth(health)), encoding: .utf8)
+        }
+        let workflowJSON: String? = item.workflow.flatMap { workflow in
+            try? String(data: encoder.encode(CodableWorkflowMetadata(workflow)), encoding: .utf8)
+        }
+        try await writer.write { db in
+            let match = Self.entityMatchFilter(for: item.canonicalID)
+            // Update every slice row for this PR in `scope` while preserving `sources_json`,
+            // `copilot_state`, `notification_thread_id`, and `source_sync_state`.
+            try db.execute(
+                sql: """
+                        UPDATE cached_source_entities
+                        SET title = ?,
+                            is_open = ?,
+                            updated_at = ?,
+                            last_human_activity_at = ?,
+                            last_activity_by_current_user = ?,
+                            pr_health_json = COALESCE(?, pr_health_json),
+                            workflow_json = COALESCE(?, workflow_json),
+                            author_avatar_url = COALESCE(?, author_avatar_url),
+                            fetched_at = ?
+                        WHERE scope_key = ? AND \(match.sql)
+                    """,
+                arguments: StatementArguments(
+                    [
+                        item.title,
+                        item.isOpen ? 1 : 0,
+                        item.updatedAt.timeIntervalSince1970,
+                        item.lastHumanActivityAt?.timeIntervalSince1970,
+                        item.lastActivityByCurrentUser ? 1 : 0,
+                        prHealthJSON,
+                        workflowJSON,
+                        item.authorAvatarURL?.absoluteString,
+                        fetchedAt.timeIntervalSince1970,
+                        scope.scopeKey,
+                    ] + match.arguments
+                )
+            )
+        }
+    }
+
     package func applyOptimisticPatch(_ patch: CacheMutationPatch) async throws {
         assertNotMainThread()
         try await writer.write { db in

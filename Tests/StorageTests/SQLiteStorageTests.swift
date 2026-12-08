@@ -982,4 +982,163 @@ struct SQLiteStorageTests {
         #expect(diagnostics[1].actedCount == 1)
         #expect(diagnostics[1].snoozedCount == 1)
     }
+
+    @Test(
+        "updateCachedPullRequest refreshes PR health, open state, and workflow across slices while preserving provenance and ignoring missing PRs"
+    )
+    func updateCachedPullRequestPreservesProvenanceAndIgnoresMissing() async throws {
+        let db = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let scope = WorkspaceScope.personal(ownerLogin: "abraham")
+        let otherScope = WorkspaceScope.organization(login: "acme-org")
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let authoredPR = TaskItem(
+            canonicalID: TaskCanonicalID("pr:abraham/right-meow#601"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 601,
+            title: "Original PR title",
+            url: URL(string: "https://github.com/abraham/right-meow/pull/601")!,
+            authorLogin: "abraham",
+            sources: [.authoredPR],
+            isOpen: true,
+            updatedAt: now,
+            lastHumanActivityAt: now,
+            lastActivityByCurrentUser: true,
+            prHealth: PRHealth(
+                isDraft: false,
+                mergeableState: .known(.clean),
+                checksState: .known(.pending),
+                reviewDecision: .known(.reviewRequired),
+                hasUnresolvedReviewThreads: .known(false)
+            ),
+            workflow: WorkflowMetadata(labels: ["wip"], projectStatuses: ["In progress"])
+        )
+        let notifPR = TaskItem(
+            canonicalID: authoredPR.canonicalID,
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 601,
+            title: "Original PR title",
+            url: authoredPR.url,
+            authorLogin: "github",
+            sources: [.unreadNotification(reason: .reviewRequested)],
+            isOpen: true,
+            updatedAt: now,
+            notificationThreadID: "thread-601"
+        )
+        let linkedCopilot = TaskItem(
+            canonicalID: authoredPR.canonicalID,
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 601,
+            title: "Copilot cloud agent task",
+            url: URL(string: "https://github.com/abraham/right-meow/copilot/tasks/t-601")!,
+            authorLogin: "copilot-swe-agent[bot]",
+            isAuthorBot: true,
+            sources: [.copilotAgentTask(taskID: "t-601")],
+            isOpen: true,
+            updatedAt: now,
+            copilotState: .inProgress,
+            linkedPRNumber: 601
+        )
+        let unrelatedIssue = makeTask(number: 999, sources: [.assignedIssue], now: now)
+
+        try await db.applySourceSync(
+            accountLogin: "abraham", scope: scope, sourceKind: .authoredPR, items: [authoredPR],
+            syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now))
+        try await db.applySourceSync(
+            accountLogin: "abraham", scope: scope, sourceKind: .notifications, items: [notifPR],
+            syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now))
+        try await db.applySourceSync(
+            accountLogin: "abraham", scope: scope, sourceKind: .copilotTasks, items: [linkedCopilot],
+            syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now))
+        try await db.applySourceSync(
+            accountLogin: "abraham", scope: scope, sourceKind: .assignedIssue, items: [unrelatedIssue],
+            syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now))
+        try await db.recordSourceFailure(
+            scope: scope,
+            sourceKind: .graphQLPartial,
+            status: .error,
+            httpStatus: 502,
+            message: "Partial timeout",
+            nextRetryAt: nil,
+            at: now
+        )
+
+        let later = now.addingTimeInterval(120)
+        let refreshedPR = TaskItem(
+            canonicalID: authoredPR.canonicalID,
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 601,
+            title: "Updated PR title",
+            url: authoredPR.url,
+            authorLogin: "abraham",
+            sources: [],
+            isOpen: false,
+            updatedAt: later,
+            lastHumanActivityAt: later,
+            lastActivityByCurrentUser: false,
+            prHealth: PRHealth(
+                isDraft: false,
+                mergeableState: .known(.clean),
+                checksState: .known(.passing),
+                reviewDecision: .known(.approved),
+                hasUnresolvedReviewThreads: .known(false)
+            ),
+            workflow: WorkflowMetadata(labels: ["ready"], projectStatuses: ["Done"])
+        )
+
+        try await db.updateCachedPullRequest(refreshedPR, scope: scope, fetchedAt: later)
+
+        let snapshot = try await db.loadWorkspaceSnapshot(scope: scope)
+        #expect(snapshot.items.count == 2)
+        // source_sync_state partial warnings are untouched.
+        #expect(snapshot.partialWarnings.count == 1)
+
+        let updated = try #require(snapshot.items.first { $0.canonicalID == authoredPR.canonicalID })
+        #expect(updated.title == "Updated PR title")
+        #expect(updated.isOpen == false)
+        #expect(updated.updatedAt == later)
+        #expect(updated.lastActivityByCurrentUser == false)
+        #expect(updated.prHealth?.checksState == .known(.passing))
+        #expect(updated.prHealth?.reviewDecision == .known(.approved))
+        #expect(updated.workflow == WorkflowMetadata(labels: ["ready"], projectStatuses: ["Done"]))
+        // Slice provenance and per-source fields stay intact.
+        #expect(
+            updated.sources == [
+                .authoredPR,
+                .unreadNotification(reason: .reviewRequested),
+                .copilotAgentTask(taskID: "t-601"),
+            ]
+        )
+        #expect(updated.notificationThreadID == "thread-601")
+        #expect(updated.copilotState == .inProgress)
+
+        let untouched = try #require(snapshot.items.first { $0.canonicalID == unrelatedIssue.canonicalID })
+        #expect(untouched.title == unrelatedIssue.title)
+
+        // Updating a PR that does not exist in cache (or in another scope) does not create a ghost row.
+        let ghostPR = TaskItem(
+            canonicalID: TaskCanonicalID("pr:abraham/right-meow#777"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 777,
+            title: "Never synced",
+            url: URL(string: "https://github.com/abraham/right-meow/pull/777")!,
+            authorLogin: "abraham",
+            sources: [],
+            updatedAt: later
+        )
+        try await db.updateCachedPullRequest(ghostPR, scope: scope, fetchedAt: later)
+        try await db.updateCachedPullRequest(refreshedPR, scope: otherScope, fetchedAt: later)
+        #expect(try await db.loadWorkspaceSnapshot(scope: scope).items.count == 2)
+        #expect(try await db.loadWorkspaceSnapshot(scope: otherScope).items.isEmpty)
+    }
 }

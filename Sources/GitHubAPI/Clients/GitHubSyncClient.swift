@@ -17,7 +17,7 @@ package actor GitHubSyncClient: GitHubSyncProviding {
     let maxRESTPages: Int
     let now: @Sendable () -> Date
     /// OAuth scopes granted to the current token; project board columns are only requested with `read:project`.
-    private let grantedScopes: @Sendable () async -> [String]
+    let grantedScopes: @Sendable () async -> [String]
 
     package init(
         executor: GitHubRequestExecutor,

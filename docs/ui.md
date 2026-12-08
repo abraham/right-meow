@@ -276,4 +276,5 @@ UI/
 - **Custom Markdown renderer scope:** Decide whether Apple's built-in `AttributedString(markdown:)` (executed strictly off-main in `DisplaySnapshotBuilder`) covers v1 PR/issue snippets or if fenced code blocks warrant a lightweight Markdown parser like `swift-markdown`.
 
 ### Change Log
+- **v1.1 (2026-12-08):** Added always-present Event Streams status indicator button in `WorkspaceToolbar`, `EventStreamsPopover` listing active PR streams (click opens on GitHub), off-main `EventStreamsSnapshot` formatting in `DisplaySnapshotBuilder+EventStreams`, and General Settings toggle.
 - **v1 (2026-12-06):** Initial living specification for UI engineering architecture: strict zero-non-rendering-work `@MainActor` isolation with off-main `DisplaySnapshotBuilder`, exhaustive `AsyncState` (`initial`, `loading`, `success`, `failure`) & `ActionState` primitives, clean modern macOS design system, snappy interruptible `Motion` tokens, tasteful "Right Meow" flourishes with Reduce Motion compliance, and performance/testing verification rules.

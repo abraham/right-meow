@@ -17,8 +17,14 @@ package enum UIAccessibilityID {
     package static let deviceVerificationCopyButton = "deviceVerification.copyButton"
 
     package static let toolbarWorkspaceSwitcher = "toolbar.workspaceSwitcher"
+    package static let toolbarEventStreams = "toolbar.eventStreams"
     package static let toolbarRefresh = "toolbar.refresh"
     package static let toolbarActivityLog = "toolbar.activityLog"
+
+    package static let eventStreamsPopover = "eventStreams.popover"
+    package static func eventStreamRow(_ referenceLabel: String) -> String {
+        "eventStreams.row.\(referenceLabel)"
+    }
 
     package static let workspaceSwitcherPopover = "workspaceSwitcher.popover"
     package static func workspaceRow(_ scopeTitle: String) -> String {

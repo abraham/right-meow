@@ -25,11 +25,8 @@ enum GitHubGraphQLQueries {
             """
     }
 
-    private static func workNodeFragment(includeProjectStatus: Bool) -> String {
+    private static func pullRequestWorkSelection(includeProjectStatus: Bool) -> String {
         """
-        fragment WorkNodeFields on SearchResultItem {
-          __typename
-          ... on PullRequest {
             number
             title
             url
@@ -90,6 +87,15 @@ enum GitHubGraphQLQueries {
             comments(last: 1) {
               nodes { author { login __typename } updatedAt }
             }
+        """
+    }
+
+    private static func workNodeFragment(includeProjectStatus: Bool) -> String {
+        """
+        fragment WorkNodeFields on SearchResultItem {
+          __typename
+          ... on PullRequest {
+        \(pullRequestWorkSelection(includeProjectStatus: includeProjectStatus))
           }
           ... on Issue {
             number
@@ -107,6 +113,22 @@ enum GitHubGraphQLQueries {
         \(parentChainSelection(depth: 7, indent: "    "))
             comments(last: 1) {
               nodes { author { login __typename } updatedAt }
+            }
+          }
+        }
+        """
+    }
+
+    /// Targeted single-PR refetch used when an Event Streams notification arrives.
+    /// `number` is interpolated (it's an `Int`) because GraphQL variables are string-typed.
+    static func singlePullRequest(number: Int, includeProjectStatus: Bool) -> String {
+        """
+        query SinglePullRequestRefresh($owner: String!, $name: String!) {
+          rateLimit { cost remaining resetAt }
+          repository(owner: $owner, name: $name) {
+            pullRequest(number: \(number)) {
+              __typename
+        \(pullRequestWorkSelection(includeProjectStatus: includeProjectStatus))
             }
           }
         }

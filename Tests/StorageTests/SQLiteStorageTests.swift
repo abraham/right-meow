@@ -608,4 +608,333 @@ struct SQLiteStorageTests {
         #expect(stored.authorLogin == "alice")
         #expect(stored.authorAvatarURL == avatarURL)
     }
+
+    @Test("GitHubCacheDatabase merges multi-source slices via TaskDeduplicator regardless of sync arrival order")
+    func multiSourceSyncOrderIndependence() async throws {
+        let scope = WorkspaceScope.personal(ownerLogin: "abraham")
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let authoredPR = TaskItem(
+            canonicalID: TaskCanonicalID("pr:abraham/right-meow#418"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 418,
+            title: "Bump GRDB to 7.13",
+            url: URL(string: "https://github.com/abraham/right-meow/pull/418")!,
+            authorLogin: "dependabot[bot]",
+            isAuthorBot: true,
+            sources: [.authoredPR],
+            isOpen: false,
+            updatedAt: now,
+            lastHumanActivityAt: now,
+            lastActivityByCurrentUser: true,
+            prHealth: PRHealth(
+                isDraft: false,
+                mergeableState: .known(.conflicting),
+                checksState: .unknown(reason: "computing"),
+                reviewDecision: .known(.changesRequested),
+                hasUnresolvedReviewThreads: .unknown(reason: "unfetched"),
+                additions: 12,
+                deletions: 4
+            ),
+            workflow: WorkflowMetadata(labels: ["dependencies"], projectStatuses: ["In review"])
+        )
+        let mentionPR = TaskItem(
+            canonicalID: authoredPR.canonicalID,
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 418,
+            title: "Bump GRDB to 7.13",
+            url: authoredPR.url,
+            authorLogin: "dependabot[bot]",
+            isAuthorBot: true,
+            sources: [.directMention],
+            isOpen: false,
+            updatedAt: now.addingTimeInterval(10),
+            lastHumanActivityAt: now.addingTimeInterval(10),
+            lastActivityByCurrentUser: true,
+            prHealth: PRHealth(
+                isDraft: false,
+                mergeableState: .unknown(reason: "computing"),
+                checksState: .known(.failing(count: 2)),
+                reviewDecision: .unknown(reason: "none"),
+                hasUnresolvedReviewThreads: .known(true),
+                additions: nil,
+                deletions: nil
+            )
+        )
+        // Notification arrives with synthetic author "github", isAuthorBot=false, isOpen=true,
+        // lastActivityByCurrentUser=false, and an issue: canonical ID for the same PR number.
+        let notification = TaskItem(
+            canonicalID: TaskCanonicalID("issue:abraham/right-meow#418"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .issue,
+            number: 418,
+            title: "Bump GRDB to 7.13",
+            url: URL(string: "https://github.com/abraham/right-meow/issues/418")!,
+            authorLogin: "github",
+            isAuthorBot: false,
+            sources: [.unreadNotification(reason: .comment)],
+            isOpen: true,
+            updatedAt: now.addingTimeInterval(30),
+            lastHumanActivityAt: now.addingTimeInterval(30),
+            lastActivityByCurrentUser: false,
+            notificationThreadID: "thread-418"
+        )
+        // Copilot session arrives with placeholder title, /copilot/tasks/ URL, and linkedPRNumber=418.
+        let copilotTask = TaskItem(
+            canonicalID: TaskCanonicalID("pr:abraham/right-meow#418"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 418,
+            title: "Copilot cloud agent task",
+            url: URL(string: "https://github.com/abraham/right-meow/copilot/tasks/t-418")!,
+            authorLogin: "copilot-swe-agent[bot]",
+            isAuthorBot: true,
+            sources: [.copilotAgentTask(taskID: "t-418")],
+            isOpen: true,
+            updatedAt: now.addingTimeInterval(60),
+            lastHumanActivityAt: now.addingTimeInterval(60),
+            lastActivityByCurrentUser: false,
+            copilotState: .waitingForUser,
+            linkedPRNumber: 418
+        )
+
+        let slices: [(SourceKind, [TaskItem])] = [
+            (.authoredPR, [authoredPR]),
+            (.mention, [mentionPR]),
+            (.notifications, [notification]),
+            (.copilotTasks, [copilotTask]),
+        ]
+
+        let forwardDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        for (kind, items) in slices {
+            try await forwardDB.applySourceSync(
+                accountLogin: "abraham",
+                scope: scope,
+                sourceKind: kind,
+                items: items,
+                syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now)
+            )
+        }
+
+        let reversedDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        for (kind, items) in slices.reversed() {
+            try await reversedDB.applySourceSync(
+                accountLogin: "abraham",
+                scope: scope,
+                sourceKind: kind,
+                items: items,
+                syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now)
+            )
+        }
+
+        let forwardItems = try await forwardDB.loadWorkspaceSnapshot(scope: scope).items
+        let reversedItems = try await reversedDB.loadWorkspaceSnapshot(scope: scope).items
+        #expect(forwardItems == reversedItems)
+        #expect(forwardItems.count == 1)
+
+        let merged = try #require(forwardItems.first)
+        #expect(merged.canonicalID == TaskCanonicalID("pr:abraham/right-meow#418"))
+        #expect(merged.kind == .pullRequest)
+        #expect(merged.title == "Bump GRDB to 7.13")
+        #expect(merged.url == authoredPR.url)
+        #expect(merged.authorLogin == "dependabot[bot]")
+        #expect(merged.isAuthorBot == true)
+        #expect(merged.isOpen == false)
+        #expect(merged.lastActivityByCurrentUser == true)
+        #expect(merged.notificationThreadID == "thread-418")
+        #expect(merged.copilotState == .waitingForUser)
+        #expect(merged.prHealth?.mergeableState == .known(.conflicting))
+        #expect(merged.prHealth?.checksState == .known(.failing(count: 2)))
+        #expect(merged.prHealth?.reviewDecision == .known(.changesRequested))
+        #expect(merged.prHealth?.hasUnresolvedReviewThreads == .known(true))
+        #expect(merged.workflow == authoredPR.workflow)
+        #expect(
+            merged.sources == [
+                .authoredPR,
+                .directMention,
+                .unreadNotification(reason: .comment),
+                .copilotAgentTask(taskID: "t-418"),
+            ])
+
+        // Cross-kind optimistic markNotificationDone using pr: ID clears the issue:-keyed notification slice.
+        try await forwardDB.applyOptimisticPatch(
+            .markNotificationDone(canonicalID: merged.canonicalID, scope: scope))
+        let afterDone = try #require(try await forwardDB.loadWorkspaceSnapshot(scope: scope).items.first)
+        #expect(afterDone.notificationThreadID == nil)
+        #expect(!afterDone.sources.contains(.unreadNotification(reason: .comment)))
+        #expect(afterDone.sources.contains(.authoredPR))
+    }
+
+    @Test(
+        "GitHubCacheDatabase clears stale per-source fields when a slice updates or empties and collapses intra-slice duplicates"
+    )
+    func perSourceFieldCleanupAndIntraSliceDedup() async throws {
+        let db = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let scope = WorkspaceScope.personal(ownerLogin: "abraham")
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let pr = TaskItem(
+            canonicalID: TaskCanonicalID("pr:abraham/right-meow#500"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 500,
+            title: "Ship per-source cache",
+            url: URL(string: "https://github.com/abraham/right-meow/pull/500")!,
+            authorLogin: "abraham",
+            sources: [.authoredPR],
+            updatedAt: now
+        )
+        let copilotInProgress = TaskItem(
+            canonicalID: pr.canonicalID,
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 500,
+            title: "Copilot cloud agent task",
+            url: URL(string: "https://github.com/abraham/right-meow/copilot/tasks/t1")!,
+            authorLogin: "copilot-swe-agent[bot]",
+            isAuthorBot: true,
+            sources: [.copilotAgentTask(taskID: "t1")],
+            updatedAt: now.addingTimeInterval(20),
+            copilotState: .inProgress,
+            linkedPRNumber: 500
+        )
+        let copilotWaiting = TaskItem(
+            canonicalID: pr.canonicalID,
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 500,
+            title: "Copilot cloud agent task",
+            url: URL(string: "https://github.com/abraham/right-meow/copilot/tasks/t2")!,
+            authorLogin: "copilot-swe-agent[bot]",
+            isAuthorBot: true,
+            sources: [.copilotAgentTask(taskID: "t2")],
+            updatedAt: now.addingTimeInterval(10),
+            copilotState: .waitingForUser,
+            linkedPRNumber: 500
+        )
+        let notif = TaskItem(
+            canonicalID: pr.canonicalID,
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 500,
+            title: pr.title,
+            url: pr.url,
+            authorLogin: "github",
+            sources: [.unreadNotification(reason: .comment)],
+            updatedAt: now.addingTimeInterval(30),
+            notificationThreadID: "thread-500"
+        )
+
+        try await db.applySourceSync(
+            accountLogin: "abraham", scope: scope, sourceKind: .authoredPR, items: [pr],
+            syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now))
+        try await db.applySourceSync(
+            accountLogin: "abraham", scope: scope, sourceKind: .copilotTasks,
+            items: [copilotInProgress, copilotWaiting],
+            syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now))
+        try await db.applySourceSync(
+            accountLogin: "abraham", scope: scope, sourceKind: .notifications, items: [notif],
+            syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now))
+
+        // Both intra-slice Copilot sessions are preserved and higher-priority waitingForUser wins.
+        let initial = try #require(try await db.loadWorkspaceSnapshot(scope: scope).items.first)
+        #expect(initial.copilotState == .waitingForUser)
+        #expect(initial.sources.contains(.copilotAgentTask(taskID: "t1")))
+        #expect(initial.sources.contains(.copilotAgentTask(taskID: "t2")))
+        #expect(initial.notificationThreadID == "thread-500")
+
+        // Updating copilotTasks to completed replaces waitingForUser cleanly (no sticky state).
+        let copilotCompleted = TaskItem(
+            canonicalID: pr.canonicalID,
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 500,
+            title: "Copilot cloud agent task",
+            url: URL(string: "https://github.com/abraham/right-meow/copilot/tasks/t2")!,
+            authorLogin: "copilot-swe-agent[bot]",
+            isAuthorBot: true,
+            sources: [.copilotAgentTask(taskID: "t2")],
+            updatedAt: now.addingTimeInterval(40),
+            copilotState: .completed,
+            linkedPRNumber: 500
+        )
+        try await db.applySourceSync(
+            accountLogin: "abraham", scope: scope, sourceKind: .copilotTasks, items: [copilotCompleted],
+            syncMeta: SourceSyncMetadata(
+                attemptedAt: now.addingTimeInterval(40), succeededAt: now.addingTimeInterval(40))
+        )
+        let afterCompleted = try #require(try await db.loadWorkspaceSnapshot(scope: scope).items.first)
+        #expect(afterCompleted.copilotState == .completed)
+
+        // Emptying copilotTasks and notifications clears copilotState & notificationThreadID while keeping authoredPR.
+        try await db.applySourceSync(
+            accountLogin: "abraham", scope: scope, sourceKind: .copilotTasks, items: [],
+            syncMeta: SourceSyncMetadata(
+                attemptedAt: now.addingTimeInterval(50), succeededAt: now.addingTimeInterval(50))
+        )
+        try await db.applySourceSync(
+            accountLogin: "abraham", scope: scope, sourceKind: .notifications, items: [],
+            syncMeta: SourceSyncMetadata(
+                attemptedAt: now.addingTimeInterval(50), succeededAt: now.addingTimeInterval(50))
+        )
+        let afterCleared = try #require(try await db.loadWorkspaceSnapshot(scope: scope).items.first)
+        #expect(afterCleared.copilotState == nil)
+        #expect(afterCleared.notificationThreadID == nil)
+        #expect(afterCleared.sources == [.authoredPR])
+    }
+
+    @Test("markReviewed removes review-only PR without leaving an empty-sources ghost")
+    func markReviewedRemovesReviewOnlyPR() async throws {
+        let db = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let scope = WorkspaceScope.organization(login: "acme-org")
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let reviewPR = TaskItem(
+            canonicalID: TaskCanonicalID("pr:acme-org/api#77"),
+            repoOwner: "acme-org",
+            repoName: "api",
+            kind: .pullRequest,
+            number: 77,
+            title: "Review only",
+            url: URL(string: "https://github.com/acme-org/api/pull/77")!,
+            authorLogin: "sara",
+            sources: [.reviewRequestedDirectly],
+            updatedAt: now,
+            prHealth: PRHealth(
+                isDraft: false,
+                mergeableState: .known(.clean),
+                checksState: .known(.passing),
+                reviewDecision: .known(.reviewRequired),
+                hasUnresolvedReviewThreads: .known(false)
+            )
+        )
+        try await db.applySourceSync(
+            accountLogin: "abraham",
+            scope: scope,
+            sourceKind: .reviewRequested,
+            items: [reviewPR],
+            syncMeta: SourceSyncMetadata(attemptedAt: now, succeededAt: now)
+        )
+
+        try await db.applyOptimisticPatch(
+            .markReviewed(
+                canonicalID: reviewPR.canonicalID,
+                scope: scope,
+                decision: .approved,
+                updatedAt: now.addingTimeInterval(10)
+            )
+        )
+        #expect(try await db.loadWorkspaceSnapshot(scope: scope).items.isEmpty)
+    }
 }

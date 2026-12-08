@@ -218,7 +218,7 @@ extension GitHubCacheDatabase {
     package func cachedAccountLogin() async throws -> String? {
         assertNotMainThread()
         return try await writer.read { db in
-            if let login = try String.fetchOne(db, sql: "SELECT account_login FROM cached_entities LIMIT 1") {
+            if let login = try String.fetchOne(db, sql: "SELECT account_login FROM cached_source_entities LIMIT 1") {
                 return login
             }
             return try String.fetchOne(db, sql: "SELECT login FROM workspaces WHERE kind = 'personal' LIMIT 1")
@@ -230,8 +230,7 @@ extension GitHubCacheDatabase {
         try await writer.write { db in
             try db.execute(
                 sql: """
-                        DELETE FROM entity_sources;
-                        DELETE FROM cached_entities;
+                        DELETE FROM cached_source_entities;
                         DELETE FROM source_sync_state;
                         DELETE FROM workspaces;
                         DELETE FROM repo_capabilities;

@@ -49,6 +49,7 @@ package struct RankingReason: Equatable, Sendable {
 package struct RankedTask: Identifiable, Equatable, Sendable {
     package var id: TaskCanonicalID { item.canonicalID }
     package let item: TaskItem
+    package let primarySignalID: String?
     package let deterministicScore: Double
     package let finalScore: Double
     package let components: [ScoreComponent]
@@ -57,6 +58,7 @@ package struct RankedTask: Identifiable, Equatable, Sendable {
 
     package init(
         item: TaskItem,
+        primarySignalID: String? = nil,
         deterministicScore: Double,
         finalScore: Double? = nil,
         components: [ScoreComponent] = [],
@@ -64,6 +66,7 @@ package struct RankedTask: Identifiable, Equatable, Sendable {
         aiAnnotation: AIAnnotation? = nil
     ) {
         self.item = item
+        self.primarySignalID = primarySignalID
         self.deterministicScore = deterministicScore
         self.finalScore = finalScore ?? deterministicScore
         self.components = components
@@ -266,6 +269,13 @@ package struct RankingPolicy: Codable, Equatable, Sendable {
             group: .pullRequests
         ),
         RankingSignalDefinition(
+            id: "pr.authored.unresolved_threads",
+            title: "PR unresolved review comments",
+            detail: "Your open PR has unresolved review threads to address",
+            baseWeightLabel: "+72",
+            group: .pullRequests
+        ),
+        RankingSignalDefinition(
             id: "pr.authored.ready_to_merge",
             title: "PR ready to merge",
             detail: "Approved, clean, and passing non-draft PR",
@@ -442,24 +452,30 @@ package struct RankingPolicy: Codable, Equatable, Sendable {
 }
 
 package struct RankingContext: Equatable, Sendable {
+    package static let defaultSnoozeWakeWindow: TimeInterval = 7_200
+
     package let currentUserLogin: String
     package let scope: WorkspaceScope
     package let now: Date
     package let snoozedIDs: Set<TaskCanonicalID>
     package let skippedIDs: Set<TaskCanonicalID>
+    /// Expiration timestamps for snoozes that recently woke within `defaultSnoozeWakeWindow`.
+    package let recentlyExpiredSnoozeDates: [TaskCanonicalID: Date]
 
     package init(
         currentUserLogin: String,
         scope: WorkspaceScope,
         now: Date,
         snoozedIDs: Set<TaskCanonicalID> = [],
-        skippedIDs: Set<TaskCanonicalID> = []
+        skippedIDs: Set<TaskCanonicalID> = [],
+        recentlyExpiredSnoozeDates: [TaskCanonicalID: Date] = [:]
     ) {
         self.currentUserLogin = currentUserLogin
         self.scope = scope
         self.now = now
         self.snoozedIDs = snoozedIDs
         self.skippedIDs = skippedIDs
+        self.recentlyExpiredSnoozeDates = recentlyExpiredSnoozeDates
     }
 }
 

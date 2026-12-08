@@ -128,7 +128,6 @@ package struct TaskDeduplicator: Sendable {
             workflow: item.workflow,
             copilotState: item.copilotState,
             linkedPRNumber: item.linkedPRNumber,
-            linkedIssueNumber: item.linkedIssueNumber,
             notificationThreadID: item.notificationThreadID,
             snoozeExpiredAt: item.snoozeExpiredAt
         )
@@ -187,7 +186,6 @@ package struct TaskDeduplicator: Sendable {
             workflow: workflow,
             copilotState: copilotState,
             linkedPRNumber: lhs.linkedPRNumber ?? rhs.linkedPRNumber,
-            linkedIssueNumber: lhs.linkedIssueNumber ?? rhs.linkedIssueNumber,
             notificationThreadID: lhs.notificationThreadID ?? rhs.notificationThreadID,
             snoozeExpiredAt: [lhs.snoozeExpiredAt, rhs.snoozeExpiredAt].compactMap { $0 }.max()
         )

@@ -61,7 +61,6 @@ extension GitHubCacheDatabase {
             workflow: workflow,
             copilotState: copilotRaw.flatMap(CopilotSessionState.init(rawValue:)),
             linkedPRNumber: row["linked_pr_number"],
-            linkedIssueNumber: row["linked_issue_number"],
             notificationThreadID: row["notification_thread_id"]
         )
     }

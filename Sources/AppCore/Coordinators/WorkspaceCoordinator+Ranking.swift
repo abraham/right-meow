@@ -54,6 +54,7 @@ extension WorkspaceCoordinator {
         let timestamp = now()
         let snapshot: WorkspaceCacheSnapshot
         let activeSnoozes: [SnoozedTask]
+        let expiredSnoozes: [SnoozedTask]
         do {
             if let preloadedSnapshot {
                 snapshot = preloadedSnapshot
@@ -61,6 +62,11 @@ extension WorkspaceCoordinator {
                 snapshot = try await cacheStore.loadWorkspaceSnapshot(scope: scope)
             }
             activeSnoozes = try await userStateStore.activeSnoozes(scope: scope, now: timestamp)
+            expiredSnoozes = try await userStateStore.recentlyExpiredSnoozes(
+                scope: scope,
+                within: RankingContext.defaultSnoozeWakeWindow,
+                now: timestamp
+            )
         } catch {
             let failureState = await cacheReadFailureState(error)
             let preserveCopilotFlag: Bool =
@@ -82,7 +88,9 @@ extension WorkspaceCoordinator {
             scope: scope,
             now: timestamp,
             snoozedIDs: Set(activeSnoozes.map(\.canonicalID)),
-            skippedIDs: skippedIDs
+            skippedIDs: skippedIDs,
+            recentlyExpiredSnoozeDates: Dictionary(
+                uniqueKeysWithValues: expiredSnoozes.map { ($0.canonicalID, $0.snoozedUntil) })
         )
         var ranked = prioritizer.rank(items: snapshot.items, context: context, policy: prefs.rankingPolicy)
         ranked = await applyFocusStability(to: ranked, trigger: trigger)

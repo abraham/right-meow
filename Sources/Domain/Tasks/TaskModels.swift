@@ -203,7 +203,6 @@ package struct TaskItem: Identifiable, Equatable, Sendable {
     package let workflow: WorkflowMetadata?
     package let copilotState: CopilotSessionState?
     package let linkedPRNumber: Int?
-    package let linkedIssueNumber: Int?
     package let notificationThreadID: String?
     package let snoozeExpiredAt: Date?
 
@@ -228,7 +227,6 @@ package struct TaskItem: Identifiable, Equatable, Sendable {
         workflow: WorkflowMetadata? = nil,
         copilotState: CopilotSessionState? = nil,
         linkedPRNumber: Int? = nil,
-        linkedIssueNumber: Int? = nil,
         notificationThreadID: String? = nil,
         snoozeExpiredAt: Date? = nil
     ) {
@@ -252,7 +250,6 @@ package struct TaskItem: Identifiable, Equatable, Sendable {
         self.workflow = workflow
         self.copilotState = copilotState
         self.linkedPRNumber = linkedPRNumber
-        self.linkedIssueNumber = linkedIssueNumber
         self.notificationThreadID = notificationThreadID
         self.snoozeExpiredAt = snoozeExpiredAt
     }

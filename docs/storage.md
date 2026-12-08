@@ -365,9 +365,12 @@ package protocol ArtifactBlobStore: Sendable {
 
 package protocol UserStateStore: Sendable {
     func activeSnoozes(scope: WorkspaceScope, now: Date) async throws -> [SnoozedTask]
-    func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date) async throws
+    func allActiveSnoozes(now: Date) async throws -> [SnoozedTask]
+    func recentlyExpiredSnoozes(scope: WorkspaceScope, within window: TimeInterval, now: Date) async throws -> [SnoozedTask]
+    func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date, now: Date) async throws
     func unsnooze(canonicalID: TaskCanonicalID) async throws
-    func recordRankingDiagnostic(signalID: String, event: DiagnosticEvent) async throws
+    func recordRankingDiagnostic(signalID: String, event: DiagnosticEvent, now: Date) async throws
+    func rankingDiagnostics() async throws -> [RankingDiagnosticRecord]
 }
 
 package protocol ActivityLogStore: Sendable {

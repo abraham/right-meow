@@ -32,6 +32,7 @@ package actor WorkspaceCoordinator {
 
     var state = WorkspaceCoreState()
     var hasActiveCopilotSessionInScope = false
+    var lastRecordedTopTaskID: TaskCanonicalID?
     var currentUserLogin: String?
     var skippedIDs: Set<TaskCanonicalID> = []
     var epoch: UInt64 = 0
@@ -105,6 +106,7 @@ package actor WorkspaceCoordinator {
         currentUserLogin = nil
         skippedIDs.removeAll()
         hasActiveCopilotSessionInScope = false
+        lastRecordedTopTaskID = nil
         focusedPRDetails = nil
         focusedTaskDetail = nil
         focusedDetailTaskID = nil
@@ -137,6 +139,7 @@ package actor WorkspaceCoordinator {
         syncTask?.cancel()
         enrichmentTask?.cancel()
         hasActiveCopilotSessionInScope = false
+        lastRecordedTopTaskID = nil
         focusedPRDetails = nil
         focusedTaskDetail = nil
         focusedDetailTaskID = nil
@@ -158,6 +161,7 @@ package actor WorkspaceCoordinator {
             loadState: cached.loadState,
             focusedDetail: nil
         )
+        await recordShownAsTopIfChanged(for: cached.loadState)
         await observer(state)
 
         // 2. Launch concurrent live revalidation in the background for this epoch.
@@ -220,7 +224,23 @@ package actor WorkspaceCoordinator {
         assertNotMainThread()
         if case .success(let queue, _) = state.loadState, let focused = queue.focusedTask {
             skippedIDs.insert(focused.item.canonicalID)
+            if let signal = focused.primarySignalID {
+                try? await userStateStore.recordRankingDiagnostic(signalID: signal, event: .skipped, now: now())
+            }
             await rerankLocally(trigger: .postAction)
+        }
+    }
+
+    func recordShownAsTopIfChanged(for loadState: AsyncState<FocusQueueState, WorkspaceErrorDisplay>) async {
+        guard case .success(let queue, _) = loadState else { return }
+        guard let focused = queue.focusedTask else {
+            lastRecordedTopTaskID = nil
+            return
+        }
+        guard focused.id != lastRecordedTopTaskID else { return }
+        lastRecordedTopTaskID = focused.id
+        if let signal = focused.primarySignalID {
+            try? await userStateStore.recordRankingDiagnostic(signalID: signal, event: .shownAsTop, now: now())
         }
     }
 
@@ -249,6 +269,7 @@ package actor WorkspaceCoordinator {
             loadState: updated.loadState,
             focusedDetail: currentFocusedDetail(for: updated.loadState)
         )
+        await recordShownAsTopIfChanged(for: updated.loadState)
         await observer(state)
         scheduleFocusedEnrichmentIfNeeded(for: state.loadState, expectedEpoch: epoch)
     }

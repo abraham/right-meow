@@ -40,7 +40,7 @@ package actor InMemoryArtifactBlobStore: ArtifactBlobStore {
 
 package actor InMemoryUserStateStore: UserStateStore {
     private var snoozes: [TaskCanonicalID: SnoozedTask] = [:]
-    private var diagnostics: [String: Int] = [:]
+    private var diagnostics: [String: RankingDiagnosticRecord] = [:]
 
     package init() {}
 
@@ -52,6 +52,16 @@ package actor InMemoryUserStateStore: UserStateStore {
     package func allActiveSnoozes(now: Date) async throws -> [SnoozedTask] {
         assertNotMainThread()
         return snoozes.values.filter { $0.snoozedUntil > now }
+    }
+
+    package func recentlyExpiredSnoozes(scope: WorkspaceScope, within window: TimeInterval, now: Date) async throws
+        -> [SnoozedTask]
+    {
+        assertNotMainThread()
+        let earliest = now.addingTimeInterval(-max(window, 0))
+        return snoozes.values
+            .filter { $0.scope == scope && $0.snoozedUntil <= now && $0.snoozedUntil >= earliest }
+            .sorted { $0.snoozedUntil > $1.snoozedUntil }
     }
 
     package func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date, now: Date)
@@ -74,7 +84,20 @@ package actor InMemoryUserStateStore: UserStateStore {
 
     package func recordRankingDiagnostic(signalID: String, event: DiagnosticEvent, now: Date) async throws {
         assertNotMainThread()
-        diagnostics["\(signalID):\(event.rawValue)", default: 0] += 1
+        let existing = diagnostics[signalID]
+        diagnostics[signalID] = RankingDiagnosticRecord(
+            signalID: signalID,
+            shownAsTop: (existing?.shownAsTop ?? 0) + (event == .shownAsTop ? 1 : 0),
+            actedCount: (existing?.actedCount ?? 0) + (event == .acted ? 1 : 0),
+            skippedCount: (existing?.skippedCount ?? 0) + (event == .skipped ? 1 : 0),
+            snoozedCount: (existing?.snoozedCount ?? 0) + (event == .snoozed ? 1 : 0),
+            updatedAt: now
+        )
+    }
+
+    package func rankingDiagnostics() async throws -> [RankingDiagnosticRecord] {
+        assertNotMainThread()
+        return diagnostics.values.sorted { $0.signalID < $1.signalID }
     }
 }
 

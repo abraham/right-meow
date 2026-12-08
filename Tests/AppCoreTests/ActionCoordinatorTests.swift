@@ -124,6 +124,12 @@ private actor PartiallyFailingUserStateStore: UserStateStore {
         try await base.allActiveSnoozes(now: now)
     }
 
+    func recentlyExpiredSnoozes(scope: WorkspaceScope, within window: TimeInterval, now: Date) async throws
+        -> [SnoozedTask]
+    {
+        try await base.recentlyExpiredSnoozes(scope: scope, within: window, now: now)
+    }
+
     func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date, now: Date) async throws
     {
         if failingIDs.contains(canonicalID) { throw StoreWriteFailure() }
@@ -136,6 +142,8 @@ private actor PartiallyFailingUserStateStore: UserStateStore {
     }
 
     func recordRankingDiagnostic(signalID: String, event: DiagnosticEvent, now: Date) async throws {}
+
+    func rankingDiagnostics() async throws -> [RankingDiagnosticRecord] { [] }
 }
 
 @Suite("ActionCoordinator Tests")

@@ -136,7 +136,7 @@ extension AppContainer {
                 task: ranked.item,
                 scope: scope,
                 body: body,
-                primarySignalID: ranked.reasons.first?.signalID
+                primarySignalID: ranked.primarySignalID
             )
 
         case .submitPRReview(let taskID, let event, let body):
@@ -146,7 +146,7 @@ extension AppContainer {
                 scope: scope,
                 event: event,
                 body: body,
-                primarySignalID: ranked.reasons.first?.signalID
+                primarySignalID: ranked.primarySignalID
             )
 
         case .closeOrReopenTask(let taskID, let isClosing, let issueReason):
@@ -159,7 +159,7 @@ extension AppContainer {
                 scope: scope,
                 isClosing: isClosing,
                 issueReason: issueReason,
-                primarySignalID: ranked.reasons.first?.signalID
+                primarySignalID: ranked.primarySignalID
             )
 
         case .mergePullRequest(let taskID, let method, let expectedHeadSHA):
@@ -169,7 +169,7 @@ extension AppContainer {
                 scope: scope,
                 method: method,
                 expectedHeadSHA: expectedHeadSHA,
-                primarySignalID: ranked.reasons.first?.signalID
+                primarySignalID: ranked.primarySignalID
             )
 
         case .approveWorkflows(let taskID):
@@ -177,7 +177,7 @@ extension AppContainer {
             await actionCoordinator.approveWorkflows(
                 task: ranked.item,
                 scope: scope,
-                primarySignalID: ranked.reasons.first?.signalID
+                primarySignalID: ranked.primarySignalID
             )
 
         case .undoCloseReopen(let taskID):
@@ -199,7 +199,7 @@ extension AppContainer {
             await actionCoordinator.markNotificationDone(
                 task: ranked.item,
                 scope: scope,
-                primarySignalID: ranked.reasons.first?.signalID
+                primarySignalID: ranked.primarySignalID
             )
 
         case .assignIssueToCopilot(let taskID, let assignment):
@@ -208,7 +208,7 @@ extension AppContainer {
                 task: ranked.item,
                 scope: scope,
                 assignment: assignment,
-                primarySignalID: ranked.reasons.first?.signalID
+                primarySignalID: ranked.primarySignalID
             )
 
         case .startStandaloneCopilotTask(let owner, let repo, let request):
@@ -227,7 +227,7 @@ extension AppContainer {
                 task: ranked.item,
                 scope: scope,
                 until: until,
-                primarySignalID: ranked.reasons.first?.signalID
+                primarySignalID: ranked.primarySignalID
             )
 
         case .unsnoozeTask(let taskID):

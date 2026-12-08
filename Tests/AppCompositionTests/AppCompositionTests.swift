@@ -270,4 +270,87 @@ struct DisplaySnapshotMapperTests {
         #expect(items.map(\.title) == ["Tidy zshrc"])
         #expect(items.map(\.scopeTitle) == ["Personal (abraham)"])
     }
+
+    @Test("DisplaySnapshotMapper formats live, degraded, paused, and unavailable Event Streams with focused PR first")
+    func eventStreamsSnapshotMapping() {
+        let pr1 = ActiveEventStream(
+            id: TaskCanonicalID("pr:acme-org/payments#10"),
+            repositoryFullName: "acme-org/payments",
+            prNumber: 10,
+            title: "Secondary PR",
+            url: URL(string: "https://github.com/acme-org/payments/pull/10")!,
+            subscriptionID: "sub-10",
+            connectionState: .connected,
+            connectedAt: now.addingTimeInterval(-300),
+            expiresAt: now.addingTimeInterval(36_000),
+            isFocusedTask: false
+        )
+        let pr2Focused = ActiveEventStream(
+            id: TaskCanonicalID("pr:acme-org/payments#20"),
+            repositoryFullName: "acme-org/payments",
+            prNumber: 20,
+            title: "Focused PR",
+            url: URL(string: "https://github.com/acme-org/payments/pull/20")!,
+            subscriptionID: "sub-20",
+            connectionState: .connected,
+            connectedAt: now.addingTimeInterval(-120),
+            expiresAt: now.addingTimeInterval(72_000),
+            lastEventAt: now.addingTimeInterval(-90),
+            lastEventType: .pullRequestCheckSuiteStatusChanged,
+            isFocusedTask: true
+        )
+
+        let liveDisplay = mapper.displaySnapshot(
+            from: AppCoreSnapshot(
+                eventStreams: EventStreamsCoreState(
+                    availability: .available,
+                    maxConcurrentStreams: 5,
+                    streams: [pr1, pr2Focused]
+                )
+            ),
+            now: now
+        ).eventStreams
+        #expect(liveDisplay.tone == .live)
+        #expect(liveDisplay.badgeText == "2")
+        #expect(liveDisplay.slotSummary == "2 / 5 active")
+        #expect(liveDisplay.streams.map(\.referenceLabel) == ["acme-org/payments#20", "acme-org/payments#10"])
+        #expect(liveDisplay.streams.first?.isFocusedTask == true)
+        #expect(liveDisplay.streams.first?.statusText.contains("1m ago") == true)
+
+        let previewUnavailable = mapper.displaySnapshot(
+            from: AppCoreSnapshot(
+                eventStreams: EventStreamsCoreState(availability: .previewNotEnabled)
+            ),
+            now: now
+        ).eventStreams
+        #expect(previewUnavailable.tone == .unavailable)
+        #expect(previewUnavailable.badgeText == nil)
+        #expect(previewUnavailable.docsURL == EventStreamsSnapshot.previewDocsURL)
+
+        let disabledByUser = mapper.displaySnapshot(
+            from: AppCoreSnapshot(
+                eventStreams: EventStreamsCoreState(
+                    availability: .disabled,
+                    pauseReason: .disabledByUser
+                )
+            ),
+            now: now
+        ).eventStreams
+        #expect(disabledByUser.tone == .paused)
+        #expect(disabledByUser.canQuickEnable)
+
+        let limitDegraded = mapper.displaySnapshot(
+            from: AppCoreSnapshot(
+                eventStreams: EventStreamsCoreState(
+                    availability: .available,
+                    maxConcurrentStreams: 5,
+                    streams: [pr2Focused],
+                    limitReached: true
+                )
+            ),
+            now: now
+        ).eventStreams
+        #expect(limitDegraded.tone == .warning)
+        #expect(limitDegraded.limitReached)
+    }
 }

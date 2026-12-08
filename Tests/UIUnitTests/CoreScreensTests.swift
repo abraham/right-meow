@@ -182,7 +182,8 @@ struct CoreScreensTests {
 
         #expect(items.contains { $0.itemIdentifier == .flexibleSpace })
         #expect(leadingItems.count == 1)
-        #expect(trailingItems.count == 4)
+        // Trailing items: sync status, always-present Event Streams button, Refresh, Settings, Activity Log.
+        #expect(trailingItems.count == 5)
 
         let midpoint = window.frame.width / 2
         for item in leadingItems {
@@ -191,5 +192,64 @@ struct CoreScreensTests {
         for item in trailingItems {
             #expect(item.frame.minX > midpoint)
         }
+    }
+
+    @Test("AppUIStore commits EventStreamsSnapshot and coordinates popover mutual exclusion and Escape dismissal")
+    @MainActor
+    func eventStreamsStoreAndPopoverState() {
+        let store = AppUIStore { _ in }
+        let streamRow = ActiveEventStreamSnapshot(
+            id: TaskCanonicalID("pr:abraham/right-meow#42"),
+            referenceLabel: "abraham/right-meow#42",
+            title: "Stream PR events live",
+            url: URL(string: "https://github.com/abraham/right-meow/pull/42")!,
+            isFocusedTask: true,
+            tone: .connected,
+            statusText: "Connected · listening",
+            detailTooltip: "5 PR event types · expires in 23h"
+        )
+        let snapshot = EventStreamsSnapshot(
+            tone: .live,
+            badgeText: "1",
+            statusTitle: "Live Event Streams",
+            slotSummary: "1 / 5 active",
+            tooltip: "Streaming live events for 1 pull request",
+            accessibilityLabel: "Live event streams: 1 active",
+            streams: [streamRow],
+            emptyMessage: "No open pull requests."
+        )
+
+        store.commit(
+            AppDisplaySnapshot(
+                auth: .signedIn(AuthenticatedUser(login: "abraham")),
+                activeScope: .personal(ownerLogin: "abraham"),
+                workspaces: [],
+                workspaceState: .initial,
+                actionState: .idle,
+                activityLog: ActivityLogSnapshot(),
+                eventStreams: snapshot
+            )
+        )
+        #expect(store.eventStreams == snapshot)
+        #expect(store.snapshot.eventStreams == snapshot)
+
+        // Popovers are mutually exclusive and Escape dismisses them cleanly.
+        store.toggleWorkspaceSwitcher()
+        #expect(store.isWorkspaceSwitcherPresented)
+        #expect(!store.isEventStreamsPopoverPresented)
+
+        store.toggleEventStreamsPopover()
+        #expect(store.isEventStreamsPopoverPresented)
+        #expect(!store.isWorkspaceSwitcherPresented)
+
+        store.dismissAllOverlays()
+        #expect(!store.isEventStreamsPopoverPresented)
+
+        _ = EventStreamsPopover(
+            snapshot: snapshot,
+            onOpenURL: { _ in },
+            onEnableStreaming: {},
+            onOpenActivityLog: {}
+        )
     }
 }

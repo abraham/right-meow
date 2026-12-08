@@ -221,6 +221,13 @@ struct EventStreamCoordinatorTests {
         #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 1) })
         #expect(await client.deletedSubscriptionIDs.isEmpty)
 
+        // Rotate PR #1 out first so its lastUsedAt stays oldest, keeping PR #2 active at t+5.
+        clock.advance(by: 5)
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 2), makeRankedPR(number: 3)])
+        )
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 2) })
+
         // Rotate to PRs #3 and #4 -> cachedSubscriptions grows to 4 (exceeds cap 3), evicting oldest inactive PR #1.
         clock.advance(by: 10)
         await coordinator.updateTargets(

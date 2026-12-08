@@ -420,7 +420,12 @@ package actor EventStreamCoordinator {
         let inactive =
             cachedSubscriptions
             .filter { !activeIDs.contains($0.key) }
-            .sorted { $0.value.lastUsedAt < $1.value.lastUsedAt }
+            .sorted { lhs, rhs in
+                if lhs.value.lastUsedAt != rhs.value.lastUsedAt {
+                    return lhs.value.lastUsedAt < rhs.value.lastUsedAt
+                }
+                return lhs.key < rhs.key
+            }
 
         let overflow = cachedSubscriptions.count - maxCachedSubscriptions
         guard overflow > 0 else { return }

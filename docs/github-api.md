@@ -306,5 +306,6 @@ All tests inject a deterministic `MockHTTPTransport` with sanitized JSON fixture
 - **GraphQL Query Cost Monitoring:** Measure real GraphQL `rateLimit.cost` across large orgs during dogfooding; if `reviewThreads(first: 20)` inflates cost significantly, move unresolved thread counts to the lazy `FocusedPRDetailQuery`.
 
 ### Change Log
+- **v1.2 (2026-12-08):** Added GitHub Event Streams (`GitHubEventStreamClient`, `HTTPStreamingTransport`, WHATWG `SSEFrameParser`) for live pull request SSE subscriptions (`POST/GET/DELETE /event-subscriptions`, `GET /event-subscriptions/{id}/events`) and targeted single-PR GraphQL refetch (`GitHubSyncClient.fetchPullRequest`).
 - **v1.1 (2026-12-06):** Specified data sources for Copilot delegation pickers: `HEAD:.github/agents` custom-agent discovery in `RepoCopilotCapability`, conditional `GET` workspace repository & branch listing, `custom_agent` support on standalone tasks, and `Auto`-default model picker semantics.
 - **v1 (2026-12-06):** Initial living specification covering `GitHubAPI` module architecture, OAuth Device Flow, batched GraphQL work discovery, conditional REST notifications, Copilot cloud agent endpoints, all v1 write actions, pagination/rate-limit/retry rules, SAML SSO handling, typed errors, and mock-transport test strategy.

@@ -13,6 +13,7 @@ package enum AppContainerFactory {
 
         let executor = GitHubRequestExecutor(
             transport: dependencies.transport,
+            streamingTransport: dependencies.streamingTransport,
             rateLimitTracker: RateLimitTracker(),
             tokenProvider: { try? await tokenStore.loadSession()?.accessToken },
             appVersion: configuration.appVersion,
@@ -32,12 +33,15 @@ package enum AppContainerFactory {
             grantedScopes: { (try? await tokenStore.loadSession())?.scopes ?? [] }
         )
         let actionClient = GitHubActionClient(executor: executor, now: dependencies.now)
+        let eventStreamClient: (any GitHubEventStreamProviding)? =
+            dependencies.streamingTransport != nil ? GitHubEventStreamClient(executor: executor) : nil
 
         return AppContainer(
             configuration: configuration,
             authClient: authClient,
             syncClient: syncClient,
             actionClient: actionClient,
+            eventStreamClient: eventStreamClient,
             cacheStore: dependencies.cacheStore,
             validatorStore: dependencies.validatorStore,
             blobStore: dependencies.blobStore,

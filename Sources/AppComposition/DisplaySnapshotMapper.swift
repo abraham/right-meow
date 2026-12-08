@@ -40,6 +40,15 @@ package struct DisplaySnapshotMapper: Sendable {
             maxEntries: core.activity.maxEntries
         )
 
+        let eventStreams = builder.buildEventStreams(
+            availability: core.eventStreams.availability,
+            pauseReason: core.eventStreams.pauseReason,
+            limitReached: core.eventStreams.limitReached,
+            maxConcurrentStreams: core.eventStreams.maxConcurrentStreams,
+            streams: core.eventStreams.streams,
+            now: now
+        )
+
         let snoozedInputs = core.snoozedTasks.map {
             SnoozedTaskInput(
                 id: $0.canonicalID,
@@ -56,6 +65,7 @@ package struct DisplaySnapshotMapper: Sendable {
             workspaceState: workspaceState,
             actionState: core.action,
             activityLog: activityLog,
+            eventStreams: eventStreams,
             preferences: core.preferences,
             snoozedItems: builder.buildSnoozedItems(snoozedInputs, now: now)
         )

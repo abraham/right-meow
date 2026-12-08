@@ -48,6 +48,12 @@ struct WorkspaceToolbar: ToolbarContent {
         }
         .sharedBackgroundVisibility(.hidden)
 
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+
+        ToolbarItem(placement: .primaryAction) {
+            eventStreamsButton
+        }
+
         if headerWarningCount > 0 {
             ToolbarSpacer(.fixed, placement: .primaryAction)
 
@@ -104,6 +110,70 @@ struct WorkspaceToolbar: ToolbarContent {
             .accessibilityLabel("Toggle Activity Log sidebar")
             .accessibilityHint("Shows or hides recent API requests and user actions")
             .accessibilityIdentifier(UIAccessibilityID.toolbarActivityLog)
+        }
+    }
+
+    private var eventStreamsButton: some View {
+        let streams = store.eventStreams
+        return Button {
+            store.toggleEventStreamsPopover()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: eventStreamsSymbol(for: streams.tone))
+                    .foregroundStyle(eventStreamsColor(for: streams.tone))
+                if let badgeText = streams.badgeText {
+                    Text(badgeText)
+                        .font(Typography.counterMono)
+                        .contentTransition(.numericText())
+                }
+            }
+        }
+        .popover(
+            isPresented: Binding(
+                get: { store.isEventStreamsPopoverPresented },
+                set: { store.setEventStreamsPopoverPresented($0) }
+            ),
+            arrowEdge: .bottom
+        ) {
+            EventStreamsPopover(
+                snapshot: streams,
+                onOpenURL: { url in
+                    store.setEventStreamsPopoverPresented(false)
+                    store.send(.openExternalURL(url))
+                },
+                onEnableStreaming: {
+                    var updated = store.preferences
+                    updated.liveEventStreamingEnabled = true
+                    store.send(.updatePreferences(updated))
+                },
+                onOpenActivityLog: {
+                    store.setEventStreamsPopoverPresented(false)
+                    if !store.isActivitySidebarVisible {
+                        store.send(.toggleSidebar)
+                    }
+                }
+            )
+        }
+        .help(streams.tooltip)
+        .accessibilityLabel(streams.accessibilityLabel)
+        .accessibilityHint("Shows active GitHub Event Streams and live streaming status")
+        .accessibilityIdentifier(UIAccessibilityID.toolbarEventStreams)
+    }
+
+    private func eventStreamsSymbol(for tone: EventStreamIndicatorTone) -> String {
+        switch tone {
+        case .live, .warning, .idle:
+            "dot.radiowaves.left.and.right"
+        case .paused, .unavailable:
+            "antenna.radiowaves.left.and.right.slash"
+        }
+    }
+
+    private func eventStreamsColor(for tone: EventStreamIndicatorTone) -> Color {
+        switch tone {
+        case .live: Theme.success
+        case .warning: Theme.warning
+        case .idle, .paused, .unavailable: .secondary
         }
     }
 

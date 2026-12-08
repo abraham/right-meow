@@ -351,6 +351,26 @@ package struct SettingsView: View {
                 }
 
                 Toggle(
+                    "Stream live PR events (GitHub Preview)",
+                    isOn: Binding(
+                        get: { prefs.liveEventStreamingEnabled },
+                        set: { val in
+                            var updated = prefs
+                            updated.liveEventStreamingEnabled = val
+                            store.send(.updatePreferences(updated))
+                        }
+                    )
+                )
+                LabeledContent("Event Streams status", value: store.eventStreams.statusTitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(
+                    "Watches up to 5 open pull requests in the active workspace for reviews, checks, conflicts, and state changes over SSE."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+                Toggle(
                     "Expressive snappy animations (~150–190 ms springs)",
                     isOn: Binding(
                         get: { prefs.animationsEnabled },

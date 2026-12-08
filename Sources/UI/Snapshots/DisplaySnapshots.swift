@@ -303,6 +303,108 @@ package struct SnoozedTaskInput: Equatable, Sendable {
     }
 }
 
+package enum EventStreamIndicatorTone: Equatable, Sendable {
+    case live
+    case warning
+    case idle
+    case paused
+    case unavailable
+}
+
+package enum ActiveEventStreamTone: Equatable, Sendable {
+    case connected
+    case warning
+    case error
+    case paused
+}
+
+package struct ActiveEventStreamSnapshot: Identifiable, Equatable, Sendable {
+    package let id: TaskCanonicalID
+    package let referenceLabel: String
+    package let title: String
+    package let url: URL
+    package let isFocusedTask: Bool
+    package let tone: ActiveEventStreamTone
+    package let statusText: String
+    package let detailTooltip: String
+
+    package init(
+        id: TaskCanonicalID,
+        referenceLabel: String,
+        title: String,
+        url: URL,
+        isFocusedTask: Bool,
+        tone: ActiveEventStreamTone,
+        statusText: String,
+        detailTooltip: String
+    ) {
+        self.id = id
+        self.referenceLabel = referenceLabel
+        self.title = title
+        self.url = url
+        self.isFocusedTask = isFocusedTask
+        self.tone = tone
+        self.statusText = statusText
+        self.detailTooltip = detailTooltip
+    }
+}
+
+package struct EventStreamsSnapshot: Equatable, Sendable {
+    package static let previewDocsURL = URL(string: "https://gh.io/event-streams-docs")!
+
+    package let tone: EventStreamIndicatorTone
+    package let badgeText: String?
+    package let statusTitle: String
+    package let slotSummary: String?
+    package let tooltip: String
+    package let accessibilityLabel: String
+    package let streams: [ActiveEventStreamSnapshot]
+    package let emptyMessage: String
+    package let limitReached: Bool
+    package let canQuickEnable: Bool
+    package let docsURL: URL?
+
+    package static let initial = Self(
+        tone: .idle,
+        badgeText: nil,
+        statusTitle: "Event Streams",
+        slotSummary: nil,
+        tooltip: "GitHub Event Streams status",
+        accessibilityLabel: "GitHub Event Streams",
+        streams: [],
+        emptyMessage: "No open pull requests in this workspace to stream.",
+        limitReached: false,
+        canQuickEnable: false,
+        docsURL: nil
+    )
+
+    package init(
+        tone: EventStreamIndicatorTone,
+        badgeText: String?,
+        statusTitle: String,
+        slotSummary: String?,
+        tooltip: String,
+        accessibilityLabel: String,
+        streams: [ActiveEventStreamSnapshot],
+        emptyMessage: String,
+        limitReached: Bool = false,
+        canQuickEnable: Bool = false,
+        docsURL: URL? = nil
+    ) {
+        self.tone = tone
+        self.badgeText = badgeText
+        self.statusTitle = statusTitle
+        self.slotSummary = slotSummary
+        self.tooltip = tooltip
+        self.accessibilityLabel = accessibilityLabel
+        self.streams = streams
+        self.emptyMessage = emptyMessage
+        self.limitReached = limitReached
+        self.canQuickEnable = canQuickEnable
+        self.docsURL = docsURL
+    }
+}
+
 package struct AppDisplaySnapshot: Equatable, Sendable {
     package let auth: AuthState
     package let activeScope: WorkspaceScope?
@@ -310,6 +412,7 @@ package struct AppDisplaySnapshot: Equatable, Sendable {
     package let workspaceState: AsyncState<FocusQueueSnapshot, UIErrorDisplay>
     package let actionState: ActionState
     package let activityLog: ActivityLogSnapshot
+    package let eventStreams: EventStreamsSnapshot
     package let preferences: AppPreferences
     package let snoozedItems: [SnoozedItemDisplay]
 
@@ -320,6 +423,7 @@ package struct AppDisplaySnapshot: Equatable, Sendable {
         workspaceState: .initial,
         actionState: .idle,
         activityLog: ActivityLogSnapshot(),
+        eventStreams: .initial,
         preferences: .default,
         snoozedItems: []
     )
@@ -331,6 +435,7 @@ package struct AppDisplaySnapshot: Equatable, Sendable {
         workspaceState: AsyncState<FocusQueueSnapshot, UIErrorDisplay>,
         actionState: ActionState,
         activityLog: ActivityLogSnapshot,
+        eventStreams: EventStreamsSnapshot = .initial,
         preferences: AppPreferences = .default,
         snoozedItems: [SnoozedItemDisplay] = []
     ) {
@@ -340,6 +445,7 @@ package struct AppDisplaySnapshot: Equatable, Sendable {
         self.workspaceState = workspaceState
         self.actionState = actionState
         self.activityLog = activityLog
+        self.eventStreams = eventStreams
         self.preferences = preferences
         self.snoozedItems = snoozedItems
     }

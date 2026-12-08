@@ -57,6 +57,7 @@ package final class AppUIStore {
     package private(set) var actionState: ActionState = .idle
     package private(set) var activityLog: ActivityLogSnapshot = ActivityLogSnapshot()
     package private(set) var isActivitySidebarVisible: Bool = false
+    package private(set) var eventStreams: EventStreamsSnapshot = .initial
     package private(set) var preferences: AppPreferences = .default
     package private(set) var activeActionOverlay: ActiveActionOverlay?
     package private(set) var startupFailure: StartupFailureDisplay?
@@ -64,6 +65,7 @@ package final class AppUIStore {
 
     package private(set) var dismissedWarningSignature: String?
     package private(set) var isWorkspaceSwitcherPresented: Bool = false
+    package private(set) var isEventStreamsPopoverPresented: Bool = false
     package private(set) var didRecentlyCopyDeviceCode: Bool = false
 
     // Screens 9–12 transient overlay state
@@ -105,6 +107,7 @@ package final class AppUIStore {
             workspaceState: workspaceState,
             actionState: actionState,
             activityLog: activityLog,
+            eventStreams: eventStreams,
             preferences: preferences,
             snoozedItems: snoozedItems
         )
@@ -163,6 +166,9 @@ package final class AppUIStore {
         }
         if isActivitySidebarVisible != newSnapshot.activityLog.isVisible {
             isActivitySidebarVisible = newSnapshot.activityLog.isVisible
+        }
+        if eventStreams != newSnapshot.eventStreams {
+            eventStreams = newSnapshot.eventStreams
         }
         if preferences != newSnapshot.preferences {
             preferences = newSnapshot.preferences
@@ -225,11 +231,25 @@ package final class AppUIStore {
     }
 
     package func toggleWorkspaceSwitcher() {
-        isWorkspaceSwitcherPresented.toggle()
+        setWorkspaceSwitcherPresented(!isWorkspaceSwitcherPresented)
     }
 
     package func setWorkspaceSwitcherPresented(_ presented: Bool) {
+        if presented {
+            isEventStreamsPopoverPresented = false
+        }
         isWorkspaceSwitcherPresented = presented
+    }
+
+    package func toggleEventStreamsPopover() {
+        setEventStreamsPopoverPresented(!isEventStreamsPopoverPresented)
+    }
+
+    package func setEventStreamsPopoverPresented(_ presented: Bool) {
+        if presented {
+            isWorkspaceSwitcherPresented = false
+        }
+        isEventStreamsPopoverPresented = presented
     }
 
     package func setSnoozePopoverPresented(_ presented: Bool) {
@@ -279,6 +299,7 @@ package final class AppUIStore {
         closeMergeConfirmation()
         closeCopilotDelegation()
         isWorkspaceSwitcherPresented = false
+        isEventStreamsPopoverPresented = false
         isSnoozePopoverPresented = false
         isScoreBreakdownPresented = false
         isManageSnoozedPresented = false

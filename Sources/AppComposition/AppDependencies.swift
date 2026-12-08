@@ -17,6 +17,7 @@ package struct AppDependencies: Sendable {
 
     package let configuration: AppConfiguration
     package let transport: any HTTPTransport
+    package let streamingTransport: (any HTTPStreamingTransport)?
     package let cacheStore: any GitHubCacheStore
     package let validatorStore: any HTTPValidatorStore
     package let blobStore: any ArtifactBlobStore
@@ -36,6 +37,7 @@ package struct AppDependencies: Sendable {
     package init(
         configuration: AppConfiguration,
         transport: any HTTPTransport,
+        streamingTransport: (any HTTPStreamingTransport)? = nil,
         cacheStore: any GitHubCacheStore,
         validatorStore: any HTTPValidatorStore,
         blobStore: any ArtifactBlobStore,
@@ -52,6 +54,7 @@ package struct AppDependencies: Sendable {
     ) {
         self.configuration = configuration
         self.transport = transport
+        self.streamingTransport = streamingTransport ?? (transport as? any HTTPStreamingTransport)
         self.cacheStore = cacheStore
         self.validatorStore = validatorStore
         self.blobStore = blobStore

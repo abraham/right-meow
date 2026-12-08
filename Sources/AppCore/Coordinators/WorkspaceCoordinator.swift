@@ -31,6 +31,7 @@ package actor WorkspaceCoordinator {
     var observer: Observer
 
     var state = WorkspaceCoreState()
+    var hasActiveCopilotSessionInScope = false
     var currentUserLogin: String?
     var skippedIDs: Set<TaskCanonicalID> = []
     var epoch: UInt64 = 0
@@ -103,6 +104,7 @@ package actor WorkspaceCoordinator {
         cancelAllWork()
         currentUserLogin = nil
         skippedIDs.removeAll()
+        hasActiveCopilotSessionInScope = false
         focusedPRDetails = nil
         focusedTaskDetail = nil
         focusedDetailTaskID = nil
@@ -134,6 +136,7 @@ package actor WorkspaceCoordinator {
         let capturedEpoch = epoch
         syncTask?.cancel()
         enrichmentTask?.cancel()
+        hasActiveCopilotSessionInScope = false
         focusedPRDetails = nil
         focusedTaskDetail = nil
         focusedDetailTaskID = nil
@@ -143,15 +146,16 @@ package actor WorkspaceCoordinator {
             workspaces ?? (state.workspaces.isEmpty ? [WorkspaceSummary(scope: scope)] : state.workspaces)
 
         // 1. Immediate SWR read from local SQLite cache (< 10 ms).
-        let cachedLoadState = await loadCachedStateForSWR(
+        let cached = await loadCachedStateForSWR(
             scope: scope,
             currentUserLogin: currentUserLogin,
             isRefreshing: true
         )
+        hasActiveCopilotSessionInScope = cached.hasActiveCopilotSession
         state = WorkspaceCoreState(
             activeScope: scope,
             workspaces: resolvedWorkspaces,
-            loadState: cachedLoadState,
+            loadState: cached.loadState,
             focusedDetail: nil
         )
         await observer(state)
@@ -231,18 +235,19 @@ package actor WorkspaceCoordinator {
             existingRefreshing = false
         }
 
-        let newLoadState = await buildRankedLoadState(
+        let updated = await buildRankedLoadState(
             scope: scope,
             currentUserLogin: login,
             isRefreshing: existingRefreshing,
             isFromCache: true,
             trigger: trigger
         )
+        hasActiveCopilotSessionInScope = updated.hasActiveCopilotSession
         state = WorkspaceCoreState(
             activeScope: scope,
             workspaces: state.workspaces,
-            loadState: newLoadState,
-            focusedDetail: currentFocusedDetail(for: newLoadState)
+            loadState: updated.loadState,
+            focusedDetail: currentFocusedDetail(for: updated.loadState)
         )
         await observer(state)
         scheduleFocusedEnrichmentIfNeeded(for: state.loadState, expectedEpoch: epoch)
@@ -250,10 +255,7 @@ package actor WorkspaceCoordinator {
 
     package func hasActiveCopilotSession() async -> Bool {
         assertNotMainThread()
-        guard case .success(let queue, _) = state.loadState else { return false }
-        return queue.rankedTasks.contains {
-            $0.item.copilotState == .queued || $0.item.copilotState == .inProgress
-        }
+        return hasActiveCopilotSessionInScope
     }
 
     package func earliestSnoozeWakeDate() async -> Date? {

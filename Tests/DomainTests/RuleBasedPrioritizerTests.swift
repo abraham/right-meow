@@ -836,4 +836,117 @@ struct RuleBasedPrioritizerTests {
         #expect(byID[pendingDraft.canonicalID]?.components.contains { $0.signalID == "mod.draft_pr" } == true)
         #expect(byID[inProgressCopilotDraft.canonicalID]?.components.contains { $0.signalID == "mod.draft_pr" } == true)
     }
+
+    @Test(
+        "Unresolved review threads score authored PRs without double-counting changes_requested, and block ready_to_merge"
+    )
+    func unresolvedReviewThreadsScoreAndGateReadyToMerge() async {
+        func makePRWithThreads(
+            number: Int,
+            reviewDecision: SignalAvailability<ReviewDecision>,
+            unresolvedThreads: SignalAvailability<Bool>,
+            isDraft: Bool = false
+        ) -> TaskItem {
+            TaskItem(
+                canonicalID: TaskCanonicalID("pr:abraham/right-meow#\(number)"),
+                repoOwner: "abraham",
+                repoName: "right-meow",
+                kind: .pullRequest,
+                number: number,
+                title: "PR #\(number)",
+                url: URL(string: "https://github.com/abraham/right-meow/pull/\(number)")!,
+                authorLogin: "abraham",
+                sources: [.authoredPR],
+                updatedAt: now.addingTimeInterval(-600),
+                lastHumanActivityAt: now.addingTimeInterval(-600),
+                prHealth: PRHealth(
+                    isDraft: isDraft,
+                    mergeableState: .known(.clean),
+                    checksState: .known(.passing),
+                    reviewDecision: reviewDecision,
+                    hasUnresolvedReviewThreads: unresolvedThreads
+                )
+            )
+        }
+
+        let unresolvedApproved = makePRWithThreads(
+            number: 1, reviewDecision: .known(.approved), unresolvedThreads: .known(true))
+        let changesRequestedWithThreads = makePRWithThreads(
+            number: 2, reviewDecision: .known(.changesRequested), unresolvedThreads: .known(true))
+        let cleanApproved = makePRWithThreads(
+            number: 3, reviewDecision: .known(.approved), unresolvedThreads: .known(false))
+        let draftWithThreads = makePRWithThreads(
+            number: 4, reviewDecision: .unknown(reason: "none"), unresolvedThreads: .known(true), isDraft: true)
+
+        let ranked = await Task.detached {
+            self.prioritizer.rank(
+                items: [cleanApproved, unresolvedApproved, changesRequestedWithThreads, draftWithThreads],
+                context: self.context(),
+                policy: .balanced
+            )
+        }.value
+        let byID = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0) })
+
+        // Approved PR with unresolved threads scores pr.authored.unresolved_threads (+72), not ready_to_merge.
+        #expect(byID[unresolvedApproved.canonicalID]?.primarySignalID == "pr.authored.unresolved_threads")
+        #expect(
+            byID[unresolvedApproved.canonicalID]?.components.contains { $0.signalID == "pr.authored.ready_to_merge" }
+                == false)
+        #expect(byID[unresolvedApproved.canonicalID]?.reasons.first?.badgeText == "Unresolved comments")
+
+        // Changes requested does not double-count unresolved threads.
+        #expect(byID[changesRequestedWithThreads.canonicalID]?.primarySignalID == "pr.authored.changes_requested")
+        #expect(
+            byID[changesRequestedWithThreads.canonicalID]?.components.contains {
+                $0.signalID == "pr.authored.unresolved_threads"
+            } == false)
+
+        // Clean approved PR gets ready_to_merge (+62), ranked below unresolved threads (+72).
+        #expect(byID[cleanApproved.canonicalID]?.primarySignalID == "pr.authored.ready_to_merge")
+        #expect(byID[unresolvedApproved.canonicalID]!.finalScore > byID[cleanApproved.canonicalID]!.finalScore)
+
+        // Draft PR with unresolved threads does not claim "Draft CI passing".
+        #expect(
+            byID[draftWithThreads.canonicalID]?.components.contains { $0.signalID == "pr.draft.ready_for_review" }
+                == false)
+    }
+
+    @Test(
+        "RankingContext.recentlyExpiredSnoozeDates awards mod.snooze_woke within 2h and RankedTask.primarySignalID excludes modifiers"
+    )
+    func contextSnoozeWakeAndTruePrimarySignalID() async {
+        let recentlyWoken = makeIssue(
+            number: 1,
+            sources: [.unreadNotification(reason: .subscribed)],
+            workflow: WorkflowMetadata(labels: ["security"])
+        )
+        let longExpired = makeIssue(number: 2, sources: [.assignedIssue])
+        let quietAuthored = makePR(number: 3)
+
+        let ctx = RankingContext(
+            currentUserLogin: "abraham",
+            scope: personalScope,
+            now: now,
+            recentlyExpiredSnoozeDates: [
+                recentlyWoken.canonicalID: now.addingTimeInterval(-600),
+                longExpired.canonicalID: now.addingTimeInterval(-10_800),
+            ]
+        )
+
+        let ranked = await Task.detached {
+            self.prioritizer.rank(items: [recentlyWoken, longExpired, quietAuthored], context: ctx, policy: .balanced)
+        }.value
+        let byID = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0) })
+
+        // Recently expired snooze gets +15 via RankingContext; expired > 2h does not.
+        #expect(byID[recentlyWoken.canonicalID]?.components.first { $0.signalID == "mod.snooze_woke" }?.delta == 15)
+        #expect(byID[longExpired.canonicalID]?.components.contains { $0.signalID == "mod.snooze_woke" } == false)
+
+        // Security modifier (+25) outranks subscribed notification (+15) in reasons, yet primarySignalID stays the primary signal.
+        #expect(byID[recentlyWoken.canonicalID]?.reasons.first?.signalID == "mod.security_or_bounty")
+        #expect(byID[recentlyWoken.canonicalID]?.primarySignalID == "notif.unread.subscribed")
+
+        // Fallback task with no primary signal reports primarySignalID == nil.
+        #expect(byID[quietAuthored.canonicalID]?.primarySignalID == nil)
+    }
 }

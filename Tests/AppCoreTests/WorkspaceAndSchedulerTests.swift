@@ -328,6 +328,12 @@ struct WorkspaceAndSchedulerTests {
             func allActiveSnoozes(now: Date) async throws -> [SnoozedTask] {
                 try await base.allActiveSnoozes(now: now)
             }
+            func recentlyExpiredSnoozes(scope: WorkspaceScope, within window: TimeInterval, now: Date) async throws
+                -> [SnoozedTask]
+            {
+                if failReads { throw CocoaError(.fileReadCorruptFile) }
+                return try await base.recentlyExpiredSnoozes(scope: scope, within: window, now: now)
+            }
             func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date, now: Date)
                 async throws
             {
@@ -338,6 +344,9 @@ struct WorkspaceAndSchedulerTests {
             }
             func recordRankingDiagnostic(signalID: String, event: DiagnosticEvent, now: Date) async throws {
                 try await base.recordRankingDiagnostic(signalID: signalID, event: event, now: now)
+            }
+            func rankingDiagnostics() async throws -> [RankingDiagnosticRecord] {
+                try await base.rankingDiagnostics()
             }
         }
         actor ActivityCollector {
@@ -970,6 +979,91 @@ struct WorkspaceAndSchedulerTests {
         await coordinator.refresh(trigger: .manual)
         await coordinator.waitForActiveSync()
         #expect(await coordinator.hasActiveCopilotSession() == false)
+
+        await prefs.resetToDefaults()
+    }
+
+    @Test(
+        "WorkspaceCoordinator wires recently expired snooze wake bumps and records shownAsTop and skipped diagnostics with primarySignalID"
+    )
+    func snoozeWakeBumpAndRankingDiagnosticsEndToEnd() async throws {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let clock = TestClock(start)
+        let scope = WorkspaceScope.personal(ownerLogin: "abraham")
+        let cache = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.diag.\(UUID().uuidString)")
+        await prefs.resetToDefaults()
+
+        // Issue #1 has a security label (+25) over subscribed notification (+15), so reasons.first is the modifier
+        // while primarySignalID is "notif.unread.subscribed". Issue #2 is a plain assigned issue (+50).
+        let securityNotif = TaskItem(
+            canonicalID: TaskCanonicalID("issue:abraham/right-meow#1"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: .issue,
+            number: 1,
+            title: "Security thread",
+            url: URL(string: "https://github.com/abraham/right-meow/issues/1")!,
+            authorLogin: "sara",
+            sources: [.unreadNotification(reason: .subscribed)],
+            updatedAt: start,
+            lastHumanActivityAt: start,
+            workflow: WorkflowMetadata(labels: ["security"]),
+            notificationThreadID: "t-1"
+        )
+        let assignedIssue = makeTask(number: 2, title: "Assigned issue", sources: [.assignedIssue], now: start)
+
+        let syncClient = StubGitHubSyncClient(
+            workHandler: { _, _ in WorkspaceWorkBatch(assignedIssues: [assignedIssue]) },
+            notificationsHandler: { _ in .modified(PaginatedItems(items: [securityNotif]), validator: nil) }
+        )
+        let coordinator = WorkspaceCoordinator(
+            syncClient: syncClient,
+            cacheStore: cache,
+            validatorStore: cache,
+            userStateStore: userDB,
+            preferencesStore: prefs,
+            now: { clock.now() }
+        )
+
+        // Snooze #1 until start + 60s.
+        try await userDB.snooze(
+            canonicalID: securityNotif.canonicalID,
+            scope: scope,
+            title: securityNotif.title,
+            until: start.addingTimeInterval(60),
+            now: start
+        )
+
+        await coordinator.selectWorkspace(scope, currentUserLogin: "abraham")
+        await coordinator.waitForActiveSync()
+
+        // While #1 is snoozed, #2 is top; passive refresh keeping #2 top must not double-count shownAsTop.
+        await coordinator.refresh(trigger: .background)
+        await coordinator.waitForActiveSync()
+        var diagnostics = Dictionary(
+            uniqueKeysWithValues: try await userDB.rankingDiagnostics().map { ($0.signalID, $0) })
+        #expect(diagnostics["issue.assigned"]?.shownAsTop == 1)
+
+        // Advance past snooze expiry (+120s, within 2h wake window): #1 wakes with +15 mod.snooze_woke
+        // (15 + 25 + 15 + freshness = 70 > assignedIssue's 50 + 15 = 65) and takes #1!
+        clock.advance(by: 120)
+        await coordinator.rerankLocally(trigger: .postAction)
+        if case .success(let queue, _) = await coordinator.currentState().loadState {
+            let top = try #require(queue.focusedTask)
+            #expect(top.id == securityNotif.canonicalID)
+            #expect(top.components.first { $0.signalID == "mod.snooze_woke" }?.delta == 15)
+        } else {
+            Issue.record("Expected .success after snooze wake")
+        }
+
+        // Skipping #1 records .skipped under its true primarySignalID ("notif.unread.subscribed"), not the security modifier.
+        await coordinator.skipFocusedTask()
+        diagnostics = Dictionary(uniqueKeysWithValues: try await userDB.rankingDiagnostics().map { ($0.signalID, $0) })
+        #expect(diagnostics["notif.unread.subscribed"]?.shownAsTop == 1)
+        #expect(diagnostics["notif.unread.subscribed"]?.skippedCount == 1)
+        #expect(diagnostics["mod.security_or_bounty"] == nil)
 
         await prefs.resetToDefaults()
     }

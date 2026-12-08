@@ -144,9 +144,8 @@ package struct TaskItem: Identifiable, Equatable, Sendable {
     package let issueMetadata: IssueMetadata?
     package let copilotState: CopilotSessionState?
     package let linkedPRNumber: Int?
-    package let linkedIssueNumber: Int?
     package let notificationThreadID: String?
-    package let snoozeExpiredAt: Date? // non-nil if recently woken from a local snooze
+    package let snoozeExpiredAt: Date? // optional explicit override; production passes expired snoozes via RankingContext
 }
 ```
 
@@ -169,6 +168,7 @@ package struct RankingReason: Equatable, Sendable {
 package struct RankedTask: Identifiable, Equatable, Sendable {
     package var id: TaskCanonicalID { item.canonicalID }
     package let item: TaskItem
+    package let primarySignalID: String?
     package let deterministicScore: Double
     package let finalScore: Double
     package let components: [ScoreComponent]
@@ -229,7 +229,7 @@ Before scoring, candidates must pass hard invariants:
 2. **Local Deferrals (`Storage`):**
    - Exclude items with an active snooze (`snoozedUntil > context.now`).
    - Exclude items skipped in the current session (`skippedIDs.contains(item.canonicalID)`).
-   - *Recently woken snoozes:* If `snoozedUntil <= context.now` and within the wake window (e.g., 2 hours), include the item and set `snoozeExpiredAt` so it receives a trust-preserving wake bump.
+   - *Recently woken snoozes:* If `snoozedUntil <= context.now` and within the 2-hour wake window (`RankingContext.defaultSnoozeWakeWindow`), `WorkspaceCoordinator` passes expiration timestamps via `RankingContext.recentlyExpiredSnoozeDates` so the item receives a trust-preserving `mod.snooze_woke` wake bump.
 3. **Actionability Gate (Drop Non-Actionable Items):**
    - Drop closed/merged issues and PRs **unless** they have an unread notification explicitly requiring attention (e.g., failed post-merge CI or unread direct `@mention`). When a closed item *is* surfaced via an unread notification, the Focus Card exposes `[ Reopen Issue ]` / `[ Reopen PR ]`; additionally, closing an open item triggers a brief Undo/Reopen toast ([design.md](./design.md) Screen 10) so accidental closes can be reversed immediately.
    - Drop Copilot cloud agent sessions in `.queued`, `.inProgress`, or `.cancelled` states (unless the linked PR itself has an independent user blocker, in which case the PR remains eligible without a Copilot-action signal).
@@ -258,6 +258,7 @@ score = primarySignalScore
 | `pr.authored.ci_failing` | Authored/assigned open PR has `.failing` checks | **+85** | PR Blocker | `2 checks failing` |
 | `pr.authored.changes_requested` | Authored/assigned open PR has `.changesRequested` | **+80** | PR Blocker | `Changes requested` |
 | `pr.review_requested.direct` | User directly requested as reviewer on open non-draft PR | **+75** | Review | `Review requested` |
+| `pr.authored.unresolved_threads` | Authored/assigned open PR has unresolved review comments (`hasUnresolvedReviewThreads == .known(true)`) without `.changesRequested` | **+72** | PR Blocker | `Unresolved comments` |
 | `copilot.completed_review` | Copilot session `completed` (unreviewed/unread) | **+70** | Copilot | `Copilot ready for review` |
 | `copilot.failed` | Copilot session `failed` or `timed_out` | **+68** | Copilot | `Copilot task failed` |
 | `mention.direct` | Direct `@mention` of user (human author, not self) | **+65** | Mention | `Direct mention` |

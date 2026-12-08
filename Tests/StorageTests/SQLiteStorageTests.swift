@@ -937,4 +937,49 @@ struct SQLiteStorageTests {
         )
         #expect(try await db.loadWorkspaceSnapshot(scope: scope).items.isEmpty)
     }
+
+    @Test("UserStateDatabase queries recently expired snoozes within window and reads back ranking diagnostics")
+    func recentlyExpiredSnoozesAndRankingDiagnostics() async throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let scope = WorkspaceScope.personal(ownerLogin: "abraham")
+        let otherScope = WorkspaceScope.organization(login: "acme-org")
+        let db = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+
+        let activeID = TaskCanonicalID("issue:abraham/right-meow#1")
+        let recentID = TaskCanonicalID("issue:abraham/right-meow#2")
+        let staleID = TaskCanonicalID("issue:abraham/right-meow#3")
+        let otherScopeID = TaskCanonicalID("issue:acme-org/api#4")
+
+        try await db.snooze(
+            canonicalID: activeID, scope: scope, title: "Still snoozed",
+            until: now.addingTimeInterval(600), now: now.addingTimeInterval(-3_600))
+        try await db.snooze(
+            canonicalID: recentID, scope: scope, title: "Recently woke",
+            until: now.addingTimeInterval(-300), now: now.addingTimeInterval(-3_600))
+        try await db.snooze(
+            canonicalID: staleID, scope: scope, title: "Expired long ago",
+            until: now.addingTimeInterval(-10_800), now: now.addingTimeInterval(-14_400))
+        try await db.snooze(
+            canonicalID: otherScopeID, scope: otherScope, title: "Other scope woke",
+            until: now.addingTimeInterval(-300), now: now.addingTimeInterval(-3_600))
+
+        let expired = try await db.recentlyExpiredSnoozes(scope: scope, within: 7_200, now: now)
+        #expect(expired.map(\.canonicalID) == [recentID])
+
+        try await db.recordRankingDiagnostic(signalID: "issue.assigned", event: .shownAsTop, now: now)
+        try await db.recordRankingDiagnostic(signalID: "issue.assigned", event: .shownAsTop, now: now)
+        try await db.recordRankingDiagnostic(signalID: "issue.assigned", event: .skipped, now: now)
+        try await db.recordRankingDiagnostic(signalID: "pr.authored.ci_failing", event: .acted, now: now)
+        try await db.recordRankingDiagnostic(signalID: "pr.authored.ci_failing", event: .snoozed, now: now)
+
+        let diagnostics = try await db.rankingDiagnostics()
+        #expect(diagnostics.count == 2)
+        #expect(diagnostics[0].signalID == "issue.assigned")
+        #expect(diagnostics[0].shownAsTop == 2)
+        #expect(diagnostics[0].skippedCount == 1)
+        #expect(diagnostics[0].actedCount == 0)
+        #expect(diagnostics[1].signalID == "pr.authored.ci_failing")
+        #expect(diagnostics[1].actedCount == 1)
+        #expect(diagnostics[1].snoozedCount == 1)
+    }
 }

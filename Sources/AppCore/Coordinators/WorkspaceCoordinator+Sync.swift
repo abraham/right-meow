@@ -98,6 +98,7 @@ extension WorkspaceCoordinator {
             loadState: updated.loadState,
             focusedDetail: currentFocusedDetail(for: updated.loadState)
         )
+        await recordShownAsTopIfChanged(for: updated.loadState)
         await observer(state)
         scheduleFocusedEnrichmentIfNeeded(for: updated.loadState, expectedEpoch: capturedEpoch)
     }

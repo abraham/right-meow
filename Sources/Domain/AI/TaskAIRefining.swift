@@ -112,6 +112,7 @@ package enum TaskAIRefinementGuardrails {
             )
             return RankedTask(
                 item: task.item,
+                primarySignalID: task.primarySignalID,
                 deterministicScore: task.deterministicScore,
                 finalScore: task.deterministicScore + clamped,
                 components: components,

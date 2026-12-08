@@ -34,6 +34,31 @@ package enum DiagnosticEvent: String, Sendable {
     case snoozed
 }
 
+package struct RankingDiagnosticRecord: Equatable, Sendable {
+    package let signalID: String
+    package let shownAsTop: Int
+    package let actedCount: Int
+    package let skippedCount: Int
+    package let snoozedCount: Int
+    package let updatedAt: Date
+
+    package init(
+        signalID: String,
+        shownAsTop: Int,
+        actedCount: Int,
+        skippedCount: Int,
+        snoozedCount: Int,
+        updatedAt: Date
+    ) {
+        self.signalID = signalID
+        self.shownAsTop = shownAsTop
+        self.actedCount = actedCount
+        self.skippedCount = skippedCount
+        self.snoozedCount = snoozedCount
+        self.updatedAt = updatedAt
+    }
+}
+
 /// Identifies one cached sync slice (`entity_sources`, `source_sync_state`, `http_validators`).
 /// Raw values are persisted in SQLite and must not change.
 package enum SourceKind: String, CaseIterable, Equatable, Sendable {
@@ -219,9 +244,12 @@ package protocol ArtifactBlobStore: Sendable {
 package protocol UserStateStore: Sendable {
     func activeSnoozes(scope: WorkspaceScope, now: Date) async throws -> [SnoozedTask]
     func allActiveSnoozes(now: Date) async throws -> [SnoozedTask]
+    func recentlyExpiredSnoozes(scope: WorkspaceScope, within window: TimeInterval, now: Date) async throws
+        -> [SnoozedTask]
     func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date, now: Date) async throws
     func unsnooze(canonicalID: TaskCanonicalID) async throws
     func recordRankingDiagnostic(signalID: String, event: DiagnosticEvent, now: Date) async throws
+    func rankingDiagnostics() async throws -> [RankingDiagnosticRecord]
 }
 
 package protocol ActivityLogStore: Sendable {

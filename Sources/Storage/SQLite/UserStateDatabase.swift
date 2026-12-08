@@ -129,6 +129,28 @@ package final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendabl
         }
     }
 
+    package func recentlyExpiredSnoozes(scope: WorkspaceScope, within window: TimeInterval, now: Date) async throws
+        -> [SnoozedTask]
+    {
+        assertNotMainThread()
+        let scopeKey = scope.scopeKey
+        let nowEpoch = now.timeIntervalSince1970
+        let earliestEpoch = nowEpoch - max(window, 0)
+        return try await writer.read { db in
+            let rows = try Row.fetchAll(
+                db,
+                sql: """
+                        SELECT canonical_id, scope_key, task_title, snoozed_at, snoozed_until, woken_at
+                        FROM snoozed_tasks
+                        WHERE scope_key = ? AND snoozed_until <= ? AND snoozed_until >= ?
+                        ORDER BY snoozed_until DESC
+                    """,
+                arguments: [scopeKey, nowEpoch, earliestEpoch]
+            )
+            return rows.compactMap(Self.decodeSnoozedTask)
+        }
+    }
+
     package func snooze(
         canonicalID: TaskCanonicalID,
         scope: WorkspaceScope,
@@ -190,6 +212,35 @@ package final class UserStateDatabase: UserStateStore, ActivityLogStore, Sendabl
                     """,
                 arguments: [signalID, now.timeIntervalSince1970]
             )
+        }
+    }
+
+    package func rankingDiagnostics() async throws -> [RankingDiagnosticRecord] {
+        assertNotMainThread()
+        return try await writer.read { db in
+            let rows = try Row.fetchAll(
+                db,
+                sql: """
+                        SELECT signal_id, shown_as_top, acted_count, skipped_count, snoozed_count, updated_at
+                        FROM ranking_diagnostics
+                        ORDER BY signal_id ASC
+                    """
+            )
+            return rows.compactMap { row in
+                guard let signalID: String = row["signal_id"],
+                    let updatedAt: Double = row["updated_at"]
+                else {
+                    return nil
+                }
+                return RankingDiagnosticRecord(
+                    signalID: signalID,
+                    shownAsTop: row["shown_as_top"] ?? 0,
+                    actedCount: row["acted_count"] ?? 0,
+                    skippedCount: row["skipped_count"] ?? 0,
+                    snoozedCount: row["snoozed_count"] ?? 0,
+                    updatedAt: Date(timeIntervalSince1970: updatedAt)
+                )
+            }
         }
     }
 

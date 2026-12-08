@@ -333,7 +333,6 @@ extension GitHubCacheDatabase {
                     workflow: nil,
                     copilotState: .queued,
                     linkedPRNumber: existing.linkedPRNumber,
-                    linkedIssueNumber: existing.linkedIssueNumber,
                     notificationThreadID: nil
                 )
                 try Self.upsertSourceEntity(
@@ -404,7 +403,7 @@ extension GitHubCacheDatabase {
                 workflowJSON,
                 item.copilotState?.rawValue,
                 item.linkedPRNumber,
-                item.linkedIssueNumber,
+                nil as Int?,
                 item.notificationThreadID,
                 fetchedAtEpoch,
             ]

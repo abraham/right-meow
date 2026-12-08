@@ -239,11 +239,22 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
                         severity: .high,
                         category: .prBlocker
                     ))
+            } else if health.hasUnresolvedReviewThreads == .known(true) {
+                matchedPRBlocker = true
+                signals.append(
+                    SignalMatch(
+                        signalID: "pr.authored.unresolved_threads",
+                        weight: (72 + shipBoost) * blockerScale,
+                        badgeText: "Unresolved comments",
+                        severity: .high,
+                        category: .prBlocker
+                    ))
             }
             if !isDraft,
                 health.reviewDecision == .known(.approved),
                 health.mergeableState == .known(.clean),
-                health.checksState == .known(.passing)
+                health.checksState == .known(.passing),
+                health.hasUnresolvedReviewThreads != .known(true)
             {
                 matchedReadyToMerge = true
                 signals.append(
@@ -261,6 +272,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             health.checksState == .known(.passing),
             health.mergeableState != .known(.conflicting),
             health.reviewDecision != .known(.changesRequested),
+            health.hasUnresolvedReviewThreads != .known(true),
             !matchedWorkflowApproval,
             item.copilotState != .queued && item.copilotState != .inProgress,
             isUserPR || item.copilotState != nil || item.sources.contains(.ownedRepository)
@@ -543,6 +555,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
 
         let ranked = RankedTask(
             item: item,
+            primarySignalID: primarySignal?.signalID,
             deterministicScore: totalScore,
             finalScore: totalScore,
             components: components,
@@ -672,9 +685,9 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         }
 
         // 2. Snooze wake bump (+15 within 2 hours of expiration)
-        if let wokeAt = item.snoozeExpiredAt {
+        if let wokeAt = item.snoozeExpiredAt ?? context.recentlyExpiredSnoozeDates[item.canonicalID] {
             let elapsed = context.now.timeIntervalSince(wokeAt)
-            if elapsed >= 0 && elapsed <= 7_200 {
+            if elapsed >= 0 && elapsed <= RankingContext.defaultSnoozeWakeWindow {
                 result.append(
                     ScoreComponent(
                         signalID: "mod.snooze_woke",
@@ -907,6 +920,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         if health.mergeableState == .known(.conflicting) { return true }
         if case .known(.failing) = health.checksState { return true }
         if health.reviewDecision == .known(.changesRequested) { return true }
+        if health.hasUnresolvedReviewThreads == .known(true) { return true }
         return false
     }
 

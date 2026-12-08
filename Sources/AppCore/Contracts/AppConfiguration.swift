@@ -48,6 +48,7 @@ package enum AppIntent: Equatable, Sendable {
     case copyActivityLog
     case clearActivityLog
     case skipFocusedTask
+    case unskipAllTasks
     case openExternalURL(URL)
     case copyText(String)
     case submitComment(taskID: TaskCanonicalID, body: String)

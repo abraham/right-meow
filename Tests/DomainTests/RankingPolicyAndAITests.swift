@@ -326,4 +326,81 @@ struct RankingPolicyAndAITests {
 
         #expect(applied.map(\.id) == [humanItem.canonicalID, botItem.canonicalID])
     }
+
+    @Test(
+        "FocusStabilizer enforces hard pin, +12 hysteresis, and explicit critical-tier promotion (Copilot waiting > critical PR > high)"
+    )
+    func focusStabilizerTiersAndHysteresis() {
+        let highA = RankedTask(
+            item: makeTask(owner: "abraham", number: 1, kind: .pullRequest, sources: [.reviewRequestedDirectly]),
+            primarySignalID: .prReviewRequestedDirect,
+            deterministicScore: 75,
+            reasons: [RankingReason(badgeText: "Review requested", severity: .high, signalID: .prReviewRequestedDirect)]
+        )
+        let highB = RankedTask(
+            item: makeTask(owner: "abraham", number: 2, kind: .pullRequest, sources: [.authoredPR]),
+            primarySignalID: .prAuthoredChangesRequested,
+            deterministicScore: 85,
+            reasons: [
+                RankingReason(badgeText: "Changes requested", severity: .high, signalID: .prAuthoredChangesRequested)
+            ]
+        )
+        let criticalPR = RankedTask(
+            item: makeTask(owner: "abraham", number: 3, kind: .pullRequest, sources: [.authoredPR]),
+            primarySignalID: .prAuthoredCIFailing,
+            deterministicScore: 85,
+            reasons: [RankingReason(badgeText: "1 check failing", severity: .critical, signalID: .prAuthoredCIFailing)]
+        )
+        let copilotWaiting = RankedTask(
+            item: makeTask(
+                owner: "abraham",
+                number: 4,
+                kind: .copilotSession,
+                sources: [.copilotAgentTask(taskID: "t4")],
+                copilotState: .waitingForUser
+            ),
+            primarySignalID: .copilotWaitingForUser,
+            deterministicScore: 95,
+            reasons: [
+                RankingReason(
+                    badgeText: "Copilot waiting for you", severity: .critical, signalID: .copilotWaitingForUser)
+            ]
+        )
+
+        // Same .high tier within +12 pts -> passive hysteresis holds highA.
+        let heldSameTier = FocusStabilizer.stabilize(
+            ranked: [highB, highA],
+            previousTopID: highA.id,
+            isPinned: false,
+            applyPassiveHysteresis: true
+        )
+        #expect(heldSameTier.first?.id == highA.id)
+
+        // Higher critical tier (.criticalPR > .high) promotes even when gap is +10 (< +12).
+        let promotedCritical = FocusStabilizer.stabilize(
+            ranked: [criticalPR, highA],
+            previousTopID: highA.id,
+            isPinned: false,
+            applyPassiveHysteresis: true
+        )
+        #expect(promotedCritical.first?.id == criticalPR.id)
+
+        // Copilot waiting (.copilotWaiting > .criticalPR) preempts a failing-CI PR even when gap is +10 (< +12).
+        let promotedCopilot = FocusStabilizer.stabilize(
+            ranked: [copilotWaiting, criticalPR],
+            previousTopID: criticalPR.id,
+            isPinned: false,
+            applyPassiveHysteresis: true
+        )
+        #expect(promotedCopilot.first?.id == copilotWaiting.id)
+
+        // Hard pin overrides even a higher critical tier and > +12 pt gap.
+        let hardPinned = FocusStabilizer.stabilize(
+            ranked: [copilotWaiting, highA],
+            previousTopID: highA.id,
+            isPinned: true,
+            applyPassiveHysteresis: false
+        )
+        #expect(hardPinned.first?.id == highA.id)
+    }
 }

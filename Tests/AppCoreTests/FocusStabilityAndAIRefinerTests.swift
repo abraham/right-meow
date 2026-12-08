@@ -176,4 +176,116 @@ struct FocusStabilityAndAIRefinerTests {
             Issue.record("Expected .rejected(.validationFailed), got \(rejectedOutcome)")
         }
     }
+
+    @Test("WorkspaceCoordinator exposes skippedCount, restores tasks on unskipAllTasks, and reads SQLite once per sync")
+    func skipCountUnskipAndSingleSnapshotRead() async throws {
+        let scope = WorkspaceScope.personal(ownerLogin: "abraham")
+        let baseCache = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.unskip.\(UUID().uuidString)")
+        await prefs.resetToDefaults()
+
+        actor CountingCacheStore: GitHubCacheStore {
+            let base: GitHubCacheDatabase
+            private(set) var snapshotReadCount = 0
+
+            init(base: GitHubCacheDatabase) { self.base = base }
+            func resetReadCount() { snapshotReadCount = 0 }
+
+            func loadWorkspaceSnapshot(scope: WorkspaceScope) async throws -> WorkspaceCacheSnapshot {
+                snapshotReadCount += 1
+                return try await base.loadWorkspaceSnapshot(scope: scope)
+            }
+            func applySourceSync(
+                accountLogin: String, scope: WorkspaceScope, sourceKind: SourceKind, items: [TaskItem],
+                syncMeta: SourceSyncMetadata
+            ) async throws {
+                try await base.applySourceSync(
+                    accountLogin: accountLogin, scope: scope, sourceKind: sourceKind, items: items, syncMeta: syncMeta)
+            }
+            func applyOptimisticPatch(_ patch: CacheMutationPatch) async throws {
+                try await base.applyOptimisticPatch(patch)
+            }
+            func recordSourceNotModified(scope: WorkspaceScope, sourceKind: SourceKind, at: Date) async throws {
+                try await base.recordSourceNotModified(scope: scope, sourceKind: sourceKind, at: at)
+            }
+            func recordSourceFailure(
+                scope: WorkspaceScope, sourceKind: SourceKind, status: SourceSyncStatus, httpStatus: Int?,
+                message: String, nextRetryAt: Date?, at: Date
+            ) async throws {
+                try await base.recordSourceFailure(
+                    scope: scope, sourceKind: sourceKind, status: status, httpStatus: httpStatus, message: message,
+                    nextRetryAt: nextRetryAt, at: at)
+            }
+            func saveWorkspaces(_ workspaces: [WorkspaceSummary], syncedAt: Date) async throws {
+                try await base.saveWorkspaces(workspaces, syncedAt: syncedAt)
+            }
+            func loadWorkspaces() async throws -> [WorkspaceSummary] { try await base.loadWorkspaces() }
+            func loadRepoCapability(repoFullName: String, now: Date) async throws -> RepoCapability? {
+                try await base.loadRepoCapability(repoFullName: repoFullName, now: now)
+            }
+            func saveRepoCapability(_ capability: RepoCapability, checkedAt: Date, expiresAt: Date) async throws {
+                try await base.saveRepoCapability(capability, checkedAt: checkedAt, expiresAt: expiresAt)
+            }
+            func saveRepoBranches(repoFullName: String, branches: [String], expiresAt: Date) async throws {
+                try await base.saveRepoBranches(repoFullName: repoFullName, branches: branches, expiresAt: expiresAt)
+            }
+            func loadRepoBranches(repoFullName: String) async throws -> [String] {
+                try await base.loadRepoBranches(repoFullName: repoFullName)
+            }
+            func loadWorkspaceRepositories(scope: WorkspaceScope) async throws -> [RepositorySummary] {
+                try await base.loadWorkspaceRepositories(scope: scope)
+            }
+            func replaceWorkspaceRepositories(scope: WorkspaceScope, repos: [RepositorySummary], fetchedAt: Date)
+                async throws
+            {
+                try await base.replaceWorkspaceRepositories(scope: scope, repos: repos, fetchedAt: fetchedAt)
+            }
+            func cachedAccountLogin() async throws -> String? { try await base.cachedAccountLogin() }
+            func purgeAllCachedData() async throws { try await base.purgeAllCachedData() }
+        }
+
+        let countingCache = CountingCacheStore(base: baseCache)
+        let pr1 = makePR(number: 1, sources: [.authoredPR], mergeable: .known(.conflicting))
+        let syncClient = StubGitHubSyncClient(workHandler: { _, _ in WorkspaceWorkBatch(authoredPRs: [pr1]) })
+        let coordinator = WorkspaceCoordinator(
+            syncClient: syncClient,
+            cacheStore: countingCache,
+            validatorStore: baseCache,
+            userStateStore: userDB,
+            preferencesStore: prefs,
+            now: { self.now }
+        )
+
+        // Initial workspace select does 1 SWR read + 1 post-sync read = 2 total (not 4).
+        await coordinator.selectWorkspace(scope, currentUserLogin: "abraham")
+        await coordinator.waitForActiveSync()
+        #expect(await countingCache.snapshotReadCount == 2)
+
+        // Subsequent refresh reads the workspace snapshot exactly once.
+        await countingCache.resetReadCount()
+        await coordinator.refresh(trigger: .manual)
+        await coordinator.waitForActiveSync()
+        #expect(await countingCache.snapshotReadCount == 1)
+
+        // Skipping the only task leaves an empty queue with skippedCount == 1.
+        await coordinator.skipFocusedTask()
+        if case .success(let queue, _) = await coordinator.currentState().loadState {
+            #expect(queue.rankedTasks.isEmpty)
+            #expect(queue.skippedCount == 1)
+        } else {
+            Issue.record("Expected .success after skip")
+        }
+
+        // Unskipping restores the task and resets skippedCount == 0.
+        await coordinator.unskipAllTasks()
+        if case .success(let queue, _) = await coordinator.currentState().loadState {
+            #expect(queue.focusedTask?.item.number == 1)
+            #expect(queue.skippedCount == 0)
+        } else {
+            Issue.record("Expected .success after unskip")
+        }
+
+        await prefs.resetToDefaults()
+    }
 }

@@ -17,6 +17,7 @@ package struct FocusCardView: View {
     private let cardActionState: ActionState
     private let inlineComposer: InlineComposerState?
     private let isSnoozePopoverPresented: Binding<Bool>
+    private let isScoreBreakdownPresented: Binding<Bool>
     private let onOpenOnGitHub: (URL) -> Void
     private let onOpenComposer: (InlineComposerMode) -> Void
     private let onComposerModeChange: @MainActor (InlineComposerMode) -> Void
@@ -39,6 +40,7 @@ package struct FocusCardView: View {
         cardActionState: ActionState = .idle,
         inlineComposer: InlineComposerState? = nil,
         isSnoozePopoverPresented: Binding<Bool> = .constant(false),
+        isScoreBreakdownPresented: Binding<Bool> = .constant(false),
         onOpenOnGitHub: @escaping (URL) -> Void,
         onOpenComposer: @escaping (InlineComposerMode) -> Void = { _ in },
         onComposerModeChange: @escaping @MainActor (InlineComposerMode) -> Void = { _ in },
@@ -60,6 +62,7 @@ package struct FocusCardView: View {
         self.cardActionState = cardActionState
         self.inlineComposer = inlineComposer
         self.isSnoozePopoverPresented = isSnoozePopoverPresented
+        self.isScoreBreakdownPresented = isScoreBreakdownPresented
         self.onOpenOnGitHub = onOpenOnGitHub
         self.onOpenComposer = onOpenComposer
         self.onComposerModeChange = onComposerModeChange
@@ -244,10 +247,27 @@ package struct FocusCardView: View {
 
     private var reasonsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("WHY THIS IS NEXT")
-                .font(Typography.sectionLabel)
-                .foregroundStyle(.secondary)
-                .tracking(0.6)
+            HStack(spacing: 6) {
+                Text("WHY THIS IS NEXT")
+                    .font(Typography.sectionLabel)
+                    .foregroundStyle(.secondary)
+                    .tracking(0.6)
+
+                if let breakdown = card.scoreBreakdown {
+                    Button {
+                        isScoreBreakdownPresented.wrappedValue.toggle()
+                    } label: {
+                        Image(systemName: "info.circle")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Show ranking score breakdown")
+                    .popover(isPresented: isScoreBreakdownPresented, arrowEdge: .bottom) {
+                        scoreBreakdownPopover(breakdown)
+                    }
+                }
+            }
 
             FlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
                 ForEach(card.reasons, id: \.signalID) { reason in
@@ -256,6 +276,38 @@ package struct FocusCardView: View {
             }
             .accessibilityIdentifier(UIAccessibilityID.focusCardReasons)
         }
+    }
+
+    private func scoreBreakdownPopover(_ breakdown: ScoreBreakdownSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Ranking Score")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 16)
+                Text(breakdown.finalScoreText)
+                    .font(Typography.counterMono.weight(.semibold))
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(breakdown.components) { component in
+                    HStack(spacing: 12) {
+                        Text(component.explanation)
+                            .font(.caption)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        Text(component.deltaText)
+                            .font(Typography.counterMono)
+                            .foregroundStyle(component.isPositive ? Theme.success : Theme.blocker)
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .frame(minWidth: 240, maxWidth: 320)
     }
 
     private func reasonBadge(_ reason: RankingReason) -> some View {

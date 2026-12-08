@@ -68,6 +68,7 @@ package struct DisplaySnapshotMapper: Sendable {
             scope: queue.scope,
             rankedTasks: queue.rankedTasks,
             snoozedCount: queue.snoozedCount,
+            skippedCount: queue.skippedCount,
             focusedDetail: detail,
             now: now
         )

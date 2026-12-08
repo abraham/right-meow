@@ -83,6 +83,10 @@ struct FocusStageView: View {
                                     get: { store.isSnoozePopoverPresented },
                                     set: { store.setSnoozePopoverPresented($0) }
                                 ),
+                                isScoreBreakdownPresented: Binding(
+                                    get: { store.isScoreBreakdownPresented },
+                                    set: { store.setScoreBreakdownPresented($0) }
+                                ),
                                 onOpenOnGitHub: { url in store.send(.openExternalURL(url)) },
                                 onOpenComposer: { mode in
                                     store.openInlineComposer(for: card, mode: mode)
@@ -137,12 +141,16 @@ struct FocusStageView: View {
                             InboxZeroView(
                                 scopeTitle: queue.scopeTitle,
                                 snoozedCount: queue.snoozedCount,
+                                skippedCount: queue.skippedCount,
                                 onCheckAgain: { store.send(.refreshWorkspace) },
                                 onNewCopilotTask: {
                                     store.openCopilotDelegation(for: nil)
                                 },
                                 onViewSnoozed: {
                                     store.setManageSnoozedPresented(true)
+                                },
+                                onShowSkipped: {
+                                    store.send(.unskipAllTasks)
                                 }
                             )
                         }

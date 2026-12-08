@@ -162,7 +162,7 @@ Manages live GitHub Event Streams SSE subscriptions in `.utility`-priority backg
 - Probes preview availability once per signed-in session (`GET /event-subscriptions?per_page=1`), staying dormant with zero retries when unavailable (`previewNotEnabled` / `unsupportedHost`).
 - Enforces a 45 s idle watchdog per stream, jittered exponential reconnect backoff (`1 s → 30 s`) on `github.stream.end(outcome: "reconnect")`, catch-up refreshes after disconnects, and 1 s per-PR burst debouncing into `WorkspaceCoordinator.refreshPullRequest` (preserving `isFocusPinned` and passive hysteresis).
 - Heartbeats reset the idle watchdog internally without publishing UI snapshots; snapshots emit only on real availability, stream membership, connection state, or event timestamp changes.
-- Enforces close-before-delete LRU cleanup (cap 10) and sign-out/shutdown deletion strictly for Right Meow–created subscriptions (`wasCreated == true`), and pauses/resumes streams alongside macOS lifecycle events.
+- Enforces close-before-delete LRU cleanup (cap 10) and sign-out/account-switch/shutdown deletion strictly for Right Meow–created subscriptions (`wasCreated == true`) before the retiring OAuth token is removed or replaced, and pauses/resumes streams alongside macOS active/sleep/display-sleep/screen-lock and `NWPathMonitor` network transitions.
 
 ---
 
@@ -185,9 +185,9 @@ package protocol AppCoreDriving: Sendable {
 ```
 
 ### Graceful Shutdown (`shutdown()`)
-Invoked by `RightMeowApp` on `applicationWillTerminate`:
-1. Stops `SyncScheduler` and cancels active read/enrichment tasks.
-2. Awaits completion of any in-flight `Storage` write transaction (up to a `1 s` grace deadline) to avoid torn writes.
+Invoked by `RightMeowAppDelegate.applicationShouldTerminate(_:)` (using `.terminateLater` with a 2 s timeout before replying):
+1. Stops `SyncScheduler`, closes active Event Streams sockets, deletes Right Meow-created subscriptions, and cancels active read/enrichment tasks.
+2. Awaits completion of any in-flight `Storage` write transaction to avoid torn writes.
 3. Signals Tier 2 `AI` `RuntimeSupervisor` (`SIGTERM`) if running.
 
 ---

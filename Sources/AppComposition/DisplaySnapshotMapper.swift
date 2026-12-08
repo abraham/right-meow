@@ -40,14 +40,7 @@ package struct DisplaySnapshotMapper: Sendable {
             maxEntries: core.activity.maxEntries
         )
 
-        let eventStreams = builder.buildEventStreams(
-            availability: core.eventStreams.availability,
-            pauseReason: core.eventStreams.pauseReason,
-            limitReached: core.eventStreams.limitReached,
-            maxConcurrentStreams: core.eventStreams.maxConcurrentStreams,
-            streams: core.eventStreams.streams,
-            now: now
-        )
+        let eventStreams = eventStreamsSnapshot(from: core.eventStreams, now: now)
 
         let snoozedInputs = core.snoozedTasks.map {
             SnoozedTaskInput(
@@ -68,6 +61,18 @@ package struct DisplaySnapshotMapper: Sendable {
             eventStreams: eventStreams,
             preferences: core.preferences,
             snoozedItems: builder.buildSnoozedItems(snoozedInputs, now: now)
+        )
+    }
+
+    /// Formats only the Event Streams slice so stream state updates can avoid rebuilding the full workspace snapshot.
+    package func eventStreamsSnapshot(from state: EventStreamsCoreState, now: Date) -> EventStreamsSnapshot {
+        builder.buildEventStreams(
+            availability: state.availability,
+            pauseReason: state.pauseReason,
+            limitReached: state.limitReached,
+            maxConcurrentStreams: state.maxConcurrentStreams,
+            streams: state.streams,
+            now: now
         )
     }
 

@@ -31,15 +31,23 @@ package struct HTTPStreamResponse: Sendable {
     package let statusCode: Int
     package let headers: [String: String]
     package let chunks: AsyncThrowingStream<Data, any Error>
+    private let onCancel: (@Sendable () -> Void)?
 
     package init(
         statusCode: Int,
         headers: [String: String] = [:],
-        chunks: AsyncThrowingStream<Data, any Error>
+        chunks: AsyncThrowingStream<Data, any Error>,
+        onCancel: (@Sendable () -> Void)? = nil
     ) {
         self.statusCode = statusCode
         self.headers = headers
         self.chunks = chunks
+        self.onCancel = onCancel
+    }
+
+    /// Cancels the underlying streaming transport task and closes the chunk stream.
+    package func cancel() {
+        onCancel?()
     }
 }
 
@@ -53,10 +61,13 @@ package protocol HTTPStreamingTransport: Sendable {
 
 package final class URLSessionHTTPTransport: HTTPTransport, HTTPStreamingTransport {
     private static let defaultStreamingSession: URLSession = {
-        let config = URLSessionConfiguration.default
+        let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 60 * 60 * 24 * 7
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.httpShouldSetCookies = false
+        config.httpCookieStorage = nil
+        config.urlCache = nil
         return URLSession(configuration: config)
     }()
 
@@ -92,37 +103,44 @@ package final class URLSessionHTTPTransport: HTTPTransport, HTTPStreamingTranspo
         guard let http = response as? HTTPURLResponse else {
             throw GitHubAPIError.network(code: -1, message: "Non-HTTP response received.")
         }
-        let chunks = AsyncThrowingStream<Data, any Error> { continuation in
-            let task = Task {
-                do {
-                    var buffer = Data()
-                    buffer.reserveCapacity(1024)
-                    for try await byte in asyncBytes {
-                        buffer.append(byte)
-                        // Flush on line endings so SSE frames are delivered immediately without waiting for buffer fill.
-                        if byte == 0x0A || byte == 0x0D || buffer.count >= 4096 {
-                            continuation.yield(buffer)
-                            buffer.removeAll(keepingCapacity: true)
-                        }
-                    }
-                    if !buffer.isEmpty {
+        let (chunks, continuation) = AsyncThrowingStream.makeStream(
+            of: Data.self,
+            throwing: (any Error).self,
+            bufferingPolicy: .bufferingOldest(64)
+        )
+        let task = Task {
+            do {
+                var buffer = Data()
+                buffer.reserveCapacity(1024)
+                for try await byte in asyncBytes {
+                    buffer.append(byte)
+                    // Flush on LF (handling both LF and CRLF in one chunk) or at 4 KiB so SSE frames arrive promptly.
+                    if byte == 0x0A || buffer.count >= 4096 {
                         continuation.yield(buffer)
+                        buffer.removeAll(keepingCapacity: true)
                     }
-                    continuation.finish()
-                } catch is CancellationError {
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
                 }
+                if !buffer.isEmpty {
+                    continuation.yield(buffer)
+                }
+                continuation.finish()
+            } catch is CancellationError {
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
             }
-            continuation.onTermination = { _ in
-                task.cancel()
-            }
+        }
+        continuation.onTermination = { _ in
+            task.cancel()
         }
         return HTTPStreamResponse(
             statusCode: http.statusCode,
             headers: Self.headerMap(from: http),
-            chunks: chunks
+            chunks: chunks,
+            onCancel: {
+                task.cancel()
+                continuation.finish()
+            }
         )
     }
 

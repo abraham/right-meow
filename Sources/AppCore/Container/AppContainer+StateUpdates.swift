@@ -13,8 +13,9 @@ extension AppContainer {
     func applyEventStreamsState(_ eventStreamsState: EventStreamsCoreState) async {
         guard currentState.eventStreams != eventStreamsState else { return }
         currentState.eventStreams = eventStreamsState
-        currentState.activity = await activityCoordinator.reloadedState()
-        await publishState()
+        // Routine stream state transitions don't touch snoozes, and ActivityCoordinator already pushes
+        // its own updates on writes — avoid redundant SQLite reads here.
+        await onStateChange(currentState)
     }
 
     func isActionFocusPinned() -> Bool {
@@ -51,6 +52,12 @@ extension AppContainer {
         eventStreamTargetSyncTask = Task.detached(priority: .utility) {
             await streamCoordinator.updateTargets(from: queue)
         }
+    }
+
+    func cleanupStreamsBeforeSessionInvalidation() async {
+        eventStreamTargetSyncTask?.cancel()
+        eventStreamTargetSyncTask = nil
+        await eventStreamCoordinator.resetForSignOutOrAccountSwitch()
     }
 
     func applyAuthOutcome(_ outcome: AuthOutcome) async {

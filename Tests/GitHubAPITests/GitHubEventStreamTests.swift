@@ -446,4 +446,53 @@ struct GitHubEventStreamTests {
         )
         #expect(queryWithProject.contains("projectItems"))
     }
+
+    @Test("SSEFrameParser enforces maxFrameBytes across multiple data lines and resets between frames")
+    func sseParserEnforcesMaxFrameBytes() throws {
+        var parser = SSEFrameParser(maxLineBytes: 64, maxFrameBytes: 20)
+
+        // Two consecutive 10-byte frames stay within the 20-byte per-frame cap because budget resets on dispatch.
+        let okChunk = Data("data: 1234567890\n\ndata: abcdefghij\n\n".utf8)
+        let okItems = try parser.feed(okChunk)
+        #expect(
+            okItems == [
+                .frame(SSEFrame(data: "1234567890")),
+                .frame(SSEFrame(data: "abcdefghij")),
+            ]
+        )
+
+        // Three 10-byte data lines in one frame (32 bytes with '\n' joiners) exceed maxFrameBytes (20).
+        let oversizedFrame = Data("data: 1234567890\ndata: 1234567890\ndata: 1234567890\n\n".utf8)
+        #expect(throws: SSEParserError.frameTooLarge(maxBytes: 20)) {
+            _ = try parser.feed(oversizedFrame)
+        }
+    }
+
+    @Test("openEventStream cancels the underlying HTTP stream response on unexpected Content-Type")
+    func openEventStreamCancelsOnUnexpectedContentType() async throws {
+        final class CancelBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var _cancelled = false
+            var cancelled: Bool { lock.withLock { _cancelled } }
+            func markCancelled() { lock.withLock { _cancelled = true } }
+        }
+        let cancelBox = CancelBox()
+
+        let streamingTransport = FakeHTTPStreamingTransport(responses: [
+            FakeHTTPStreamingTransport.makeTextResponse(
+                statusCode: 200,
+                headers: ["Content-Type": "application/json"],
+                chunks: [#"{"unexpected":true}"#],
+                onCancel: { cancelBox.markCancelled() }
+            )
+        ])
+        let client = GitHubEventStreamClient(
+            executor: makeExecutor(streamingTransport: streamingTransport)
+        )
+
+        await #expect(throws: GitHubEventStreamError.unexpectedContentType("application/json")) {
+            _ = try await client.openEventStream(subscriptionID: "sub_bad_ct")
+        }
+        #expect(cancelBox.cancelled)
+    }
 }

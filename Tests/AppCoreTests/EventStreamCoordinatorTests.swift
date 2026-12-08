@@ -459,6 +459,500 @@ struct EventStreamCoordinatorTests {
             Issue.record("Expected .success queue after unpinned refreshPullRequest")
         }
     }
+
+    @Test("Sleep pauses streams, background wake does not resume, and active wake recycles surviving sockets")
+    func sleepAndBackgroundWakeLifecycle() async {
+        let channels = StreamChannelHub()
+        let client = StubGitHubEventStreamClient(
+            availabilityHandler: { .available },
+            openStreamHandler: { subID in
+                await channels.openStream(for: subID)
+            }
+        )
+        let coordinator = EventStreamCoordinator(
+            client: client,
+            idleTimeoutSeconds: 60,
+            onPullRequestRefresh: { _, _, _, _ in },
+            sleep: { seconds in try await Task.sleep(for: .seconds(seconds)) },
+            jitterFactor: { 0 }
+        )
+
+        await coordinator.setAuthenticated(true, userEnabled: true)
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 1)])
+        )
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 1) })
+        #expect(await client.openedSubscriptionIDs == ["sub-1"])
+
+        // System/display/lock sleep pauses streams cleanly.
+        await coordinator.handleLifecycle(.willSleep)
+        #expect(await coordinator.currentState().overallStatus == .paused(.inactive))
+        #expect(await coordinator.currentState().streams.isEmpty)
+
+        // If the app is in the background when the Mac wakes, streams must stay paused.
+        await coordinator.handleLifecycle(.didResignActive)
+        await coordinator.handleLifecycle(.didWakeFromSleep)
+        #expect(await coordinator.currentState().overallStatus == .paused(.inactive))
+        #expect(await client.openedSubscriptionIDs == ["sub-1"])
+
+        // Returning to foreground resumes streaming.
+        await coordinator.handleLifecycle(.didBecomeActive)
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 1) })
+        #expect(await client.openedSubscriptionIDs == ["sub-1", "sub-1"])
+
+        // Wake without a prior `.willSleep` must still recycle pre-sleep sockets so half-open TCP isn't kept.
+        await coordinator.handleLifecycle(.didWakeFromSleep)
+        #expect(await waitUntil { await client.openedSubscriptionIDs.count == 3 })
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 1) })
+
+        await coordinator.shutdownAndCleanup()
+    }
+
+    @Test("Sign-out and account switch delete owned subscriptions before removing or replacing the OAuth token")
+    func signOutAndAccountSwitchDeleteSubscriptionsBeforeTokenChanges() async throws {
+        let now = Date(timeIntervalSince1970: 1_765_100_000)
+        let cache = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let suite = "com.abraham.right-meow.stream-auth.\(UUID().uuidString)"
+        let prefs = UserDefaultsPreferencesStore(suiteName: suite)
+        await prefs.resetToDefaults()
+
+        let tokenStore = InMemoryTokenStore(
+            initialSession: AuthSession(
+                accessToken: "alice-token-1",
+                user: AuthenticatedUser(login: "alice"),
+                scopes: ["repo"],
+                createdAt: now
+            )
+        )
+        let pr1 = TaskItem(
+            canonicalID: TaskCanonicalID("pr:alice/right-meow#1"),
+            repoOwner: "alice",
+            repoName: "right-meow",
+            kind: .pullRequest,
+            number: 1,
+            title: "Alice PR #1",
+            url: URL(string: "https://github.com/alice/right-meow/pull/1")!,
+            authorLogin: "alice",
+            sources: [.authoredPR],
+            isOpen: true,
+            updatedAt: now
+        )
+        let syncClient = StubGitHubSyncClient(
+            workHandler: { _, _ in WorkspaceWorkBatch(authoredPRs: [pr1]) }
+        )
+        let authClient = SwitchingTestAuthClient(
+            nextToken: "bob-token",
+            nextUser: AuthenticatedUser(login: "bob")
+        )
+        let deleteTokens = TokenCaptureRecorder()
+        let channels = StreamChannelHub()
+        let streamClient = StubGitHubEventStreamClient(
+            availabilityHandler: { .available },
+            deleteHandler: { subID in
+                let token = try? await tokenStore.loadSession()?.accessToken
+                await deleteTokens.record(subscriptionID: subID, token: token)
+            },
+            openStreamHandler: { subID in
+                await channels.openStream(for: subID)
+            }
+        )
+        let fallbackGitHub = GitHubClient(transport: FakeHTTPTransport(), clientID: "test")
+
+        let container = AppContainer(
+            configuration: AppConfiguration(oauthClientID: "test", enableBackgroundPolling: true),
+            authClient: authClient,
+            syncClient: syncClient,
+            actionClient: fallbackGitHub,
+            eventStreamClient: streamClient,
+            cacheStore: cache,
+            validatorStore: cache,
+            blobStore: InMemoryArtifactBlobStore(),
+            userStateStore: userDB,
+            preferencesStore: prefs,
+            activityLogStore: userDB,
+            tokenStore: tokenStore,
+            urlOpener: RecordingSystemIO(),
+            clipboardCopier: RecordingSystemIO(),
+            sleep: { seconds in
+                // Fast-forward 1s device-flow polling while keeping 45s watchdog and 60s sync scheduler idle.
+                if seconds <= 1 {
+                    try await Task.sleep(for: .milliseconds(10))
+                } else {
+                    try await Task.sleep(for: .seconds(seconds))
+                }
+            },
+            now: { now }
+        )
+
+        await container.start()
+        await container.waitForWorkspaceSync()
+        let connectedFirst = await waitUntil {
+            let status = await container.snapshot().eventStreams.overallStatus
+            return status == .live(connectedCount: 1)
+        }
+        #expect(connectedFirst)
+
+        // 1. Explicit sign-out must delete owned subscription while alice's token is still in TokenStore.
+        await container.handle(.signOut)
+        let afterSignOutDeletes = await deleteTokens.records
+        #expect(afterSignOutDeletes == [.init(subscriptionID: "sub-1", token: "alice-token-1")])
+        #expect(try await tokenStore.loadSession() == nil)
+
+        // 2. Sign back in as alice, open stream again, then switch directly to bob via Device Flow.
+        try await tokenStore.saveSession(
+            AuthSession(
+                accessToken: "alice-token-2",
+                user: AuthenticatedUser(login: "alice"),
+                scopes: ["repo"],
+                createdAt: now
+            )
+        )
+        await container.start()
+        await container.waitForWorkspaceSync()
+        let connectedSecond = await waitUntil {
+            let status = await container.snapshot().eventStreams.overallStatus
+            return status == .live(connectedCount: 1)
+        }
+        #expect(connectedSecond)
+
+        await container.handle(.startDeviceSignIn)
+        await container.waitForAuthPolling()
+
+        let allDeletes = await deleteTokens.records
+        #expect(
+            allDeletes == [
+                .init(subscriptionID: "sub-1", token: "alice-token-1"),
+                .init(subscriptionID: "sub-1", token: "alice-token-2"),
+            ]
+        )
+        #expect(try await tokenStore.loadSession()?.accessToken == "bob-token")
+
+        await container.shutdown()
+        await prefs.resetToDefaults()
+    }
+
+    @Test("reconcileActiveStreams re-checks pause state after awaiting evicted stream cancellation")
+    func reconcileReentrancyDoesNotStartStreamsWhilePaused() async {
+        let createEntered = SignalFlag()
+        let releaseCreate = SignalFlag()
+        let channels = StreamChannelHub()
+
+        let client = StubGitHubEventStreamClient(
+            availabilityHandler: { .available },
+            createHandler: { url, types in
+                if url.lastPathComponent == "1" {
+                    await createEntered.signal()
+                    await releaseCreate.wait()
+                }
+                let now = Date()
+                return CreateSubscriptionResult(
+                    subscription: GitHubEventSubscription(
+                        id: "sub-\(url.lastPathComponent)",
+                        resourceURL: url,
+                        eventTypes: types,
+                        createdAt: now,
+                        expiresAt: now.addingTimeInterval(86_400)
+                    ),
+                    wasCreated: true
+                )
+            },
+            openStreamHandler: { subID in
+                await channels.openStream(for: subID)
+            }
+        )
+
+        let coordinator = EventStreamCoordinator(
+            client: client,
+            idleTimeoutSeconds: 60,
+            onPullRequestRefresh: { _, _, _, _ in },
+            sleep: { seconds in try await Task.sleep(for: .seconds(seconds)) },
+            jitterFactor: { 0 }
+        )
+
+        await coordinator.setAuthenticated(true, userEnabled: true)
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 1)])
+        )
+        await createEntered.wait()
+
+        // Evict PR #1 in favor of PR #2 — reconcileActiveStreams suspends awaiting PR #1's task exit.
+        let reconcileTask = Task.detached {
+            await coordinator.updateTargets(
+                from: FocusQueueState(scope: scope, rankedTasks: [self.makeRankedPR(number: 2)])
+            )
+        }
+        try? await Task.sleep(for: .milliseconds(25))
+
+        // Pause while reconcileActiveStreams is suspended on PR #1's eviction.
+        let pauseTask = Task.detached {
+            await coordinator.handleLifecycle(.didResignActive)
+        }
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .paused(.inactive) })
+
+        // Let PR #1 finish unwinding; PR #2 must NOT be started while paused.
+        await releaseCreate.signal()
+        await reconcileTask.value
+        await pauseTask.value
+
+        let state = await coordinator.currentState()
+        #expect(state.overallStatus == .paused(.inactive))
+        #expect(state.streams.isEmpty)
+        #expect(await client.createdResources.map(\.lastPathComponent) == ["1"])
+        #expect(await client.openedSubscriptionIDs.isEmpty)
+    }
+
+    @Test("Rate-limited create and stream-open responses back off until resetAt and recover")
+    func rateLimitedBacksOffUntilResetAtAndRecovers() async {
+        let clock = TestClock(Date(timeIntervalSince1970: 1_765_100_000))
+        let createAttempts = CallCounter()
+        let openAttempts = CallCounter()
+        let sleepRecorder = SleepDelayRecorder()
+        let channels = StreamChannelHub()
+
+        let client = StubGitHubEventStreamClient(
+            availabilityHandler: { .available },
+            createHandler: { url, types in
+                await createAttempts.increment()
+                if await createAttempts.count == 1 {
+                    throw GitHubAPIError.rateLimited(
+                        resource: "core",
+                        resetAt: clock.now().addingTimeInterval(12),
+                        isSecondary: true
+                    )
+                }
+                let now = clock.now()
+                return CreateSubscriptionResult(
+                    subscription: GitHubEventSubscription(
+                        id: "sub-\(url.lastPathComponent)",
+                        resourceURL: url,
+                        eventTypes: types,
+                        createdAt: now,
+                        expiresAt: now.addingTimeInterval(86_400)
+                    ),
+                    wasCreated: true
+                )
+            },
+            openStreamHandler: { subID in
+                await openAttempts.increment()
+                if await openAttempts.count == 1 {
+                    throw GitHubAPIError.rateLimited(
+                        resource: "core",
+                        resetAt: clock.now().addingTimeInterval(20),
+                        isSecondary: false
+                    )
+                }
+                return await channels.openStream(for: subID)
+            }
+        )
+
+        let coordinator = EventStreamCoordinator(
+            client: client,
+            idleTimeoutSeconds: 60,
+            eventDebounceSeconds: 0,
+            onPullRequestRefresh: { _, _, _, _ in },
+            sleep: { seconds in
+                if seconds < 50 {
+                    await sleepRecorder.record(seconds)
+                    try await Task.sleep(for: .milliseconds(5))
+                } else {
+                    try await Task.sleep(for: .seconds(seconds))
+                }
+            },
+            now: { clock.now() },
+            jitterFactor: { 0 }
+        )
+
+        await coordinator.setAuthenticated(true, userEnabled: true)
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 1)])
+        )
+
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 1) })
+        let recordedSleeps = await sleepRecorder.delays
+        #expect(recordedSleeps == [12, 20])
+        #expect(await createAttempts.count == 2)
+        #expect(await openAttempts.count == 2)
+
+        await coordinator.shutdownAndCleanup()
+    }
+
+    @Test("Consecutive expired stream ends without activity back off exponentially instead of tight-looping")
+    func consecutiveExpiredStreamEndsBackOffExponentially() async {
+        let script = StreamScriptActor()
+        let clock = TestClock()
+        let subCounter = CallCounter()
+        let sleepRecorder = SleepDelayRecorder()
+
+        let client = StubGitHubEventStreamClient(
+            availabilityHandler: { .available },
+            createHandler: { url, types in
+                await subCounter.increment()
+                let idx = await subCounter.count
+                let now = clock.now()
+                return CreateSubscriptionResult(
+                    subscription: GitHubEventSubscription(
+                        id: "sub-exp-\(idx)",
+                        resourceURL: url,
+                        eventTypes: types,
+                        createdAt: now,
+                        expiresAt: now.addingTimeInterval(86_400)
+                    ),
+                    wasCreated: true
+                )
+            },
+            openStreamHandler: { subID in
+                await script.nextStream(for: subID)
+            }
+        )
+
+        // 4 immediate expired ends (0 activity), then healthy open:
+        // 1st expires immediately (0 backoff), 2nd/3rd/4th back off 1s, 2s, 4s.
+        let expiredEnd = GitHubStreamEnd(outcome: "subscription_ended", reason: "expired")
+        await script.enqueue([
+            .immediate([.streamEnd(expiredEnd)]),
+            .immediate([.streamEnd(expiredEnd)]),
+            .immediate([.streamEnd(expiredEnd)]),
+            .immediate([.streamEnd(expiredEnd)]),
+            .stall,
+        ])
+
+        let coordinator = EventStreamCoordinator(
+            client: client,
+            idleTimeoutSeconds: 60,
+            eventDebounceSeconds: 0.5,
+            onPullRequestRefresh: { _, _, _, _ in },
+            sleep: { seconds in
+                // Record reconnect backoff delays (>= 1s, < 50s); compress them for fast test execution.
+                if seconds >= 1 && seconds < 50 {
+                    await sleepRecorder.record(seconds)
+                    try await Task.sleep(for: .milliseconds(5))
+                } else {
+                    try await Task.sleep(for: .seconds(seconds))
+                }
+            },
+            now: { clock.now() },
+            jitterFactor: { 0 }
+        )
+
+        await coordinator.setAuthenticated(true, userEnabled: true)
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 1)])
+        )
+
+        #expect(await waitUntil { await subCounter.count == 5 })
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 1) })
+        #expect(await sleepRecorder.delays == [1, 2, 4])
+
+        await coordinator.shutdownAndCleanup()
+    }
+
+    @Test("Heartbeats reset the idle watchdog across multiple timeout windows without reconnecting")
+    func heartbeatsResetWatchdogAcrossMultipleIntervals() async {
+        let channels = StreamChannelHub()
+        let watchdogSleep = WatchdogSleepController()
+        let client = StubGitHubEventStreamClient(
+            availabilityHandler: { .available },
+            openStreamHandler: { subID in
+                await channels.openStream(for: subID)
+            }
+        )
+
+        let coordinator = EventStreamCoordinator(
+            client: client,
+            idleTimeoutSeconds: 45,
+            onPullRequestRefresh: { _, _, _, _ in },
+            sleep: { seconds in try await watchdogSleep.sleep(seconds: seconds) },
+            jitterFactor: { 0 }
+        )
+
+        await coordinator.setAuthenticated(true, userEnabled: true)
+        await coordinator.updateTargets(
+            from: FocusQueueState(scope: scope, rankedTasks: [makeRankedPR(number: 1)])
+        )
+        #expect(await waitUntil { await coordinator.currentState().overallStatus == .live(connectedCount: 1) })
+        await watchdogSleep.waitForCallCount(1)
+
+        // Each heartbeat must cancel the armed watchdog sleep and re-arm a new generation without reconnecting.
+        for cycle in 2...5 {
+            await channels.yield(.heartbeat, to: "sub-1")
+            await watchdogSleep.waitForCallCount(cycle)
+        }
+
+        #expect(await waitUntil { await watchdogSleep.cancelledCount == 4 })
+        #expect(await watchdogSleep.totalCalls == 5)
+        #expect(await coordinator.currentState().overallStatus == .live(connectedCount: 1))
+        #expect(await client.openedSubscriptionIDs == ["sub-1"])
+
+        await coordinator.shutdownAndCleanup()
+    }
+
+    @Test("Routine Event Streams transitions avoid redundant Activity Log and Snooze store reads")
+    func routineStreamTransitionsSkipRedundantStoreReads() async throws {
+        let now = Date(timeIntervalSince1970: 1_765_100_000)
+        let cache = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let suite = "com.abraham.right-meow.stream-reads.\(UUID().uuidString)"
+        let prefs = UserDefaultsPreferencesStore(suiteName: suite)
+        await prefs.resetToDefaults()
+
+        let countingUserStore = CountingUserStateStore()
+        let countingActivityStore = CountingActivityLogStore()
+        let tokenStore = InMemoryTokenStore(
+            initialSession: AuthSession(
+                accessToken: "token",
+                user: AuthenticatedUser(login: "abraham"),
+                scopes: ["repo"],
+                createdAt: now
+            )
+        )
+        let pr1 = makeRankedPR(number: 1).item
+        let syncClient = StubGitHubSyncClient(workHandler: { _, _ in WorkspaceWorkBatch(authoredPRs: [pr1]) })
+        let channels = StreamChannelHub()
+        let streamClient = StubGitHubEventStreamClient(
+            availabilityHandler: { .available },
+            openStreamHandler: { subID in await channels.openStream(for: subID) }
+        )
+        let fallbackGitHub = GitHubClient(transport: FakeHTTPTransport(), clientID: "test")
+
+        let container = AppContainer(
+            configuration: AppConfiguration(oauthClientID: "test", enableBackgroundPolling: true),
+            authClient: fallbackGitHub,
+            syncClient: syncClient,
+            actionClient: fallbackGitHub,
+            eventStreamClient: streamClient,
+            cacheStore: cache,
+            validatorStore: cache,
+            blobStore: InMemoryArtifactBlobStore(),
+            userStateStore: countingUserStore,
+            preferencesStore: prefs,
+            activityLogStore: countingActivityStore,
+            tokenStore: tokenStore,
+            urlOpener: RecordingSystemIO(),
+            clipboardCopier: RecordingSystemIO(),
+            now: { now }
+        )
+
+        await container.start()
+        await container.waitForWorkspaceSync()
+        let connected = await waitUntil {
+            let status = await container.snapshot().eventStreams.overallStatus
+            return status == .live(connectedCount: 1)
+        }
+        #expect(connected)
+
+        // Reset counters after initial startup, then cycle stream pause/resume via offline/online.
+        await countingActivityStore.resetReadCount()
+        await countingUserStore.resetSnoozeReadCount()
+
+        await container.handleLifecycle(.networkChanged(isOnline: false))
+        #expect(await container.snapshot().eventStreams.overallStatus == .paused(.offline))
+
+        #expect(await countingActivityStore.recentEntriesReadCount == 0)
+        #expect(await countingUserStore.allActiveSnoozesReadCount == 0)
+
+        await container.shutdown()
+        await prefs.resetToDefaults()
+    }
 }
 
 // MARK: - Test Helpers
@@ -543,4 +1037,188 @@ private actor FocusPinBox {
     var isPinned: Bool
     init(pinned: Bool) { self.isPinned = pinned }
     func setPinned(_ pinned: Bool) { self.isPinned = pinned }
+}
+
+private actor TokenCaptureRecorder {
+    struct Record: Equatable, Sendable {
+        let subscriptionID: String
+        let token: String?
+    }
+    private(set) var records: [Record] = []
+    func record(subscriptionID: String, token: String?) {
+        records.append(Record(subscriptionID: subscriptionID, token: token))
+    }
+}
+
+private actor SleepDelayRecorder {
+    private(set) var delays: [TimeInterval] = []
+    func record(_ seconds: TimeInterval) { delays.append(seconds) }
+}
+
+private actor SignalFlag {
+    private var signaled = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func signal() {
+        signaled = true
+        for waiter in waiters {
+            waiter.resume()
+        }
+        waiters.removeAll()
+    }
+
+    func wait() async {
+        guard !signaled else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+}
+
+private actor WatchdogSleepController {
+    private var nextID = 0
+    private var pending: [Int: CheckedContinuation<Void, any Error>] = [:]
+    private var cancelledBeforeRegister: Set<Int> = []
+    private var countWaiters: [(target: Int, continuation: CheckedContinuation<Void, Never>)] = []
+    private(set) var totalCalls = 0
+    private(set) var cancelledCount = 0
+
+    nonisolated func sleep(seconds _: TimeInterval) async throws {
+        let id = await beginSleep()
+        try await withTaskCancellationHandler {
+            try await waitForResume(id: id)
+        } onCancel: {
+            Task { await self.cancel(id: id) }
+        }
+    }
+
+    func waitForCallCount(_ target: Int) async {
+        guard totalCalls < target else { return }
+        await withCheckedContinuation { continuation in
+            countWaiters.append((target, continuation))
+        }
+    }
+
+    private func beginSleep() -> Int {
+        let id = nextID
+        nextID += 1
+        totalCalls += 1
+        notifyWaiters()
+        return id
+    }
+
+    private func waitForResume(id: Int) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            if cancelledBeforeRegister.remove(id) != nil {
+                cancelledCount += 1
+                continuation.resume(throwing: CancellationError())
+            } else {
+                pending[id] = continuation
+            }
+        }
+    }
+
+    private func cancel(id: Int) {
+        if let continuation = pending.removeValue(forKey: id) {
+            cancelledCount += 1
+            continuation.resume(throwing: CancellationError())
+        } else {
+            cancelledBeforeRegister.insert(id)
+        }
+    }
+
+    private func notifyWaiters() {
+        var remaining: [(target: Int, continuation: CheckedContinuation<Void, Never>)] = []
+        for waiter in countWaiters {
+            if totalCalls >= waiter.target {
+                waiter.continuation.resume()
+            } else {
+                remaining.append(waiter)
+            }
+        }
+        countWaiters = remaining
+    }
+}
+
+private actor CountingUserStateStore: UserStateStore {
+    private let backing = InMemoryUserStateStore()
+    private(set) var allActiveSnoozesReadCount = 0
+
+    func resetSnoozeReadCount() { allActiveSnoozesReadCount = 0 }
+
+    func activeSnoozes(scope: WorkspaceScope, now: Date) async throws -> [SnoozedTask] {
+        try await backing.activeSnoozes(scope: scope, now: now)
+    }
+
+    func allActiveSnoozes(now: Date) async throws -> [SnoozedTask] {
+        allActiveSnoozesReadCount += 1
+        return try await backing.allActiveSnoozes(now: now)
+    }
+
+    func recentlyExpiredSnoozes(scope: WorkspaceScope, within window: TimeInterval, now: Date) async throws
+        -> [SnoozedTask]
+    {
+        try await backing.recentlyExpiredSnoozes(scope: scope, within: window, now: now)
+    }
+
+    func snooze(canonicalID: TaskCanonicalID, scope: WorkspaceScope, title: String, until: Date, now: Date)
+        async throws
+    {
+        try await backing.snooze(canonicalID: canonicalID, scope: scope, title: title, until: until, now: now)
+    }
+
+    func unsnooze(canonicalID: TaskCanonicalID) async throws {
+        try await backing.unsnooze(canonicalID: canonicalID)
+    }
+
+    func recordRankingDiagnostic(signalID: String, event: DiagnosticEvent, now: Date) async throws {
+        try await backing.recordRankingDiagnostic(signalID: signalID, event: event, now: now)
+    }
+
+    func rankingDiagnostics() async throws -> [RankingDiagnosticRecord] {
+        try await backing.rankingDiagnostics()
+    }
+}
+
+private actor CountingActivityLogStore: ActivityLogStore {
+    private let backing = InMemoryActivityLogStore()
+    private(set) var recentEntriesReadCount = 0
+
+    func resetReadCount() { recentEntriesReadCount = 0 }
+
+    func append(_ entry: ActivityEntry) async {
+        await backing.append(entry)
+    }
+
+    func recentEntries(filter: ActivityFilter, limit: Int) async throws -> [ActivityEntry] {
+        recentEntriesReadCount += 1
+        return try await backing.recentEntries(filter: filter, limit: limit)
+    }
+
+    func clearAll() async throws {
+        try await backing.clearAll()
+    }
+}
+
+private struct SwitchingTestAuthClient: GitHubAuthProviding {
+    let nextToken: String
+    let nextUser: AuthenticatedUser
+
+    func requestDeviceCode(scopes: [String]) async throws -> DeviceCodeChallenge {
+        DeviceCodeChallenge(
+            deviceCode: "dev-code",
+            userCode: "ABCD-1234",
+            verificationURI: URL(string: "https://github.com/login/device")!,
+            expiresAt: Date(timeIntervalSince1970: 1_765_100_900),
+            pollIntervalSeconds: 1
+        )
+    }
+
+    func pollDeviceTokenOnce(deviceCode: String) async throws -> DeviceTokenPollResult {
+        .authorized(accessToken: nextToken, scopes: ["repo"])
+    }
+
+    func fetchAuthenticatedUser(token: String) async throws -> AuthenticatedUserResult {
+        AuthenticatedUserResult(user: nextUser, grantedScopes: ["repo"])
+    }
+
+    func fetchOrganizations(token: String) async throws -> [WorkspaceSummary] { [] }
 }

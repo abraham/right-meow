@@ -12,13 +12,16 @@ package actor GitHubEventStreamClient: GitHubEventStreamProviding {
 
     private let executor: GitHubRequestExecutor
     private let maxLineBytes: Int
+    private let maxFrameBytes: Int
 
     package init(
         executor: GitHubRequestExecutor,
-        maxLineBytes: Int = SSEFrameParser.defaultMaxLineBytes
+        maxLineBytes: Int = SSEFrameParser.defaultMaxLineBytes,
+        maxFrameBytes: Int = SSEFrameParser.defaultMaxFrameBytes
     ) {
         self.executor = executor
         self.maxLineBytes = maxLineBytes
+        self.maxFrameBytes = maxFrameBytes
     }
 
     /// Event Streams is currently available only on github.com (`api.github.com`).
@@ -221,6 +224,7 @@ package actor GitHubEventStreamClient: GitHubEventStreamProviding {
         )
 
         guard (200..<300).contains(streamResponse.statusCode) else {
+            defer { streamResponse.cancel() }
             let body = try await Self.readBoundedData(from: streamResponse.chunks, maxBytes: Self.maxErrorBodyBytes)
             let httpResponse = HTTPResponse(
                 statusCode: streamResponse.statusCode,
@@ -238,29 +242,38 @@ package actor GitHubEventStreamClient: GitHubEventStreamProviding {
 
         let contentType = GitHubRequestExecutor.headerValue("Content-Type", in: streamResponse.headers)
         guard Self.isEventStreamContentType(contentType) else {
+            streamResponse.cancel()
             throw GitHubEventStreamError.unexpectedContentType(contentType)
         }
 
-        let sseItems = SSEFrameParser.parse(streamResponse.chunks, maxLineBytes: maxLineBytes)
-        return AsyncThrowingStream { continuation in
+        let maxLineBytes = self.maxLineBytes
+        let maxFrameBytes = self.maxFrameBytes
+        return AsyncThrowingStream(bufferingPolicy: .bufferingOldest(64)) { continuation in
             let task = Task {
+                var parser = SSEFrameParser(maxLineBytes: maxLineBytes, maxFrameBytes: maxFrameBytes)
+                let decoder = JSONDecoder()
                 do {
-                    for try await item in sseItems {
-                        switch item {
-                        case .comment:
-                            continuation.yield(.heartbeat)
-                        case .frame(let frame):
-                            if frame.event == Self.streamEndEventName {
-                                let end = try Self.decodeStreamEnd(from: frame.data)
-                                continuation.yield(.streamEnd(end))
-                                continuation.finish()
-                                return
-                            }
-                            if let event = Self.decodeCloudEvent(from: frame) {
-                                continuation.yield(.event(event))
+                    for try await chunk in streamResponse.chunks {
+                        let items = try parser.feed(chunk)
+                        for item in items {
+                            switch item {
+                            case .comment:
+                                continuation.yield(.heartbeat)
+                            case .frame(let frame):
+                                if frame.event == Self.streamEndEventName {
+                                    let end = try Self.decodeStreamEnd(from: frame.data, decoder: decoder)
+                                    continuation.yield(.streamEnd(end))
+                                    continuation.finish()
+                                    streamResponse.cancel()
+                                    return
+                                }
+                                if let event = Self.decodeCloudEvent(from: frame, decoder: decoder) {
+                                    continuation.yield(.event(event))
+                                }
                             }
                         }
                     }
+                    parser.finish()
                     continuation.finish()
                 } catch is CancellationError {
                     continuation.finish()
@@ -270,6 +283,7 @@ package actor GitHubEventStreamClient: GitHubEventStreamProviding {
             }
             continuation.onTermination = { _ in
                 task.cancel()
+                streamResponse.cancel()
             }
         }
     }
@@ -328,9 +342,9 @@ package actor GitHubEventStreamClient: GitHubEventStreamProviding {
         }
     }
 
-    private static func decodeStreamEnd(from data: String) throws -> GitHubStreamEnd {
+    private static func decodeStreamEnd(from data: String, decoder: JSONDecoder) throws -> GitHubStreamEnd {
         do {
-            let dto = try JSONDecoder().decode(StreamEndDTO.self, from: Data(data.utf8))
+            let dto = try decoder.decode(StreamEndDTO.self, from: Data(data.utf8))
             return GitHubStreamEnd(outcome: dto.outcome, reason: dto.reason)
         } catch {
             throw GitHubAPIError.decoding(
@@ -342,8 +356,8 @@ package actor GitHubEventStreamClient: GitHubEventStreamProviding {
 
     /// Decodes a CloudEvent frame; malformed JSON frames are skipped cleanly so one bad payload
     /// never tears down a healthy SSE stream.
-    private static func decodeCloudEvent(from frame: SSEFrame) -> GitHubCloudEvent? {
-        guard let dto = try? JSONDecoder().decode(CloudEventDTO.self, from: Data(frame.data.utf8)) else {
+    private static func decodeCloudEvent(from frame: SSEFrame, decoder: JSONDecoder) -> GitHubCloudEvent? {
+        guard let dto = try? decoder.decode(CloudEventDTO.self, from: Data(frame.data.utf8)) else {
             return nil
         }
         let rawType =

@@ -51,6 +51,7 @@ package actor AuthCoordinator {
     private let sleep: SleepFunction
     private let now: NowFunction
     private var observer: Observer
+    private var onBeforeSessionInvalidation: @Sendable () async -> Void = {}
 
     private var state: AuthState = .unknown
     private var currentWorkspaces: [WorkspaceSummary] = []
@@ -87,6 +88,12 @@ package actor AuthCoordinator {
 
     package func setObserver(_ observer: @escaping Observer) {
         self.observer = observer
+    }
+
+    /// Registers a hook executed right before the stored OAuth session is cleared (sign-out) or overwritten
+    /// by a different account (account switch), while the retiring account's token is still valid in `tokenStore`.
+    package func setBeforeSessionInvalidationHandler(_ handler: @escaping @Sendable () async -> Void) {
+        self.onBeforeSessionInvalidation = handler
     }
 
     package func currentState() -> AuthState {
@@ -290,6 +297,8 @@ package actor AuthCoordinator {
                 "Couldn't clear cached GitHub data, so you're still signed in. Try signing out again. (\(error.localizedDescription))"
             )
         }
+        // Clean up remote resources (e.g. owned Event Streams subscriptions) before removing the OAuth token.
+        await onBeforeSessionInvalidation()
         do {
             try await tokenStore.clearSession()
         } catch {
@@ -393,6 +402,8 @@ package actor AuthCoordinator {
                 )
             }
             didSwitchAccount = true
+            // Clean up the previous account's remote Event Streams subscriptions before saving the new account's token.
+            await onBeforeSessionInvalidation()
             await activityLogStore.append(
                 ActivityEntry(
                     timestamp: now(),

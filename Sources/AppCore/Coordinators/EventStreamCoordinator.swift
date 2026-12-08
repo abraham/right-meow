@@ -64,6 +64,7 @@ package actor EventStreamCoordinator {
     var availability: EventStreamAvailability = .unknown
     var isAuthenticated = false
     var isAppActive = true
+    var isSystemAwake = true
     var isOnline = true
     var isUserEnabled = true
     var limitReached = false
@@ -73,7 +74,7 @@ package actor EventStreamCoordinator {
     var cachedSubscriptions: [TaskCanonicalID: CachedSubscription] = [:]
     var debounceTasks: [TaskCanonicalID: Task<Void, Never>] = [:]
     var probeTask: Task<Void, Never>?
-    var cleanupTasks: [Task<Void, Never>] = []
+    var cleanupTasks: [UUID: Task<Void, Never>] = [:]
     var nextGeneration: UInt64 = 0
     var lastPublishedState: EventStreamsCoreState?
 
@@ -148,7 +149,7 @@ package actor EventStreamCoordinator {
     package func handleLifecycle(_ event: AppLifecycleEvent) async {
         assertNotMainThread()
         switch event {
-        case .didBecomeActive, .didWakeFromSleep:
+        case .didBecomeActive:
             isAppActive = true
             await reconcileOrProbe()
 
@@ -157,10 +158,27 @@ package actor EventStreamCoordinator {
             await cancelAllStreams()
             await publishStateIfChanged()
 
+        case .willSleep:
+            isSystemAwake = false
+            await cancelAllStreams()
+            await publishStateIfChanged()
+
+        case .didWakeFromSleep:
+            isSystemAwake = true
+            // Recycle any surviving sockets in case sleep occurred without a prior `.willSleep`
+            // (so half-open pre-sleep TCP connections are never reused), then reconnect only if active & online.
+            if !activeStreams.isEmpty {
+                await cancelAllStreams()
+            }
+            await reconcileOrProbe()
+
         case .networkChanged(let online):
+            let wasOnline = isOnline
             isOnline = online
             if online {
-                await reconcileOrProbe()
+                if !wasOnline {
+                    await reconcileOrProbe()
+                }
             } else {
                 await cancelAllStreams()
                 await publishStateIfChanged()
@@ -256,7 +274,7 @@ package actor EventStreamCoordinator {
     }
 
     var canRunStreams: Bool {
-        isAuthenticated && isAppActive && isOnline && isUserEnabled
+        isAuthenticated && isAppActive && isSystemAwake && isOnline && isUserEnabled
     }
 
     var currentPauseReason: EventStreamPauseReason? {
@@ -269,7 +287,7 @@ package actor EventStreamCoordinator {
         if !isOnline {
             return .offline
         }
-        if !isAppActive {
+        if !isAppActive || !isSystemAwake {
             return .inactive
         }
         return nil
@@ -318,55 +336,61 @@ package actor EventStreamCoordinator {
     }
 
     private func reconcileActiveStreams() async {
-        guard canRunStreams, availability == .available else { return }
+        while canRunStreams, availability == .available {
+            let desiredByID = Dictionary(uniqueKeysWithValues: desiredTargets.map { ($0.id, $0) })
 
-        let desiredByID = Dictionary(uniqueKeysWithValues: desiredTargets.map { ($0.id, $0) })
-
-        // 1. Cancel evicted streams first (closing SSE sockets before any LRU subscription DELETE).
-        var evictedTasks: [Task<Void, Never>] = []
-        for id in Array(activeStreams.keys) where desiredByID[id] == nil {
-            if let entry = activeStreams.removeValue(forKey: id) {
-                entry.task.cancel()
-                evictedTasks.append(entry.task)
-            }
-            debounceTasks.removeValue(forKey: id)?.cancel()
-        }
-        for task in evictedTasks {
-            await task.value
-        }
-
-        // 2. Update metadata on kept streams or launch new supervision loops for newly targeted PRs.
-        let timestamp = now()
-        for target in desiredTargets {
-            if var existing = activeStreams[target.id] {
-                existing.target = target
-                existing.state = ActiveEventStream(
-                    id: target.id,
-                    repositoryFullName: target.repositoryFullName,
-                    prNumber: target.prNumber,
-                    title: target.title,
-                    url: target.url,
-                    subscriptionID: existing.state.subscriptionID,
-                    eventTypes: existing.state.eventTypes,
-                    connectionState: existing.state.connectionState,
-                    connectedAt: existing.state.connectedAt,
-                    expiresAt: existing.state.expiresAt,
-                    lastEventAt: existing.state.lastEventAt,
-                    lastEventType: existing.state.lastEventType,
-                    isFocusedTask: target.isFocusedTask
-                )
-                activeStreams[target.id] = existing
-                if var cached = cachedSubscriptions[target.id] {
-                    cached.lastUsedAt = timestamp
-                    cachedSubscriptions[target.id] = cached
+            // 1. Cancel evicted streams first (closing SSE sockets before any LRU subscription DELETE).
+            var evictedTasks: [Task<Void, Never>] = []
+            for id in Array(activeStreams.keys) where desiredByID[id] == nil {
+                if let entry = activeStreams.removeValue(forKey: id) {
+                    entry.task.cancel()
+                    evictedTasks.append(entry.task)
                 }
-            } else {
-                startStream(for: target)
+                debounceTasks.removeValue(forKey: id)?.cancel()
             }
-        }
+            if !evictedTasks.isEmpty {
+                for task in evictedTasks {
+                    await task.value
+                }
+                // Re-validate `canRunStreams`, `availability`, and `desiredTargets` after suspension
+                // so a pause, sign-out, or newer target list arriving mid-eviction is honored.
+                continue
+            }
 
-        // 3. Enforce LRU cap on cached inactive subscriptions to protect the shared 100-subscription quota.
-        evictLRUInactiveSubscriptions()
+            // 2. Update metadata on kept streams or launch new supervision loops for newly targeted PRs.
+            let timestamp = now()
+            for target in desiredTargets {
+                if var existing = activeStreams[target.id] {
+                    existing.target = target
+                    existing.state = ActiveEventStream(
+                        id: target.id,
+                        repositoryFullName: target.repositoryFullName,
+                        prNumber: target.prNumber,
+                        title: target.title,
+                        url: target.url,
+                        subscriptionID: existing.state.subscriptionID,
+                        eventTypes: existing.state.eventTypes,
+                        connectionState: existing.state.connectionState,
+                        connectedAt: existing.state.connectedAt,
+                        expiresAt: existing.state.expiresAt,
+                        lastEventAt: existing.state.lastEventAt,
+                        lastEventType: existing.state.lastEventType,
+                        isFocusedTask: target.isFocusedTask
+                    )
+                    activeStreams[target.id] = existing
+                    if var cached = cachedSubscriptions[target.id] {
+                        cached.lastUsedAt = timestamp
+                        cachedSubscriptions[target.id] = cached
+                    }
+                } else {
+                    startStream(for: target)
+                }
+            }
+
+            // 3. Enforce LRU cap on cached inactive subscriptions to protect the shared 100-subscription quota.
+            evictLRUInactiveSubscriptions()
+            return
+        }
     }
 
     private func startStream(for target: StreamTarget) {
@@ -438,22 +462,28 @@ package actor EventStreamCoordinator {
             }
         }
         guard !idsToDelete.isEmpty, let client else { return }
-        let cleanup = Task.detached(priority: .utility) {
+        let cleanupID = UUID()
+        let cleanup = Task.detached(priority: .utility) { [weak self] in
             for subscriptionID in idsToDelete {
                 try? await client.deleteSubscription(id: subscriptionID)
             }
+            await self?.finishCleanupTask(id: cleanupID)
         }
-        cleanupTasks.append(cleanup)
-        cleanupTasks.removeAll { $0.isCancelled }
+        cleanupTasks[cleanupID] = cleanup
+    }
+
+    private func finishCleanupTask(id: UUID) {
+        cleanupTasks.removeValue(forKey: id)
     }
 
     private func stopAndDeleteOwnedSubscriptions() async {
         // Close every SSE stream before issuing any DELETE (GitHub DELETE does not close open streams).
         await cancelAllStreams()
-        for task in cleanupTasks {
+        let pendingCleanups = Array(cleanupTasks.values)
+        cleanupTasks.removeAll()
+        for task in pendingCleanups {
             await task.value
         }
-        cleanupTasks.removeAll()
 
         let ownedIDs = cachedSubscriptions.values
             .filter(\.createdByUs)

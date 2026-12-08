@@ -545,6 +545,16 @@ struct WorkspaceAndSchedulerTests {
         await debouncedScheduler.handleLifecycle(.networkChanged(isOnline: true))
         #expect(await debouncedRefreshCount.count == 3)
 
+        // Sleep + background wake -> must not refresh while inactive; becomes eligible on foreground.
+        dateBox.advance(by: 20)
+        await debouncedScheduler.handleLifecycle(.willSleep)
+        await debouncedScheduler.handleLifecycle(.didResignActive)
+        await debouncedScheduler.handleLifecycle(.didWakeFromSleep)
+        #expect(await debouncedRefreshCount.count == 3)
+
+        await debouncedScheduler.handleLifecycle(.didBecomeActive)
+        #expect(await debouncedRefreshCount.count == 4)
+
         await debouncedScheduler.stop()
         await scheduler.stop()
         await prefs.resetToDefaults()

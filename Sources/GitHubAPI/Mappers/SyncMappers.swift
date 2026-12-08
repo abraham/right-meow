@@ -1,23 +1,16 @@
 import Domain
 import Foundation
 
-enum WorkAliasKind: Sendable {
-    case authoredPR
-    case assignedPR
-    case reviewRequestedPR
-    case assignedIssue
-    case mentioned
-    case namespaceItem
-
+extension WorkSearchSlice {
     /// GraphQL alias for this search, matching `WorkspaceWorkGraphQLResponseDTO.DataDTO`.
     var graphQLField: String {
         switch self {
         case .authoredPR: "authoredPRs"
         case .assignedPR: "assignedPRs"
-        case .reviewRequestedPR: "reviewRequestedPRs"
+        case .reviewRequested: "reviewRequestedPRs"
         case .assignedIssue: "assignedIssues"
-        case .mentioned: "mentionedItems"
-        case .namespaceItem: "namespaceItems"
+        case .mention: "mentionedItems"
+        case .ownedRepo: "namespaceItems"
         }
     }
 }
@@ -58,7 +51,7 @@ enum SyncMappers {
 
     static func mapWorkNode(
         _ node: WorkNodeDTO,
-        alias: WorkAliasKind,
+        slice: WorkSearchSlice,
         currentUserLogin: String
     ) -> TaskItem? {
         guard let repo = node.repository,
@@ -103,18 +96,18 @@ enum SyncMappers {
         let lastActivityByCurrentUser = lastActorLogin.caseInsensitiveCompare(currentUserLogin) == .orderedSame
 
         var sources: Set<TaskSource> = []
-        switch alias {
+        switch slice {
         case .authoredPR:
             sources.insert(.authoredPR)
         case .assignedPR:
             sources.insert(.assignedPR)
         case .assignedIssue:
             sources.insert(.assignedIssue)
-        case .mentioned:
+        case .mention:
             sources.insert(.directMention)
-        case .namespaceItem:
+        case .ownedRepo:
             sources.insert(.ownedRepository)
-        case .reviewRequestedPR:
+        case .reviewRequested:
             let reqSources = extractReviewRequestSources(
                 from: node.reviewRequests,
                 currentUserLogin: currentUserLogin

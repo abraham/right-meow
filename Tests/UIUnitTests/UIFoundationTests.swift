@@ -74,7 +74,7 @@ struct UIFoundationTests {
             item: item,
             deterministicScore: 125,
             reasons: [
-                RankingReason(badgeText: "Merge conflict", severity: .critical, signalID: "pr.authored.merge_conflict")
+                RankingReason(badgeText: "Merge conflict", severity: .critical, signalID: .prAuthoredMergeConflict)
             ]
         )
         let detail = FocusedTaskDetailInput(

@@ -1,3 +1,5 @@
+package import Domain
+
 /// Stable macOS Accessibility / XCUITest identifiers for core Right Meow surfaces.
 package enum UIAccessibilityID {
     package static let focusCardMergeButton = "focusCard.mergeButton"
@@ -57,7 +59,7 @@ package enum UIAccessibilityID {
     }
 
     package static let settingsSignalsResetButton = "settings.signals.resetAll"
-    package static func settingsSignalStepper(_ signalID: String) -> String {
-        "settings.signals.stepper.\(signalID)"
+    package static func settingsSignalStepper(_ signalID: RankingSignalID) -> String {
+        "settings.signals.stepper.\(signalID.rawValue)"
     }
 }

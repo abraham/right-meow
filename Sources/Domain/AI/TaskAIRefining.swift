@@ -104,7 +104,7 @@ package enum TaskAIRefinementGuardrails {
             var components = task.components
             components.append(
                 ScoreComponent(
-                    signalID: "ai.refinement.\(tier.rawValue)",
+                    signalID: .aiRefinement(for: tier),
                     delta: clamped,
                     explanation: ref.rationale,
                     category: .modifier

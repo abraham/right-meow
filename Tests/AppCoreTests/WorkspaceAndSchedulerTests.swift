@@ -1053,7 +1053,7 @@ struct WorkspaceAndSchedulerTests {
         if case .success(let queue, _) = await coordinator.currentState().loadState {
             let top = try #require(queue.focusedTask)
             #expect(top.id == securityNotif.canonicalID)
-            #expect(top.components.first { $0.signalID == "mod.snooze_woke" }?.delta == 15)
+            #expect(top.components.first { $0.signalID == .modSnoozeWoke }?.delta == 15)
         } else {
             Issue.record("Expected .success after snooze wake")
         }

@@ -225,7 +225,8 @@ package actor WorkspaceCoordinator {
         if case .success(let queue, _) = state.loadState, let focused = queue.focusedTask {
             skippedIDs.insert(focused.item.canonicalID)
             if let signal = focused.primarySignalID {
-                try? await userStateStore.recordRankingDiagnostic(signalID: signal, event: .skipped, now: now())
+                try? await userStateStore.recordRankingDiagnostic(
+                    signalID: signal.rawValue, event: .skipped, now: now())
             }
             await rerankLocally(trigger: .postAction)
         }
@@ -240,7 +241,8 @@ package actor WorkspaceCoordinator {
         guard focused.id != lastRecordedTopTaskID else { return }
         lastRecordedTopTaskID = focused.id
         if let signal = focused.primarySignalID {
-            try? await userStateStore.recordRankingDiagnostic(signalID: signal, event: .shownAsTop, now: now())
+            try? await userStateStore.recordRankingDiagnostic(
+                signalID: signal.rawValue, event: .shownAsTop, now: now())
         }
     }
 

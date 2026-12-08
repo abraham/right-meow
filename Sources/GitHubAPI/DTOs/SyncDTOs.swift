@@ -38,14 +38,14 @@ struct WorkspaceWorkGraphQLResponseDTO: Decodable {
         let namespaceItems: SearchConnectionDTO?
         let rateLimit: GraphQLRateLimitDTO?
 
-        func connection(for alias: WorkAliasKind) -> SearchConnectionDTO? {
-            switch alias {
+        func connection(for slice: WorkSearchSlice) -> SearchConnectionDTO? {
+            switch slice {
             case .authoredPR: authoredPRs
             case .assignedPR: assignedPRs
-            case .reviewRequestedPR: reviewRequestedPRs
+            case .reviewRequested: reviewRequestedPRs
             case .assignedIssue: assignedIssues
-            case .mentioned: mentionedItems
-            case .namespaceItem: namespaceItems
+            case .mention: mentionedItems
+            case .ownedRepo: namespaceItems
             }
         }
     }

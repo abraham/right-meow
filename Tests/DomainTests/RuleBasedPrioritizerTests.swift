@@ -340,8 +340,8 @@ struct RuleBasedPrioritizerTests {
         let ids = Set(ranked.map(\.id.rawValue))
         #expect(ids == ["pr:abraham/right-meow#1", "issue:abraham/right-meow#3"])
         let pr1 = ranked.first { $0.id.rawValue == "pr:abraham/right-meow#1" }
-        #expect(pr1?.components.contains { $0.signalID == "pr.authored.merge_conflict" } == false)
-        #expect(pr1?.components.contains { $0.signalID == "pr.authored.ci_failing" } == false)
+        #expect(pr1?.components.contains { $0.signalID == .prAuthoredMergeConflict } == false)
+        #expect(pr1?.components.contains { $0.signalID == .prAuthoredCIFailing } == false)
     }
 
     @Test("Presets shift ranking cleanly and 100 repeated runs produce byte-identical deterministic order")
@@ -458,13 +458,13 @@ struct RuleBasedPrioritizerTests {
         for boosted in [directChild, nestedGrandchild, transitiveGrandchild] {
             let entry = try! #require(scoreByID[boosted.canonicalID])
             #expect(abs(entry.finalScore - (regularScore + 10.0)) < 0.01)
-            #expect(entry.components.contains { $0.signalID == "mod.epic_sub_issue" && abs($0.delta - 10.0) < 0.01 })
-            #expect(entry.reasons.contains { $0.signalID == "mod.epic_sub_issue" && $0.badgeText == "Epic sub-issue" })
+            #expect(entry.components.contains { $0.signalID == .modEpicSubIssue && abs($0.delta - 10.0) < 0.01 })
+            #expect(entry.reasons.contains { $0.signalID == .modEpicSubIssue && $0.badgeText == "Epic sub-issue" })
         }
 
         // Epics themselves are NOT boosted by themselves.
         #expect(abs(scoreByID[labelEpic.canonicalID]!.finalScore - regularScore) < 0.01)
-        #expect(scoreByID[labelEpic.canonicalID]!.components.contains { $0.signalID == "mod.epic_sub_issue" } == false)
+        #expect(scoreByID[labelEpic.canonicalID]!.components.contains { $0.signalID == .modEpicSubIssue } == false)
 
         // Ordering: directMention (65) > readyToMergePR (62) > epic sub-issues (60) > regular issue (50).
         let rankIndex = Dictionary(uniqueKeysWithValues: ranked.enumerated().map { ($0.element.id, $0.offset) })
@@ -550,13 +550,13 @@ struct RuleBasedPrioritizerTests {
         // Snoozed epic is filtered from queue, yet its descendants are boosted once (+10).
         #expect(byID[snoozedEpic.canonicalID] == nil)
         #expect(
-            byID[childOfSnoozedEpic.canonicalID]?.components.filter { $0.signalID == "mod.epic_sub_issue" }.count == 1)
-        #expect(byID[subEpic.canonicalID]?.components.filter { $0.signalID == "mod.epic_sub_issue" }.count == 1)
-        #expect(byID[childOfSubEpic.canonicalID]?.components.filter { $0.signalID == "mod.epic_sub_issue" }.count == 1)
+            byID[childOfSnoozedEpic.canonicalID]?.components.filter { $0.signalID == .modEpicSubIssue }.count == 1)
+        #expect(byID[subEpic.canonicalID]?.components.filter { $0.signalID == .modEpicSubIssue }.count == 1)
+        #expect(byID[childOfSubEpic.canonicalID]?.components.filter { $0.signalID == .modEpicSubIssue }.count == 1)
 
         // Non-qualifying cases must NOT receive the boost.
         for unboosted in [childOfMentionedEpic, childOfClosedEpic, childOfRegularParent, cycleA, cycleB] {
-            #expect(byID[unboosted.canonicalID]?.components.contains { $0.signalID == "mod.epic_sub_issue" } == false)
+            #expect(byID[unboosted.canonicalID]?.components.contains { $0.signalID == .modEpicSubIssue } == false)
         }
     }
 
@@ -596,8 +596,8 @@ struct RuleBasedPrioritizerTests {
         // .ownedRepository must NOT inflate an already-assigned issue's score or add mod.multi_source.
         #expect(
             abs(byID[assignedOnly.canonicalID]!.finalScore - byID[assignedPlusOwned.canonicalID]!.finalScore) < 0.01)
-        #expect(byID[assignedPlusOwned.canonicalID]!.components.contains { $0.signalID == "mod.multi_source" } == false)
-        #expect(byID[assignedPlusOwned.canonicalID]!.components.contains { $0.signalID == "repo.open_issue" } == false)
+        #expect(byID[assignedPlusOwned.canonicalID]!.components.contains { $0.signalID == .modMultiSource } == false)
+        #expect(byID[assignedPlusOwned.canonicalID]!.components.contains { $0.signalID == .repoOpenIssue } == false)
 
         // Ordering: assigned issue (50) > open repo PR (40) > open repo issue (30) > bot repo PR (40-20=20) > subscribed notif (15)
         let idx = Dictionary(uniqueKeysWithValues: ranked.enumerated().map { ($0.element.id, $0.offset) })
@@ -630,7 +630,7 @@ struct RuleBasedPrioritizerTests {
         }.value
         let byID = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0) })
         func parked(_ item: TaskItem) -> ScoreComponent? {
-            byID[item.canonicalID]?.components.first { $0.signalID == "mod.parked" }
+            byID[item.canonicalID]?.components.first { $0.signalID == .modParked }
         }
 
         #expect(parked(active) == nil)
@@ -659,7 +659,7 @@ struct RuleBasedPrioritizerTests {
         }.value
         let byID = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0) })
         func blocked(_ item: TaskItem) -> ScoreComponent? {
-            byID[item.canonicalID]?.components.first { $0.signalID == "mod.blocked" }
+            byID[item.canonicalID]?.components.first { $0.signalID == .modBlocked }
         }
 
         #expect(blocked(active) == nil)
@@ -718,10 +718,10 @@ struct RuleBasedPrioritizerTests {
         // nor penalized by mod.draft_pr or mod.bot_author.
         #expect(byID[copilotDraftPendingCI.canonicalID] != nil)
         #expect(
-            byID[copilotDraftPendingCI.canonicalID]!.components.contains { $0.signalID == "mod.draft_pr" } == false
+            byID[copilotDraftPendingCI.canonicalID]!.components.contains { $0.signalID == .modDraftPR } == false
         )
         #expect(
-            byID[copilotDraftPendingCI.canonicalID]!.components.contains { $0.signalID == "mod.bot_author" } == false
+            byID[copilotDraftPendingCI.canonicalID]!.components.contains { $0.signalID == .modBotAuthor } == false
         )
         #expect(byID[copilotDraftPendingCI.canonicalID]?.reasons.first?.badgeText == "2 workflows awaiting approval")
         #expect(byID[contributorPendingCI.canonicalID]?.reasons.first?.badgeText == "1 workflow awaiting approval")
@@ -764,7 +764,7 @@ struct RuleBasedPrioritizerTests {
         }.value
         let byID = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0) })
         func boost(_ item: TaskItem) -> ScoreComponent? {
-            byID[item.canonicalID]?.components.first { $0.signalID == "mod.security_or_bounty" }
+            byID[item.canonicalID]?.components.first { $0.signalID == .modSecurityOrBounty }
         }
 
         #expect(boost(regularIssue) == nil)
@@ -825,16 +825,16 @@ struct RuleBasedPrioritizerTests {
 
         // Passing authored draft gets pr.draft.ready_for_review (+58) without mod.draft_pr or mod.self_last_actor.
         #expect(byID[passingDraft.canonicalID]?.reasons.first?.badgeText == "Draft CI passing")
-        #expect(byID[passingDraft.canonicalID]?.components.contains { $0.signalID == "mod.draft_pr" } == false)
-        #expect(byID[passingDraft.canonicalID]?.components.contains { $0.signalID == "mod.self_last_actor" } == false)
+        #expect(byID[passingDraft.canonicalID]?.components.contains { $0.signalID == .modDraftPR } == false)
+        #expect(byID[passingDraft.canonicalID]?.components.contains { $0.signalID == .modSelfLastActor } == false)
 
         // Ordering: ready to merge (62) > draft CI passing (58) > assigned issue (50) > pending/in-progress drafts
         #expect(idx[readyToMerge.canonicalID]! < idx[passingDraft.canonicalID]!)
         #expect(idx[passingDraft.canonicalID]! < idx[assignedIssue.canonicalID]!)
         #expect(idx[assignedIssue.canonicalID]! < idx[pendingDraft.canonicalID]!)
         #expect(idx[assignedIssue.canonicalID]! < idx[inProgressCopilotDraft.canonicalID]!)
-        #expect(byID[pendingDraft.canonicalID]?.components.contains { $0.signalID == "mod.draft_pr" } == true)
-        #expect(byID[inProgressCopilotDraft.canonicalID]?.components.contains { $0.signalID == "mod.draft_pr" } == true)
+        #expect(byID[pendingDraft.canonicalID]?.components.contains { $0.signalID == .modDraftPR } == true)
+        #expect(byID[inProgressCopilotDraft.canonicalID]?.components.contains { $0.signalID == .modDraftPR } == true)
     }
 
     @Test(
@@ -888,26 +888,26 @@ struct RuleBasedPrioritizerTests {
         let byID = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0) })
 
         // Approved PR with unresolved threads scores pr.authored.unresolved_threads (+72), not ready_to_merge.
-        #expect(byID[unresolvedApproved.canonicalID]?.primarySignalID == "pr.authored.unresolved_threads")
+        #expect(byID[unresolvedApproved.canonicalID]?.primarySignalID == .prAuthoredUnresolvedThreads)
         #expect(
-            byID[unresolvedApproved.canonicalID]?.components.contains { $0.signalID == "pr.authored.ready_to_merge" }
+            byID[unresolvedApproved.canonicalID]?.components.contains { $0.signalID == .prAuthoredReadyToMerge }
                 == false)
         #expect(byID[unresolvedApproved.canonicalID]?.reasons.first?.badgeText == "Unresolved comments")
 
         // Changes requested does not double-count unresolved threads.
-        #expect(byID[changesRequestedWithThreads.canonicalID]?.primarySignalID == "pr.authored.changes_requested")
+        #expect(byID[changesRequestedWithThreads.canonicalID]?.primarySignalID == .prAuthoredChangesRequested)
         #expect(
             byID[changesRequestedWithThreads.canonicalID]?.components.contains {
-                $0.signalID == "pr.authored.unresolved_threads"
+                $0.signalID == .prAuthoredUnresolvedThreads
             } == false)
 
         // Clean approved PR gets ready_to_merge (+62), ranked below unresolved threads (+72).
-        #expect(byID[cleanApproved.canonicalID]?.primarySignalID == "pr.authored.ready_to_merge")
+        #expect(byID[cleanApproved.canonicalID]?.primarySignalID == .prAuthoredReadyToMerge)
         #expect(byID[unresolvedApproved.canonicalID]!.finalScore > byID[cleanApproved.canonicalID]!.finalScore)
 
         // Draft PR with unresolved threads does not claim "Draft CI passing".
         #expect(
-            byID[draftWithThreads.canonicalID]?.components.contains { $0.signalID == "pr.draft.ready_for_review" }
+            byID[draftWithThreads.canonicalID]?.components.contains { $0.signalID == .prDraftReadyForReview }
                 == false)
     }
 
@@ -939,12 +939,12 @@ struct RuleBasedPrioritizerTests {
         let byID = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0) })
 
         // Recently expired snooze gets +15 via RankingContext; expired > 2h does not.
-        #expect(byID[recentlyWoken.canonicalID]?.components.first { $0.signalID == "mod.snooze_woke" }?.delta == 15)
-        #expect(byID[longExpired.canonicalID]?.components.contains { $0.signalID == "mod.snooze_woke" } == false)
+        #expect(byID[recentlyWoken.canonicalID]?.components.first { $0.signalID == .modSnoozeWoke }?.delta == 15)
+        #expect(byID[longExpired.canonicalID]?.components.contains { $0.signalID == .modSnoozeWoke } == false)
 
         // Security modifier (+25) outranks subscribed notification (+15) in reasons, yet primarySignalID stays the primary signal.
-        #expect(byID[recentlyWoken.canonicalID]?.reasons.first?.signalID == "mod.security_or_bounty")
-        #expect(byID[recentlyWoken.canonicalID]?.primarySignalID == "notif.unread.subscribed")
+        #expect(byID[recentlyWoken.canonicalID]?.reasons.first?.signalID == .modSecurityOrBounty)
+        #expect(byID[recentlyWoken.canonicalID]?.primarySignalID == .notifUnreadSubscribed)
 
         // Fallback task with no primary signal reports primarySignalID == nil.
         #expect(byID[quietAuthored.canonicalID]?.primarySignalID == nil)

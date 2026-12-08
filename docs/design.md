@@ -545,6 +545,7 @@ Single-letter shortcuts are active on the Focus Stage and **automatically suppre
 - **Tabs:**
   - **Account:** Signed-in user, granted OAuth scopes, org SSO status list, `[ Clear Local Cache ]` (wipes `github-cache.sqlite` + `blobs/` without losing snoozes), and `[ Sign Out ]`.
   - **Ranking:** Preset selector (`Balanced`, `Unblock Team`, `Ship My PRs`, `Inbox Triage`) + rule toggles from [prioritization-engine.md](./prioritization-engine.md).
+  - **Signals:** Grouped list of every deterministic ranking signal, modifier, and time dynamic with up/down steppers (`0.1×`–`2.0×`, default `1.0×`) and `[ Reset All ]`.
   - **Snoozed:** List of all active local snoozes across workspaces with `[ Wake Now ]` and `[ Wake All ]`.
   - **General:** Refresh interval, motion preferences (respects macOS Reduce Motion automatically), and fast-follow AI provider opt-in & per-org privacy toggles (per [ai.md](./ai.md)).
 

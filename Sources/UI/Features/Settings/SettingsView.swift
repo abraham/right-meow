@@ -19,6 +19,10 @@ package struct SettingsView: View {
                 rankingTab
             }
 
+            Tab("Signals", systemImage: "slider.horizontal.3") {
+                signalsTab
+            }
+
             Tab("Snoozed", systemImage: "clock") {
                 snoozedTab
             }
@@ -27,7 +31,7 @@ package struct SettingsView: View {
                 generalTab
             }
         }
-        .frame(width: 580, height: 460)
+        .frame(width: 620, height: 500)
     }
 
     // MARK: - Account Tab
@@ -182,6 +186,98 @@ package struct SettingsView: View {
         .formStyle(.grouped)
     }
 
+    // MARK: - Signals Tab
+
+    private var signalsTab: some View {
+        let policy = store.preferences.rankingPolicy
+        return Form {
+            Section {
+                HStack(alignment: .center, spacing: 12) {
+                    Text(
+                        "Adjust each ranking signal's priority multiplier between 0.1× and 2.0× (1.0× is default). Changes re-rank your queue immediately."
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    Button("Reset All") {
+                        var updated = policy
+                        updated.signalMultipliers.removeAll()
+                        store.send(.updateRankingPolicy(updated))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(!policy.hasCustomSignalMultipliers)
+                    .accessibilityIdentifier(UIAccessibilityID.settingsSignalsResetButton)
+                }
+            }
+
+            ForEach(RankingSignalGroup.allCases, id: \.self) { group in
+                let signals = RankingPolicy.allSignals.filter { $0.group == group }
+                if !signals.isEmpty {
+                    Section(group.rawValue) {
+                        ForEach(signals) { signal in
+                            signalWeightRow(signal: signal, policy: policy)
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func signalWeightRow(signal: RankingSignalDefinition, policy: RankingPolicy) -> some View {
+        let multiplier = policy.multiplier(for: signal.id)
+        let isCustomized = abs(multiplier - RankingPolicy.defaultSignalMultiplier) >= 0.001
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(signal.title)
+                        .font(.callout.weight(.medium))
+                    Text(signal.baseWeightLabel)
+                        .font(Typography.counterMono)
+                        .foregroundStyle(.tertiary)
+                }
+                Text(signal.detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 6) {
+                Text(Self.formatMultiplier(multiplier))
+                    .font(Typography.counterMono)
+                    .foregroundStyle(isCustomized ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                    .frame(minWidth: 38, alignment: .trailing)
+
+                Stepper(
+                    signal.title,
+                    value: Binding(
+                        get: { policy.multiplier(for: signal.id) },
+                        set: { newValue in
+                            var updated = policy
+                            updated.setMultiplier(newValue, for: signal.id)
+                            store.send(.updateRankingPolicy(updated))
+                        }
+                    ),
+                    in: RankingPolicy.minSignalMultiplier...RankingPolicy.maxSignalMultiplier,
+                    step: RankingPolicy.signalMultiplierStep
+                )
+                .labelsHidden()
+                .controlSize(.small)
+                .accessibilityLabel("\(signal.title) priority multiplier")
+                .accessibilityValue(Self.formatMultiplier(multiplier))
+                .accessibilityIdentifier(UIAccessibilityID.settingsSignalStepper(signal.id))
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private static func formatMultiplier(_ value: Double) -> String {
+        String(format: "%.1f×", RankingPolicy.clampedSignalMultiplier(value))
+    }
+
     // MARK: - Snoozed Tab
 
     private var snoozedTab: some View {
@@ -313,6 +409,7 @@ package struct SettingsView: View {
                 shortcutRow("Toggle Activity Log", keys: "⌘L")
                 shortcutRow("Open focused task on GitHub", keys: "O")
                 shortcutRow("Comment / Approve / Request Changes", keys: "C / A / R")
+                shortcutRow("Approve pending workflows", keys: "W")
                 shortcutRow("Mark notification read", keys: "M")
                 shortcutRow("Delegate to Copilot", keys: "D")
                 shortcutRow("Snooze or skip task", keys: "S / →")

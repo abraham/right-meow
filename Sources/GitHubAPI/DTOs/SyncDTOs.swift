@@ -84,6 +84,15 @@ struct CommentConnectionDTO: Decodable {
     let nodes: [CommentNodeDTO?]
 }
 
+struct ReviewActivityConnectionDTO: Decodable {
+    struct ReviewNodeDTO: Decodable {
+        let author: ActorDTO?
+        let submittedAt: String?
+        let updatedAt: String?
+    }
+    let nodes: [ReviewNodeDTO?]
+}
+
 struct ReviewRequestConnectionDTO: Decodable {
     struct ReviewRequestNodeDTO: Decodable {
         struct RequestedReviewerDTO: Decodable {
@@ -143,6 +152,11 @@ struct CommitChecksConnectionDTO: Decodable {
                 let state: String?
                 let contexts: ContextsDTO?
             }
+            struct CommitAuthorDTO: Decodable {
+                let user: ActorDTO?
+            }
+            let committedDate: String?
+            let author: CommitAuthorDTO?
             let statusCheckRollup: StatusCheckRollupDTO?
             let checkSuites: CheckSuiteConnectionDTO?
         }
@@ -200,6 +214,7 @@ struct WorkNodeDTO: Decodable {
     let reviewDecision: String?
     let reviewRequests: ReviewRequestConnectionDTO?
     let commits: CommitChecksConnectionDTO?
+    let reviews: ReviewActivityConnectionDTO?
     let reviewThreads: ReviewThreadConnectionDTO?
     let comments: CommentConnectionDTO?
     let labels: LabelConnectionDTO?
@@ -212,7 +227,7 @@ struct WorkNodeDTO: Decodable {
         case typeName = "__typename"
         case number, title, url, state, isDraft, updatedAt, additions, deletions
         case repository, author, mergeable, mergeStateStatus, reviewDecision
-        case reviewRequests, commits, reviewThreads, comments
+        case reviewRequests, commits, reviews, reviewThreads, comments
         case labels, projectItems, issueType, issueDependenciesSummary, parent
     }
 }

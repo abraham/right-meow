@@ -748,7 +748,8 @@ struct GitHubSyncClientTests {
         #expect(page.items[0].canonicalID == TaskCanonicalID("issue:acme-org/payments#884"))
         #expect(page.items[0].kind == .issue)
         #expect(page.items[0].url == URL(string: "https://github.com/acme-org/payments/issues/884"))
-        #expect(page.items[1].sources.contains(.reviewRequestedDirectly))
+        #expect(page.items[1].sources == [.unreadNotification(reason: .reviewRequested)])
+        #expect(!page.items[1].sources.contains(.reviewRequestedDirectly))
         // X-Poll-Interval: 15 clamped up to 60s minimum.
         #expect(validator?.pollIntervalSeconds == 60)
     }
@@ -1294,5 +1295,148 @@ struct GitHubSyncClientTests {
 
         let readOnly = try #require(batch.reviewRequestedPRs.first { $0.number == 511 })
         #expect(readOnly.prHealth?.workflowsAwaitingApprovalCount == 0)
+    }
+
+    @Test(
+        "PR latest activity accounts for reviews and commits (not just comments), and Copilot task missing timestamps use the injected clock"
+    )
+    func prReviewCommitActivityAndInjectedCopilotClock() async throws {
+        let fixedNow = Date(timeIntervalSince1970: 1_765_030_000)
+        let graphqlJSON = """
+            {
+              "data": {
+                "rateLimit": { "cost": 1, "remaining": 4999, "resetAt": "2026-12-06T15:00:00Z" },
+                "authoredPRs": {
+                  "pageInfo": { "hasNextPage": false, "endCursor": null },
+                  "nodes": [
+                    {
+                      "__typename": "PullRequest",
+                      "number": 601,
+                      "title": "Reviewed by sara after author comment",
+                      "url": "https://github.com/abraham/right-meow/pull/601",
+                      "state": "OPEN",
+                      "isDraft": false,
+                      "updatedAt": "2026-12-06T14:00:00Z",
+                      "repository": { "name": "right-meow", "owner": { "login": "abraham" } },
+                      "author": { "login": "abraham", "__typename": "User" },
+                      "mergeable": "MERGEABLE",
+                      "mergeStateStatus": "CLEAN",
+                      "reviewDecision": "REVIEW_REQUIRED",
+                      "reviewRequests": { "nodes": [] },
+                      "commits": {
+                        "nodes": [
+                          {
+                            "commit": {
+                              "committedDate": "2026-12-06T12:00:00Z",
+                              "author": { "user": { "login": "abraham" } },
+                              "statusCheckRollup": null,
+                              "checkSuites": { "nodes": [] }
+                            }
+                          }
+                        ]
+                      },
+                      "reviews": {
+                        "nodes": [
+                          {
+                            "author": { "login": "sara", "__typename": "User" },
+                            "submittedAt": "2026-12-06T14:00:00Z",
+                            "updatedAt": "2026-12-06T14:00:00Z"
+                          }
+                        ]
+                      },
+                      "reviewThreads": { "nodes": [] },
+                      "comments": {
+                        "nodes": [
+                          { "author": { "login": "abraham", "__typename": "User" }, "updatedAt": "2026-12-06T13:00:00Z" }
+                        ]
+                      }
+                    },
+                    {
+                      "__typename": "PullRequest",
+                      "number": 602,
+                      "title": "Author pushed commit after sara review",
+                      "url": "https://github.com/abraham/right-meow/pull/602",
+                      "state": "OPEN",
+                      "isDraft": false,
+                      "updatedAt": "2026-12-06T15:00:00Z",
+                      "repository": { "name": "right-meow", "owner": { "login": "abraham" } },
+                      "author": { "login": "abraham", "__typename": "User" },
+                      "mergeable": "MERGEABLE",
+                      "mergeStateStatus": "CLEAN",
+                      "reviewDecision": "REVIEW_REQUIRED",
+                      "reviewRequests": { "nodes": [] },
+                      "commits": {
+                        "nodes": [
+                          {
+                            "commit": {
+                              "committedDate": "2026-12-06T15:00:00Z",
+                              "author": { "user": { "login": "abraham" } },
+                              "statusCheckRollup": null,
+                              "checkSuites": { "nodes": [] }
+                            }
+                          }
+                        ]
+                      },
+                      "reviews": {
+                        "nodes": [
+                          {
+                            "author": { "login": "sara", "__typename": "User" },
+                            "submittedAt": "2026-12-06T14:00:00Z",
+                            "updatedAt": "2026-12-06T14:00:00Z"
+                          }
+                        ]
+                      },
+                      "reviewThreads": { "nodes": [] },
+                      "comments": { "nodes": [] }
+                    }
+                  ]
+                },
+                "assignedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "reviewRequestedPRs": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "assignedIssues": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "mentionedItems": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                "namespaceItems": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] }
+              }
+            }
+            """
+        let copilotJSON = """
+            {
+              "tasks": [
+                {
+                  "id": "no-ts-1",
+                  "name": "Timeless Copilot task",
+                  "state": "waiting_for_user",
+                  "repository": { "full_name": "abraham/right-meow" }
+                }
+              ]
+            }
+            """
+
+        let transport = FakeHTTPTransport { request in
+            if request.url.path.hasSuffix("/agents/tasks") {
+                return HTTPResponse(statusCode: 200, body: Data(copilotJSON.utf8))
+            }
+            return HTTPResponse(statusCode: 200, body: Data(graphqlJSON.utf8))
+        }
+        let client = GitHubSyncClient(executor: makeExecutor(transport: transport, now: fixedNow), now: { fixedNow })
+        let scope = WorkspaceScope.personal(ownerLogin: "abraham")
+
+        let work = try await client.fetchWorkspaceWork(scope: scope, currentUserLogin: "abraham")
+        let pr601 = try #require(work.authoredPRs.first { $0.number == 601 })
+        let pr602 = try #require(work.authoredPRs.first { $0.number == 602 })
+
+        // Sara's 14:00 review is newer than Abraham's 13:00 comment -> NOT waiting on reply.
+        #expect(pr601.lastActivityByCurrentUser == false)
+        // Abraham's 15:00 commit is newer than Sara's 14:00 review -> last actor is current user.
+        #expect(pr602.lastActivityByCurrentUser == true)
+
+        // Copilot task without updated_at/created_at falls back deterministically to injected `now`.
+        guard case .modified(let page, _) = try await client.fetchCopilotTasks(scope: scope, validator: nil) else {
+            Issue.record("Expected .modified Copilot tasks")
+            return
+        }
+        let task = try #require(page.items.first)
+        #expect(task.updatedAt == fixedNow)
+        #expect(task.lastHumanActivityAt == fixedNow)
     }
 }

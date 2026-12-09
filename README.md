@@ -46,6 +46,14 @@ Right Meow fetches your issues, pull requests, review requests, mentions, notifi
 - macOS 26+ (Apple Silicon)
 - Swift 6.2+ (for building from source)
 
+## Repository Layout
+
+Right Meow is structured as a monorepo (see [Monorepo Architecture](./docs/monorepo.md)):
+
+- `macos/` — Native macOS SwiftPM app (`Package.swift`, `Sources/`, `Tests/`, `Features/`, `scripts/`). Open `macos/Package.swift` directly in Xcode.
+- `Casks/` — Homebrew Cask formula (kept at repository root for `brew tap`).
+- `docs/` — Living engineering and product specifications.
+
 ## Development
 
 Sign-in uses GitHub's OAuth Device Flow. Set `RIGHT_MEOW_GITHUB_CLIENT_ID` to a GitHub OAuth App or GitHub App Client ID with Device Flow enabled before launching:
@@ -55,10 +63,10 @@ export RIGHT_MEOW_GITHUB_CLIENT_ID="<your-client-id>"
 make run
 ```
 
-Common commands:
+Common commands (from the repository root):
 
 ```bash
-make build      # Build all SwiftPM targets
+make build      # Build all macOS SwiftPM targets
 make test       # Run unit and Cucumber feature tests
 make ui-smoke   # Run the macOS UI smoke suite
 make format     # Format Swift sources with swift-format

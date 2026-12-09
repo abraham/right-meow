@@ -51,23 +51,23 @@ jobs:
           persist-credentials: false
 
       - name: Verify fixtures are redacted & Gherkin syntax is valid
-        run: ./scripts/check-fixtures-redacted.sh
+        run: ./macos/scripts/check-fixtures-redacted.sh
 
       - name: Run unit & Cucumber feature test suites
-        run: ./scripts/run-tests.sh
+        run: ./macos/scripts/run-tests.sh
 
       - name: Run macOS UI smoke suite
-        run: ./scripts/run-ui-smoke.sh
+        run: ./macos/scripts/run-ui-smoke.sh
 
       - name: Build, ad-hoc sign, and package Release .app archive
         id: package
         env:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          ./scripts/build-release-app.sh --version "$VERSION"
-          SHA256="$(awk '{print $1}' "build/RightMeow-${VERSION}-macos.zip.sha256")"
-          ./scripts/render-cask.sh --version "$VERSION" --sha256 "$SHA256" > build/right-meow.rb
-          ruby -c build/right-meow.rb
+          ./macos/scripts/build-release-app.sh --version "$VERSION"
+          SHA256="$(awk '{print $1}' "macos/build/RightMeow-${VERSION}-macos.zip.sha256")"
+          ./macos/scripts/render-cask.sh --version "$VERSION" --sha256 "$SHA256" > macos/build/right-meow.rb
+          ruby -c macos/build/right-meow.rb
           echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
 
       - name: Upload release artifacts
@@ -75,9 +75,9 @@ jobs:
         with:
           name: release-artifacts
           path: |
-            build/RightMeow-*-macos.zip
-            build/RightMeow-*-macos.zip.sha256
-            build/right-meow.rb
+            macos/build/RightMeow-*-macos.zip
+            macos/build/RightMeow-*-macos.zip.sha256
+            macos/build/right-meow.rb
           if-no-files-found: error
           retention-days: 14
 

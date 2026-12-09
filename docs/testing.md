@@ -204,7 +204,7 @@ Feature: Taking GitHub actions and delegating to Copilot in-app
 ## 4. UI Smoke Suite (`XCUITest`)
 
 Keep `XCUITest` intentionally small (5–9 high-signal scenarios) so it validates real macOS `.app` wiring without slowing down PRs:
-- Build with the opt-in `UITesting` package trait (`swift build --traits UITesting`, done by `scripts/run-ui-smoke.sh`), then launch `RightMeow.app` with `--uitesting --scenario=<name>` to inject a scripted `FakeHTTPTransport`, in-memory storage, and a deterministic pre-seeded auth/cache state. Release builds omit the trait, so the fixtures, smoke driver, and `TestSupport` are not compiled in; `build-release-app.sh` fails if `--uitesting` code is present.
+- Build with the opt-in `UITesting` package trait (`swift build --traits UITesting`, done by `macos/scripts/run-ui-smoke.sh`), then launch `RightMeow.app` with `--uitesting --scenario=<name>` to inject a scripted `FakeHTTPTransport`, in-memory storage, and a deterministic pre-seeded auth/cache state. Release builds omit the trait, so the fixtures, smoke driver, and `TestSupport` are not compiled in; `macos/scripts/build-release-app.sh` fails if `--uitesting` code is present.
 - **Required smoke scenarios:**
   1. Unauthenticated launch shows Onboarding + scope explanation; clicking Sign In transitions to the Device Flow verification view.
   2. Authenticated launch renders the Focus Card with ranking reasons and primary actions.
@@ -222,18 +222,18 @@ Keep `XCUITest` intentionally small (5–9 high-signal scenarios) so it validate
 
 ### Determinism & Security Rules
 - **Offline firewall:** Test targets never construct a live `URLSession` transport; any unregistered endpoint in `MockHTTPTransport` fails the test immediately with the unexpected method + URL.
-- **Secret-free fixtures:** `./scripts/check-fixtures-redacted.sh` scans `Tests/Fixtures/` and `Features/` and fails if any real token pattern (`gho_`, `ghp_`, `ghu_`, `github_pat_`, unredacted `Authorization: Bearer`) appears.
-- **Report output:** Cucumber runs emit `build/cucumber-report.json` (used by CI artifacts and local inspection) alongside standard `.xcresult` bundles.
+- **Secret-free fixtures:** `./macos/scripts/check-fixtures-redacted.sh` scans `macos/Tests/` and `macos/Features/` and fails if any real token pattern (`gho_`, `ghp_`, `ghu_`, `github_pat_`, unredacted `Authorization: Bearer`) appears.
+- **Report output:** Cucumber runs emit `macos/build/cucumber-report.json` (used by CI artifacts and local inspection) alongside standard `.xcresult` bundles.
 
 ### Local Developer Commands
 
 | Command | Scope | Target Runtime |
 | :--- | :--- | ---: |
 | `make test` | `DomainTests`, `GitHubAPITests`, `StorageTests`, `AITests`, `AppCoreTests`, `UIUnitTests`, `AppCompositionTests` | `< 5 s` |
-| `make features` | All Cucumber `Features/*.feature` specs + `build/cucumber-report.json` | `< 5 s` |
-| `make ui-smoke` | Build `RightMeow.app` + run `XCUITest` smoke suite (`--uitesting`) | `< 45 s` |
+| `make features` | All Cucumber `macos/Features/*.feature` specs + `macos/build/cucumber-report.json` | `< 5 s` |
+| `make ui-smoke` | Build `macos/build/RightMeow.app` + run UI smoke suite (`--uitesting`) | `< 45 s` |
 | `make check-fixtures` | Verify zero tokens/secrets in fixtures and valid Gherkin syntax | `< 2 s` |
-| `make format-check` | `swift format lint --strict` against `.swift-format` (same check as CI `swift-lint`) | `< 5 s` |
+| `make format-check` | `swift format lint --strict` against `macos/.swift-format` (same check as CI `swift-lint`) | `< 5 s` |
 | `make format` | Rewrite Swift sources in place with `swift format` | `< 5 s` |
 
 ---

@@ -173,38 +173,40 @@ Every subsystem feeds the user-visible **Activity Log Sidebar** (`⌘L`, Screen 
 ```text
 right-meow/
 ├── .github/workflows/
-│   ├── ci.yml                     # lint, swift-lint, unit+Cucumber tests, ui-smoke -> ci-required gate
-│   ├── release.yml                # Tag build (.app .zip + SHA-256) -> GitHub Release + Cask stanza
+│   ├── ci.yml                     # changes -> lint, swift-lint, build-and-test -> ci-required gate
+│   ├── release.yml                # Tag build (.app .zip + SHA-256) -> GitHub Release + Cask PR
 │   └── actions.lock               # Pinned via `gh actions-lock`, verified in CI lint job
-├── Package.swift                  # Local Swift packages enforcing strict module import boundaries
-├── RightMeow.xcodeproj            # macOS .app target + XCUITest target linking local Swift packages
-├── Sources/
-│   ├── Domain/                    # Pure models by topic: Auth/, Activity/, Preferences/, Workspace/, Tasks/,
-│   │                              # Ranking/ (prioritization engine), AI/, State/ (AsyncState, ActionState), Support/
-│   ├── GitHubAPI/                 # Auth, GraphQL work searches, conditional REST, Copilot APIs, actions
-│   ├── Storage/                   # GRDB/SQLite stores, blob LRU cache, Keychain, redacted ActivityLog
-│   ├── AI/                        # Disabled, Apple Foundation Models, isolated Copilot SDK pipeline
-│   ├── AppCore/                   # Background coordinators, SWR sync, write-through orchestration
-│   ├── UI/                        # Thin SwiftUI views, @MainActor stores, DisplaySnapshotBuilder, Motion
-│   ├── AppComposition/            # Composition Root: AppDependencies, AppContainerFactory, AppCoreBridge, translators
-│   ├── TestSupport/               # Shared test doubles (FakeHTTPTransport, RecordingSystemIO, TestClock, StubGitHubSyncClient,
-│   │                              # in-memory stores); linked by tests and the UITesting trait, never into release builds
-│   └── RightMeowApp/              # @main executable: scenes, lifecycle, prod vs. --uitesting dependency selection
-├── Features/                      # Living Cucumber Gherkin .feature specifications
-├── Tests/
-│   ├── DomainTests/
-│   ├── GitHubAPITests/
-│   ├── StorageTests/
-│   ├── AITests/
-│   ├── AppCoreTests/
-│   ├── UIUnitTests/
-│   ├── AppCompositionTests/       # UIIntent → AppIntent and AppCoreSnapshot → AppDisplaySnapshot translation
-│   ├── FeatureTests/              # Headless Cucumber runner driving real AppCore vertical slice
-│   ├── UITests/                   # Lean macOS XCUITest smoke suite (--uitesting fixtures)
-│   └── Fixtures/                  # Sanitized, secret-checked JSON payloads
-├── scripts/                       # CI & local test/lint/packaging/cask helper scripts
+├── Casks/
+│   └── right-meow.rb              # Homebrew Cask (must stay at repository root for `brew tap`)
+├── macos/                         # Self-contained macOS SwiftPM application (see monorepo.md)
+│   ├── .swift-format              # Swift formatting & lint rules
+│   ├── Package.swift              # Local Swift targets enforcing strict module import boundaries
+│   ├── Package.resolved           # Pinned SwiftPM dependencies
+│   ├── Sources/
+│   │   ├── Domain/                # Pure models by topic: Auth/, Activity/, Preferences/, Workspace/, Tasks/,
+│   │   │                          # Ranking/ (prioritization engine), AI/, State/ (AsyncState, ActionState), Support/
+│   │   ├── GitHubAPI/             # Auth, GraphQL work searches, conditional REST, Copilot APIs, actions
+│   │   ├── Storage/               # GRDB/SQLite stores, blob LRU cache, Keychain, redacted ActivityLog
+│   │   ├── AI/                    # Disabled, Apple Foundation Models, isolated Copilot SDK pipeline
+│   │   ├── AppCore/               # Background coordinators, SWR sync, write-through orchestration
+│   │   ├── UI/                    # Thin SwiftUI views, @MainActor stores, DisplaySnapshotBuilder, Motion
+│   │   ├── AppComposition/        # Composition Root: AppDependencies, AppContainerFactory, AppCoreBridge, translators
+│   │   ├── TestSupport/           # Shared test doubles (FakeHTTPTransport, RecordingSystemIO, TestClock, StubGitHubSyncClient,
+│   │   │                          # in-memory stores); linked by tests and the UITesting trait, never into release builds
+│   │   └── RightMeowApp/          # @main executable: scenes, lifecycle, prod vs. --uitesting dependency selection
+│   ├── Features/                  # Living Cucumber Gherkin .feature specifications
+│   ├── Tests/
+│   │   ├── DomainTests/
+│   │   ├── GitHubAPITests/
+│   │   ├── StorageTests/
+│   │   ├── AITests/
+│   │   ├── AppCoreTests/
+│   │   ├── UIUnitTests/
+│   │   ├── AppCompositionTests/   # UIIntent → AppIntent and AppCoreSnapshot → AppDisplaySnapshot translation
+│   │   └── FeatureTests/          # Headless Cucumber runner driving real AppCore vertical slice
+│   └── scripts/                   # macOS test, lint, UI smoke, packaging, and Cask helper scripts
 ├── docs/                          # Living engineering & product specifications (this directory)
-└── Makefile                       # Local developer shortcuts mirroring CI (`make test`, `make features`, ...)
+└── Makefile                       # Root task runner delegating to macos/ (`make test`, `make features`, ...)
 ```
 
 ---

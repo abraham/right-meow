@@ -211,7 +211,7 @@ package protocol GitHubCacheStore: Sendable {
         nextRetryAt: Date?,
         at: Date
     ) async throws
-    func clearSourceFailure(scope: WorkspaceScope, sourceKind: SourceKind, at: Date) async throws
+    func clearSourceFailure(scope: WorkspaceScope, sourceKind: SourceKind, at: Date?) async throws
     func clearTransientSourceRetries(scope: WorkspaceScope) async throws
     func sourceNextRetryDates(scope: WorkspaceScope) async throws -> [SourceKind: Date]
     func saveWorkspaces(_ workspaces: [WorkspaceSummary], syncedAt: Date) async throws

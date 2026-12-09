@@ -1260,4 +1260,118 @@ struct WorkspaceAndSchedulerTests {
         await scheduler.stop()
         await prefs.resetToDefaults()
     }
+
+    @Test(
+        "Sticky GraphQL warnings clear on clean recovery, clear .graphQLWork on partial recovery, and supersede .graphQLPartial on full failure"
+    )
+    func graphQLWarningsClearAndSupersedeCleanly() async throws {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let clock = TestClock(start)
+        let scope = WorkspaceScope.organization(login: "acme-org")
+        let cache = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.gql-warn.\(UUID().uuidString)")
+        await prefs.resetToDefaults()
+
+        let issue = makeTask(owner: "acme-org", repo: "api", number: 77, title: "Tracked issue", now: start)
+
+        enum WorkOutcome {
+            case clean
+            case partial
+            case fullFailure
+        }
+        actor ModeBox {
+            var outcome: WorkOutcome = .fullFailure
+            func set(_ next: WorkOutcome) { outcome = next }
+        }
+        let mode = ModeBox()
+
+        let syncClient = StubGitHubSyncClient(
+            workHandler: { _, _ in
+                switch await mode.outcome {
+                case .clean:
+                    return WorkspaceWorkBatch(assignedIssues: [issue])
+                case .partial:
+                    return WorkspaceWorkBatch(
+                        assignedIssues: [issue],
+                        isTruncatedBySource: [.mention: true],
+                        partialErrors: [.serverError(statusCode: 502, message: "Bad Gateway")]
+                    )
+                case .fullFailure:
+                    throw GitHubAPIError.serverError(statusCode: 503, message: "Service Unavailable")
+                }
+            }
+        )
+
+        let coordinator = WorkspaceCoordinator(
+            syncClient: syncClient,
+            cacheStore: cache,
+            validatorStore: cache,
+            userStateStore: userDB,
+            preferencesStore: prefs,
+            now: { clock.now() }
+        )
+
+        // 1. Full GraphQL failure records .graphQLWork warning (while healthy notifications/copilot keep .success).
+        await coordinator.selectWorkspace(scope, currentUserLogin: "abraham")
+        await coordinator.waitForActiveSync()
+        if case .success(_, let meta) = await coordinator.currentState().loadState {
+            #expect(meta.partialWarnings.map(\.source) == [SourceKind.graphQLWork.rawValue])
+        } else {
+            Issue.record("Expected degraded .success with .graphQLWork warning")
+        }
+
+        // 2. Partial GraphQL recovery clears .graphQLWork and shows only .graphQLPartial.
+        await mode.set(.partial)
+        clock.advance(by: 60)
+        await coordinator.refresh(trigger: .manual)
+        await coordinator.waitForActiveSync()
+        if case .success(_, let meta) = await coordinator.currentState().loadState {
+            #expect(meta.partialWarnings.map(\.source) == [SourceKind.graphQLPartial.rawValue])
+        } else {
+            Issue.record("Expected degraded .success with only .graphQLPartial warning")
+        }
+
+        // 3. Full GraphQL failure supersedes .graphQLPartial so only .graphQLWork is shown.
+        await mode.set(.fullFailure)
+        clock.advance(by: 60)
+        await coordinator.refresh(trigger: .manual)
+        await coordinator.waitForActiveSync()
+        if case .success(_, let meta) = await coordinator.currentState().loadState {
+            #expect(meta.partialWarnings.map(\.source) == [SourceKind.graphQLWork.rawValue])
+        } else {
+            Issue.record("Expected degraded .success with only .graphQLWork warning")
+        }
+
+        // 4. Clean GraphQL sync clears both .graphQLWork and .graphQLPartial warnings completely.
+        await mode.set(.clean)
+        clock.advance(by: 60)
+        await coordinator.refresh(trigger: .manual)
+        await coordinator.waitForActiveSync()
+        if case .success(_, let meta) = await coordinator.currentState().loadState {
+            #expect(meta.partialWarnings.isEmpty)
+        } else {
+            Issue.record("Expected healthy .success with zero warnings")
+        }
+
+        // 5. Partial warning followed directly by clean sync also clears .graphQLPartial.
+        await mode.set(.partial)
+        clock.advance(by: 60)
+        await coordinator.refresh(trigger: .manual)
+        await coordinator.waitForActiveSync()
+        if case .success(_, let meta) = await coordinator.currentState().loadState {
+            #expect(meta.partialWarnings.map(\.source) == [SourceKind.graphQLPartial.rawValue])
+        }
+        await mode.set(.clean)
+        clock.advance(by: 60)
+        await coordinator.refresh(trigger: .manual)
+        await coordinator.waitForActiveSync()
+        if case .success(_, let meta) = await coordinator.currentState().loadState {
+            #expect(meta.partialWarnings.isEmpty)
+        } else {
+            Issue.record("Expected healthy .success with zero warnings after partial recovery")
+        }
+
+        await prefs.resetToDefaults()
+    }
 }

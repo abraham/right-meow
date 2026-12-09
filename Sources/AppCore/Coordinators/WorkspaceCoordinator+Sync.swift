@@ -275,6 +275,8 @@ extension WorkspaceCoordinator {
         } catch is CancellationError {
             return .skippedFresh
         } catch {
+            // Supersede any stale partial warning from an earlier sync without bumping `last_success_at`.
+            try? await cacheStore.clearSourceFailure(scope: scope, sourceKind: .graphQLPartial, at: nil)
             return await recordSourceSyncFailure(
                 error,
                 scope: scope,

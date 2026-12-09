@@ -555,23 +555,36 @@ extension GitHubCacheDatabase {
         }
     }
 
-    package func clearSourceFailure(scope: WorkspaceScope, sourceKind: SourceKind, at: Date) async throws {
+    package func clearSourceFailure(scope: WorkspaceScope, sourceKind: SourceKind, at: Date?) async throws {
         assertNotMainThread()
-        let epoch = at.timeIntervalSince1970
         try await writer.write { db in
-            try db.execute(
-                sql: """
-                        UPDATE source_sync_state
-                        SET status = 'ok',
-                            last_attempt_at = ?,
-                            last_success_at = ?,
-                            next_retry_at = NULL,
-                            http_status = 200,
-                            error_message = NULL
-                        WHERE scope_key = ? AND source_kind = ?
-                    """,
-                arguments: [epoch, epoch, scope.scopeKey, sourceKind.rawValue]
-            )
+            if let at {
+                let epoch = at.timeIntervalSince1970
+                try db.execute(
+                    sql: """
+                            UPDATE source_sync_state
+                            SET status = 'ok',
+                                last_attempt_at = ?,
+                                last_success_at = ?,
+                                next_retry_at = NULL,
+                                http_status = 200,
+                                error_message = NULL
+                            WHERE scope_key = ? AND source_kind = ?
+                        """,
+                    arguments: [epoch, epoch, scope.scopeKey, sourceKind.rawValue]
+                )
+            } else {
+                try db.execute(
+                    sql: """
+                            UPDATE source_sync_state
+                            SET status = 'ok',
+                                next_retry_at = NULL,
+                                error_message = NULL
+                            WHERE scope_key = ? AND source_kind = ?
+                        """,
+                    arguments: [scope.scopeKey, sourceKind.rawValue]
+                )
+            }
         }
     }
 

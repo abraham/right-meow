@@ -150,7 +150,7 @@ Self-resolving script (`WEBSITE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." &
 ### 6.4 Deployment (`.github/workflows/website.yml`)
 - Triggered on `push` to `main` with `paths: ['website/**', '.github/workflows/website.yml']` and `workflow_dispatch`.
 - Top-level `permissions: { contents: read }`; deploy job declares only `pages: write` and `id-token: write` with `concurrency: { group: deploy-website, cancel-in-progress: false }`.
-- Validates via `./website/scripts/lint.sh`, stages only the deployable static assets (`index.html`, `styles/`, `scripts/*.js`, `assets/`), and publishes via locked `actions/configure-pages`, `actions/upload-pages-artifact`, and `actions/deploy-pages` (all pinned in `.github/workflows/actions.lock`).
+- Validates via `./website/scripts/lint.sh`, stages only the deployable static assets (`index.html`, `styles/`, `scripts/*.js`, `assets/`), and publishes via locked `actions/upload-pages-artifact` and `actions/deploy-pages` (all pinned in `.github/workflows/actions.lock`).
 - Never creates GitHub Releases or tags so macOS Homebrew Cask `livecheck` remains unaffected.
 
 ---

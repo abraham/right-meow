@@ -21,7 +21,7 @@ package actor GitHubAuthClient: GitHubAuthProviding {
     package init(
         transport: any HTTPTransport,
         clientID: String,
-        appVersion: String = "0.1.0",
+        appVersion: String = AppVersion.fallback,
         webBaseURL: URL = URL(string: "https://github.com")!,
         apiBaseURL: URL = URL(string: "https://api.github.com")!,
         maxOrgPages: Int = 5,

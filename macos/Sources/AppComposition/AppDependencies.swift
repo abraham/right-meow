@@ -75,6 +75,7 @@ extension AppDependencies {
     package static let preferencesSuiteName = "com.abraham.right-meow"
     package static let clientIDEnvironmentKey = "RIGHT_MEOW_GITHUB_CLIENT_ID"
     package static let clientIDInfoPlistKey = "RightMeowGitHubClientID"
+    package static let versionInfoPlistKey = "CFBundleShortVersionString"
 
     /// Production wiring: Keychain, on-disk SQLite stores, and real macOS I/O.
     /// Throws instead of falling back to in-memory storage, which would silently lose sign-in and history.
@@ -82,13 +83,16 @@ extension AppDependencies {
         paths: StoragePaths? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         bundleClientID: String? = Bundle.main.object(forInfoDictionaryKey: AppDependencies.clientIDInfoPlistKey)
+            as? String,
+        bundleVersion: String? = Bundle.main.object(forInfoDictionaryKey: AppDependencies.versionInfoPlistKey)
             as? String
     ) throws(StorageStartupError) -> AppDependencies {
         let clientID = resolveOAuthClientID(
             environmentValue: environment[clientIDEnvironmentKey],
             bundleValue: bundleClientID
         )
-        let configuration = AppConfiguration(oauthClientID: clientID, isUITesting: false)
+        let appVersion = resolveAppVersion(bundleValue: bundleVersion)
+        let configuration = AppConfiguration(oauthClientID: clientID, appVersion: appVersion, isUITesting: false)
 
         let storagePaths: StoragePaths
         if let paths {
@@ -155,5 +159,11 @@ extension AppDependencies {
             }
         }
         return AppConfiguration.defaultOAuthClientID
+    }
+
+    /// Uses the packaged bundle's `CFBundleShortVersionString`, falling back to `AppVersion.fallback` for unbundled runs.
+    package static func resolveAppVersion(bundleValue: String?) -> String {
+        let trimmed = bundleValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? AppVersion.fallback : trimmed
     }
 }

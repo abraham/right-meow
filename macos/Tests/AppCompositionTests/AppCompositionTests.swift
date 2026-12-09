@@ -573,3 +573,29 @@ private actor StartupGate {
         waiters.removeAll()
     }
 }
+
+@Suite("AppDependencies")
+struct AppDependenciesTests {
+    @Test("Resolves appVersion from bundle Info.plist and falls back when empty or missing")
+    func resolveAppVersionFromBundle() {
+        #expect(AppDependencies.resolveAppVersion(bundleValue: "0.2.0") == "0.2.0")
+        #expect(AppDependencies.resolveAppVersion(bundleValue: "  1.4.3 \n") == "1.4.3")
+        #expect(AppDependencies.resolveAppVersion(bundleValue: nil) == AppVersion.fallback)
+        #expect(AppDependencies.resolveAppVersion(bundleValue: "   ") == AppVersion.fallback)
+    }
+
+    @Test("Production wiring propagates bundleVersion into AppConfiguration")
+    func productionPropagatesBundleVersion() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("rm-version-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let dependencies = try AppDependencies.production(
+            paths: StoragePaths.temporary(root: root),
+            environment: [:],
+            bundleClientID: nil,
+            bundleVersion: "0.3.0"
+        )
+        #expect(dependencies.configuration.appVersion == "0.3.0")
+    }
+}

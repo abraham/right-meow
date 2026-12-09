@@ -12,7 +12,7 @@ package struct AppConfiguration: Equatable, Sendable {
 
     package init(
         oauthClientID: String,
-        appVersion: String = "0.1.0",
+        appVersion: String = AppVersion.fallback,
         isUITesting: Bool = false,
         enableBackgroundPolling: Bool = true
     ) {

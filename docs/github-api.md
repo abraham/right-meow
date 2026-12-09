@@ -201,10 +201,11 @@ Every write action requires explicit user invocation (with UI confirmation for c
 
 ### 5.3 Retry & Cancellation Policy
 - **Read requests (`GET` & GraphQL queries):**
-  - Up to **2 retries** with exponential jitter (`~500ms`, `~1500ms`) strictly for transient failures: HTTP `502`, `503`, `504`, or `URLError` (`.timedOut`, `.networkConnectionLost`, `.cannotConnectToHost`).
-  - Never retry `400`, `401`, `403`, `404`, `422`, `429`, or `CancellationError`.
+  - Up to **2 retries** with jittered exponential delays (`[0.5 s, 1.5 s] × (1 + 0..50% jitter)`) strictly for transient failures: HTTP `502`, `503` (honoring `Retry-After` up to `30 s`, or failing fast when `Retry-After > 30 s`), `504`, or transient `URLError` codes (`.timedOut`, `.cannotFindHost`, `.cannotConnectToHost`, `.networkConnectionLost`, `.dnsLookupFailed`, `.resourceUnavailable`), preserving the `URLError.errorCode` on failure.
+  - Never retry `400`, `401`, `403`, `404`, `422`, `429`, non-transient `URLError`s (e.g. TLS/certificate errors, `.notConnectedToInternet`, `.badURL`), or `CancellationError`.
+- **Dedicated `.ephemeral` `URLSession`:** Both standard REST/GraphQL (`20 s` request timeout / `60 s` resource timeout) and streaming transports disable `URLCache` and cookies (`reloadIgnoringLocalCacheData`, `httpShouldSetCookies = false`) so manual `ETag`/`304` handling and auth isolation are never interfered with by `URLSession.shared`.
 - **Write requests (`POST`/`PATCH` mutations):** **0 automatic retries.** Surface the error cleanly so the user can retry explicitly with preserved input.
-- **Structured Concurrency Cancellation:** Switching workspaces cancels the previous workspace's `Task` immediately; `GitHubRequestExecutor` propagates Swift task cancellation straight to `URLSession` and maps cancellation to `CancellationError` (never logged as an API error in the sidebar).
+- **Structured Concurrency Cancellation:** Switching workspaces cancels the previous workspace's `Task` immediately; `GitHubRequestExecutor` propagates Swift task cancellation straight to `URLSession` and maps cancellation (including `URLError.cancelled`) to `CancellationError` (never logged as an API error in the sidebar).
 
 ---
 

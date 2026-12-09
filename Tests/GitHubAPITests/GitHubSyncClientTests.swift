@@ -1522,4 +1522,130 @@ struct GitHubSyncClientTests {
         }
         #expect(await transport.requests.count == countAfterGraphQL + 1)
     }
+
+    @Test(
+        "Read retries apply jitter, honor bounded Retry-After on 503, filter to transient URLErrors, preserve errorCode, and use an ephemeral URLSession"
+    )
+    func hardenedReadRetriesAndEphemeralSession() async throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let url = URL(string: "https://api.github.com/notifications")!
+
+        actor SleepRecorder {
+            private(set) var delays: [TimeInterval] = []
+            func record(_ delay: TimeInterval) { delays.append(delay) }
+        }
+
+        // 1. Jittered backoff + 503 Retry-After (within 30s cap).
+        let sleeps1 = SleepRecorder()
+        let retryTransport = FakeHTTPTransport(responses: [
+            HTTPResponse(statusCode: 502),
+            HTTPResponse(statusCode: 503, headers: ["Retry-After": "4"]),
+            HTTPResponse(statusCode: 200, body: Data("[]".utf8)),
+        ])
+        let retryExecutor = GitHubRequestExecutor(
+            transport: retryTransport,
+            tokenProvider: { "test-oauth-token" },
+            sleep: { await sleeps1.record($0) },
+            now: { now },
+            jitterFactor: { 0.25 }
+        )
+        let ok = try await retryExecutor.execute(
+            method: "GET", url: url, operation: "GET /notifications", isIdempotentRead: true)
+        #expect(ok.statusCode == 200)
+        #expect(await retryTransport.requests.count == 3)
+        #expect(await sleeps1.delays == [0.625, 5.0])
+
+        // 2. 503 with Retry-After > maxRetryAfterSleepSeconds fails fast without blocking.
+        let sleeps2 = SleepRecorder()
+        let longRetryTransport = FakeHTTPTransport(responses: [
+            HTTPResponse(statusCode: 503, headers: ["Retry-After": "120"]),
+            HTTPResponse(statusCode: 200, body: Data("[]".utf8)),
+        ])
+        let longRetryExecutor = GitHubRequestExecutor(
+            transport: longRetryTransport,
+            tokenProvider: { "test-oauth-token" },
+            sleep: { await sleeps2.record($0) },
+            now: { now },
+            jitterFactor: { 0 }
+        )
+        await #expect(throws: GitHubAPIError.serverError(statusCode: 503, message: "HTTP 503")) {
+            _ = try await longRetryExecutor.execute(
+                method: "GET", url: url, operation: "GET /notifications", isIdempotentRead: true)
+        }
+        #expect(await longRetryTransport.requests.count == 1)
+        #expect(await sleeps2.delays.isEmpty)
+
+        // 3. Transient URLError(.timedOut) retries up to 3 attempts and preserves URLError.errorCode.
+        let sleeps3 = SleepRecorder()
+        let timedOutError = URLError(.timedOut)
+        let transientTransport = FakeHTTPTransport(results: [
+            .failure(timedOutError),
+            .failure(timedOutError),
+            .failure(timedOutError),
+        ])
+        let transientExecutor = GitHubRequestExecutor(
+            transport: transientTransport,
+            tokenProvider: { "test-oauth-token" },
+            sleep: { await sleeps3.record($0) },
+            now: { now },
+            jitterFactor: { 0 }
+        )
+        do {
+            _ = try await transientExecutor.execute(
+                method: "GET", url: url, operation: "GET /notifications", isIdempotentRead: true)
+            Issue.record("Expected GitHubAPIError.network for repeated .timedOut")
+        } catch GitHubAPIError.network(let code, _) {
+            #expect(code == URLError.timedOut.rawValue)
+        }
+        #expect(await transientTransport.requests.count == 3)
+        #expect(await sleeps3.delays == [0.5, 1.5])
+
+        // 4. Non-transient URLError(.secureConnectionFailed) never retries and preserves errorCode.
+        let sleeps4 = SleepRecorder()
+        let tlsError = URLError(.secureConnectionFailed)
+        let tlsTransport = FakeHTTPTransport(results: [
+            .failure(tlsError),
+            .success(HTTPResponse(statusCode: 200)),
+        ])
+        let tlsExecutor = GitHubRequestExecutor(
+            transport: tlsTransport,
+            tokenProvider: { "test-oauth-token" },
+            sleep: { await sleeps4.record($0) },
+            now: { now },
+            jitterFactor: { 0 }
+        )
+        do {
+            _ = try await tlsExecutor.execute(
+                method: "GET", url: url, operation: "GET /notifications", isIdempotentRead: true)
+            Issue.record("Expected GitHubAPIError.network for TLS error")
+        } catch GitHubAPIError.network(let code, _) {
+            #expect(code == URLError.secureConnectionFailed.rawValue)
+        }
+        #expect(await tlsTransport.requests.count == 1)
+        #expect(await sleeps4.delays.isEmpty)
+
+        // 5. URLError(.cancelled) maps to CancellationError with zero retries.
+        let cancelTransport = FakeHTTPTransport(results: [.failure(URLError(.cancelled))])
+        let cancelExecutor = GitHubRequestExecutor(
+            transport: cancelTransport,
+            tokenProvider: { "test-oauth-token" },
+            sleep: { _ in },
+            now: { now },
+            jitterFactor: { 0 }
+        )
+        await #expect(throws: CancellationError.self) {
+            _ = try await cancelExecutor.execute(
+                method: "GET", url: url, operation: "GET /notifications", isIdempotentRead: true)
+        }
+        #expect(await cancelTransport.requests.count == 1)
+
+        // 6. Default REST/GraphQL URLSession configuration is ephemeral with no cache/cookies and 20s request timeout.
+        let config = URLSessionHTTPTransport.makeDefaultSessionConfiguration()
+        #expect(config.timeoutIntervalForRequest == 20)
+        #expect(config.timeoutIntervalForResource == 60)
+        #expect(config.requestCachePolicy == .reloadIgnoringLocalCacheData)
+        #expect(config.httpShouldSetCookies == false)
+        #expect(config.httpCookieStorage == nil)
+        #expect(config.urlCache == nil)
+    }
 }

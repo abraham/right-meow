@@ -60,6 +60,19 @@ package protocol HTTPStreamingTransport: Sendable {
 }
 
 package final class URLSessionHTTPTransport: HTTPTransport, HTTPStreamingTransport {
+    package static func makeDefaultSessionConfiguration() -> URLSessionConfiguration {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 20
+        config.timeoutIntervalForResource = 60
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.httpShouldSetCookies = false
+        config.httpCookieStorage = nil
+        config.urlCache = nil
+        return config
+    }
+
+    private static let defaultSession = URLSession(configuration: makeDefaultSessionConfiguration())
+
     private static let defaultStreamingSession: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 60
@@ -75,10 +88,10 @@ package final class URLSessionHTTPTransport: HTTPTransport, HTTPStreamingTranspo
     private let streamingSession: URLSession
 
     package init(
-        session: URLSession = .shared,
+        session: URLSession? = nil,
         streamingSession: URLSession? = nil
     ) {
-        self.session = session
+        self.session = session ?? Self.defaultSession
         self.streamingSession = streamingSession ?? Self.defaultStreamingSession
     }
 

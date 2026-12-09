@@ -28,7 +28,7 @@ package actor GitHubRequestExecutor {
         streamingTransport: (any HTTPStreamingTransport)? = nil,
         rateLimitTracker: RateLimitTracker = RateLimitTracker(),
         tokenProvider: @escaping TokenProvider,
-        appVersion: String = "0.1.0",
+        appVersion: String = AppVersion.fallback,
         apiBaseURL: URL = URL(string: "https://api.github.com")!,
         traceHandler: @escaping @Sendable (APITraceEvent) async -> Void = { _ in },
         sleep: @escaping SleepFunction = { seconds in

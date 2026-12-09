@@ -111,6 +111,20 @@ make website-lint # Validate the static website HTML/ARIA/assets/JS
 make lint         # Run formatting, website lint, actions lockfile, and fixture checks
 ```
 
+## Releasing
+
+Releases are automated by [`.github/workflows/release.yml`](./.github/workflows/release.yml) when a semantic version tag (`v*.*.*`) is pushed from `main`. No code version bump is required—the pushed tag sets `Info.plist` (`CFBundleShortVersionString`), the runtime `User-Agent` version, the archive name, and the Homebrew Cask.
+
+1. **Tag and push from `main`:**
+   ```bash
+   git checkout main && git pull --ff-only origin main
+   git tag -a v0.1.0 -m "Release v0.1.0"
+   git push origin v0.1.0
+   ```
+2. **Merge the Cask PR:** The workflow runs the test and UI smoke suites, packages and ad-hoc signs `RightMeow.app` (`arm64`), publishes the GitHub Release (`.zip` + `.sha256`), and opens a `chore/cask-<tag>` PR updating `Casks/right-meow.rb`. Merge that PR to update the Homebrew Cask checksum on `main`.
+
+See [CI/CD & Releases](./docs/ci-cd.md) for full details.
+
 ## Documentation
 
 Subsystem specifications live in [docs/](./docs/):

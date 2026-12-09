@@ -46,6 +46,41 @@ Right Meow fetches your issues, pull requests, review requests, mentions, notifi
 - macOS 26+ (Apple Silicon)
 - Swift 6.2+ (for building from source)
 
+## Installation
+
+### Homebrew (recommended)
+
+```bash
+brew tap abraham/right-meow https://github.com/abraham/right-meow
+brew install --cask abraham/right-meow/right-meow
+```
+
+To upgrade or uninstall later:
+
+```bash
+brew upgrade --cask abraham/right-meow/right-meow
+brew uninstall --cask right-meow          # add --zap to also remove app data
+```
+
+### Direct download
+
+Download the latest `RightMeow-<version>-macos.zip` from [GitHub Releases](https://github.com/abraham/right-meow/releases/latest), unzip it, and move `RightMeow.app` to `/Applications`.
+
+### First launch (Gatekeeper)
+
+Right Meow is currently ad-hoc signed and not yet notarized with Apple. On macOS 26+:
+
+1. Open Right Meow once and click **Done** on the Gatekeeper alert.
+2. Open **System Settings › Privacy & Security › Security** and click **Open Anyway**.
+
+Alternatively, clear the quarantine attribute after installing or upgrading:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/RightMeow.app
+```
+
+For building from source, see [Development](#development) below.
+
 ## Repository Layout
 
 Right Meow is structured as a monorepo (see [Monorepo Architecture](./docs/monorepo.md)):

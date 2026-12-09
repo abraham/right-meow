@@ -57,11 +57,22 @@ struct FocusStageView: View {
                     VStack(spacing: 16) {
                         let warningSignature = metadata.partialWarnings.map(\.id).joined(separator: "|")
                         if !metadata.partialWarnings.isEmpty && store.dismissedWarningSignature != warningSignature {
+                            let ssoActionURL = metadata.partialWarnings.compactMap(\.actionURL).first
+                            let bannerRetryLabel: String? =
+                                inlineFailure?.1.label ?? (ssoActionURL != nil ? "Authorize SSO" : nil)
+                            let bannerRetryAction: (() -> Void)? =
+                                if let failure = inlineFailure {
+                                    { handleRetry(failure.1) }
+                                } else if let ssoActionURL {
+                                    { store.send(.openExternalURL(ssoActionURL)) }
+                                } else {
+                                    nil
+                                }
                             PartialWarningBanner(
                                 title: inlineFailure?.0.title ?? "Partial results",
                                 warnings: metadata.partialWarnings,
-                                retryLabel: inlineFailure?.1.label,
-                                onRetry: inlineFailure.map { failure in { handleRetry(failure.1) } },
+                                retryLabel: bannerRetryLabel,
+                                onRetry: bannerRetryAction,
                                 onDetails: { store.openActivityLogErrors() },
                                 onDismiss: {
                                     withAnimation(Motion.resolve(Motion.snap, reduceMotion: reduceMotion)) {

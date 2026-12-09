@@ -192,19 +192,20 @@ Every write action requires explicit user invocation (with UI confirmation for c
 - **REST (`Link` header):** Parse RFC 8288 `<url>; rel="next"`. Cap at **`maxPages = 5`** (up to 250–500 items per source) per sync cycle. If a `next` link still exists when the cap is hit, return `isTruncated = true` so `Storage` skips destructive orphan pruning.
 - **GraphQL (Cursors):** Fetch `first: 25` per search (`workSearchPageSize`; cost scales with nodes × fragment size, and 25 keeps each request well under the 10 s limit). Follow `pageInfo.hasNextPage` cursors up to **`maxGraphQLPages = 4`** (100 items per search). `namespaceItems` is capped at **`maxNamespacePages = 1`** (25 most recently updated): its pages run sequentially at ~4.5 s each, and those items are low-priority filler. If any alias still has more pages, mark that source slice `isTruncated = true`.
 
-### 5.2 Rate-Limit Tracking (`RateLimitTracker` Actor)
-- Parse on every REST response: `X-RateLimit-Resource`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, and `Retry-After`.
-- Parse on every GraphQL response: `data.rateLimit.{cost, remaining, resetAt}`.
-- **Proactive throttling:**
-  - When `remaining < 100` (core/GraphQL), suspend background auto-enrichment of `#2..N` items and restrict refreshes to manual user actions + conditional `ETag` polls.
-  - On `403` / `429` with `X-RateLimit-Remaining: 0` or `Retry-After`, mark the resource pool exhausted until `resetAt` (or `now + Retry-After`), return `.rateLimited(resetAt, isSecondary)`, and **do not retry**.
+### 5.2 Rate-Limit Tracking & Cooldown Gate (`RateLimitTracker` Actor)
+- Parse on every REST response: `X-RateLimit-Resource`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, and `Retry-After` (delta-seconds or HTTP-date).
+- Parse on every GraphQL response: `data.rateLimit.{cost, remaining, resetAt}` (and fall back to HTTP `X-RateLimit-Reset` / `Retry-After` headers on GraphQL `RATE_LIMITED` errors).
+- **Cooldown short-circuiting:**
+  - On `403` / `429` rate limits (primary `X-RateLimit-Remaining: 0` or secondary `Retry-After` / secondary message) or GraphQL `RATE_LIMITED` errors, record an active cooldown in `RateLimitTracker` until `resetAt` (or a `60 s` fallback when omitted), return `.rateLimited(resource, resetAt, isSecondary)`, and **do not retry**.
+  - Before sending any authenticated REST, GraphQL, or Event Streams request, `GitHubRequestExecutor` infers the target resource pool (`graphql`, `search`, or `core`) and short-circuits with `.rateLimited` (without hitting the network) while that pool's cooldown is active. Other pools remain unaffected.
 
 ### 5.3 Retry & Cancellation Policy
 - **Read requests (`GET` & GraphQL queries):**
-  - Up to **2 retries** with exponential jitter (`~500ms`, `~1500ms`) strictly for transient failures: HTTP `502`, `503`, `504`, or `URLError` (`.timedOut`, `.networkConnectionLost`, `.cannotConnectToHost`).
-  - Never retry `400`, `401`, `403`, `404`, `422`, `429`, or `CancellationError`.
+  - Up to **2 retries** with jittered exponential delays (`[0.5 s, 1.5 s] × (1 + 0..50% jitter)`) strictly for transient failures: HTTP `502`, `503` (honoring `Retry-After` up to `30 s`, or failing fast when `Retry-After > 30 s`), `504`, or transient `URLError` codes (`.timedOut`, `.cannotFindHost`, `.cannotConnectToHost`, `.networkConnectionLost`, `.dnsLookupFailed`, `.resourceUnavailable`), preserving the `URLError.errorCode` on failure.
+  - Never retry `400`, `401`, `403`, `404`, `422`, `429`, non-transient `URLError`s (e.g. TLS/certificate errors, `.notConnectedToInternet`, `.badURL`), or `CancellationError`.
+- **Dedicated `.ephemeral` `URLSession`:** Both standard REST/GraphQL (`20 s` request timeout / `60 s` resource timeout) and streaming transports disable `URLCache` and cookies (`reloadIgnoringLocalCacheData`, `httpShouldSetCookies = false`) so manual `ETag`/`304` handling and auth isolation are never interfered with by `URLSession.shared`.
 - **Write requests (`POST`/`PATCH` mutations):** **0 automatic retries.** Surface the error cleanly so the user can retry explicitly with preserved input.
-- **Structured Concurrency Cancellation:** Switching workspaces cancels the previous workspace's `Task` immediately; `GitHubRequestExecutor` propagates Swift task cancellation straight to `URLSession` and maps cancellation to `CancellationError` (never logged as an API error in the sidebar).
+- **Structured Concurrency Cancellation:** Switching workspaces cancels the previous workspace's `Task` immediately; `GitHubRequestExecutor` propagates Swift task cancellation straight to `URLSession` and maps cancellation (including `URLError.cancelled`) to `CancellationError` (never logged as an API error in the sidebar).
 
 ---
 

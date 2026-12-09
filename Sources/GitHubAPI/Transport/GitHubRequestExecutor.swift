@@ -7,6 +7,10 @@ package actor GitHubRequestExecutor {
     package typealias TokenProvider = @Sendable () async -> String?
     package typealias SleepFunction = @Sendable (TimeInterval) async throws -> Void
     package typealias NowFunction = @Sendable () -> Date
+    package typealias JitterFactorFunction = @Sendable () -> Double
+
+    package static let retryBackoffBaseSeconds: [TimeInterval] = [0.5, 1.5]
+    package static let maxRetryAfterSleepSeconds: TimeInterval = 30
 
     private let transport: any HTTPTransport
     private let streamingTransport: (any HTTPStreamingTransport)?
@@ -17,6 +21,7 @@ package actor GitHubRequestExecutor {
     private let traceHandler: @Sendable (APITraceEvent) async -> Void
     private let sleep: SleepFunction
     private let now: NowFunction
+    private let jitterFactor: JitterFactorFunction
 
     package init(
         transport: any HTTPTransport,
@@ -29,7 +34,8 @@ package actor GitHubRequestExecutor {
         sleep: @escaping SleepFunction = { seconds in
             try await Task.sleep(for: .seconds(seconds))
         },
-        now: @escaping NowFunction = Date.init
+        now: @escaping NowFunction = Date.init,
+        jitterFactor: @escaping JitterFactorFunction = { Double.random(in: 0...0.5) }
     ) {
         self.transport = transport
         self.streamingTransport = streamingTransport ?? (transport as? any HTTPStreamingTransport)
@@ -40,6 +46,7 @@ package actor GitHubRequestExecutor {
         self.traceHandler = traceHandler
         self.sleep = sleep
         self.now = now
+        self.jitterFactor = jitterFactor
     }
 
     package var baseURL: URL { apiBaseURL }
@@ -51,7 +58,28 @@ package actor GitHubRequestExecutor {
     }
 
     package func recordGraphQLRateLimit(cost: Int?, remaining: Int, resetAt: Date?) async {
-        await rateLimitTracker.recordGraphQL(cost: cost, remaining: remaining, resetAt: resetAt)
+        await rateLimitTracker.recordGraphQL(cost: cost, remaining: remaining, resetAt: resetAt, now: now())
+    }
+
+    package func recordRateLimited(resource: String, resetAt: Date?, isSecondary: Bool) async {
+        await rateLimitTracker.recordRateLimited(
+            resource: resource,
+            resetAt: resetAt,
+            isSecondary: isSecondary,
+            now: now()
+        )
+    }
+
+    /// Infers the GitHub rate-limit resource bucket for a request URL before sending it.
+    package static func inferredRateLimitResource(for url: URL) -> String {
+        let path = url.path.lowercased()
+        if path == "/graphql" || path.hasSuffix("/graphql") {
+            return "graphql"
+        }
+        if path == "/search" || path.hasPrefix("/search/") {
+            return "search"
+        }
+        return "core"
     }
 
     /// Executes one authenticated request without retries or status throwing so specialized clients
@@ -70,11 +98,14 @@ package actor GitHubRequestExecutor {
             additionalHeaders: additionalHeaders,
             body: body
         )
+        try await enforceRateLimitCooldown(method: method, url: url, operation: operation)
         let start = ContinuousClock.now
         do {
             let response = try await transport.send(request)
             let elapsedMs = Self.elapsedMilliseconds(since: start)
-            await rateLimitTracker.recordRESTHeaders(response.headers, now: now())
+            let currentTime = now()
+            await rateLimitTracker.recordRESTHeaders(response.headers, now: currentTime)
+            await recordRateLimitCooldownIfNeeded(for: response, now: currentTime)
             let httpErrorSummary: String? =
                 response.statusCode >= 400 ? Self.httpErrorSummary(for: response) : nil
             await emitTrace(
@@ -90,6 +121,9 @@ package actor GitHubRequestExecutor {
         } catch let apiError as GitHubAPIError {
             throw apiError
         } catch {
+            if Self.isCancellationError(error) {
+                throw CancellationError()
+            }
             let elapsedMs = Self.elapsedMilliseconds(since: start)
             await emitTrace(
                 method: method,
@@ -98,7 +132,7 @@ package actor GitHubRequestExecutor {
                 elapsedMs: elapsedMs,
                 errorSummary: error.localizedDescription
             )
-            throw GitHubAPIError.network(code: -1, message: error.localizedDescription)
+            throw Self.mapTransportError(error)
         }
     }
 
@@ -119,11 +153,18 @@ package actor GitHubRequestExecutor {
             additionalHeaders: additionalHeaders,
             body: nil
         )
+        try await enforceRateLimitCooldown(method: method, url: url, operation: operation)
         let start = ContinuousClock.now
         do {
             let response = try await streamingTransport.openStream(request)
             let elapsedMs = Self.elapsedMilliseconds(since: start)
-            await rateLimitTracker.recordRESTHeaders(response.headers, now: now())
+            let currentTime = now()
+            await rateLimitTracker.recordRESTHeaders(response.headers, now: currentTime)
+            await recordStreamRateLimitCooldownIfNeeded(
+                statusCode: response.statusCode,
+                headers: response.headers,
+                now: currentTime
+            )
             let httpErrorSummary: String? =
                 response.statusCode >= 400 ? "HTTP \(response.statusCode)" : nil
             await emitTrace(
@@ -139,6 +180,9 @@ package actor GitHubRequestExecutor {
         } catch let apiError as GitHubAPIError {
             throw apiError
         } catch {
+            if Self.isCancellationError(error) {
+                throw CancellationError()
+            }
             let elapsedMs = Self.elapsedMilliseconds(since: start)
             await emitTrace(
                 method: method,
@@ -147,7 +191,7 @@ package actor GitHubRequestExecutor {
                 elapsedMs: elapsedMs,
                 errorSummary: error.localizedDescription
             )
-            throw GitHubAPIError.network(code: -1, message: error.localizedDescription)
+            throw Self.mapTransportError(error)
         }
     }
 
@@ -166,8 +210,8 @@ package actor GitHubRequestExecutor {
             additionalHeaders: additionalHeaders,
             body: body
         )
+        try await enforceRateLimitCooldown(method: method, url: url, operation: operation)
         let maxAttempts = isIdempotentRead ? 3 : 1
-        let retryBackoffs: [TimeInterval] = [0.5, 1.5]
 
         var lastError: (any Error)?
         for attempt in 1...maxAttempts {
@@ -175,10 +219,20 @@ package actor GitHubRequestExecutor {
             do {
                 let response = try await transport.send(request)
                 let elapsedMs = Self.elapsedMilliseconds(since: start)
-                await rateLimitTracker.recordRESTHeaders(response.headers, now: now())
+                let currentTime = now()
+                await rateLimitTracker.recordRESTHeaders(response.headers, now: currentTime)
 
                 let isTransient5xx = [502, 503, 504].contains(response.statusCode)
-                if isTransient5xx && attempt < maxAttempts {
+                let retryAfterSeconds: TimeInterval? =
+                    response.statusCode == 503
+                    ? Self.parseRetryAfterSeconds(headers: response.headers, now: currentTime)
+                    : nil
+                let canRetry5xx =
+                    isTransient5xx
+                    && attempt < maxAttempts
+                    && (retryAfterSeconds.map { $0 <= Self.maxRetryAfterSleepSeconds } ?? true)
+                if canRetry5xx {
+                    let delay = computeRetryDelay(attempt: attempt, retryAfter: retryAfterSeconds)
                     await emitTrace(
                         method: method,
                         operation: operation,
@@ -186,7 +240,7 @@ package actor GitHubRequestExecutor {
                         elapsedMs: elapsedMs,
                         errorSummary: "HTTP \(response.statusCode) (retrying)"
                     )
-                    try await sleep(retryBackoffs[min(attempt - 1, retryBackoffs.count - 1)])
+                    try await sleep(delay)
                     continue
                 }
 
@@ -205,16 +259,32 @@ package actor GitHubRequestExecutor {
                 if response.statusCode == 304 {
                     return response
                 }
-                try Self.throwIfHTTPFailure(response, path: operation, now: now())
+                do {
+                    try Self.throwIfHTTPFailure(response, path: operation, now: currentTime)
+                } catch let apiError as GitHubAPIError {
+                    if case .rateLimited(let resource, let resetAt, let isSecondary) = apiError {
+                        await rateLimitTracker.recordRateLimited(
+                            resource: resource,
+                            resetAt: resetAt,
+                            isSecondary: isSecondary,
+                            now: currentTime
+                        )
+                    }
+                    throw apiError
+                }
                 return response
             } catch is CancellationError {
                 throw CancellationError()
             } catch let apiError as GitHubAPIError {
                 throw apiError
             } catch {
+                if Self.isCancellationError(error) {
+                    throw CancellationError()
+                }
                 let elapsedMs = Self.elapsedMilliseconds(since: start)
                 lastError = error
-                if isIdempotentRead && attempt < maxAttempts {
+                if isIdempotentRead && attempt < maxAttempts && Self.isTransientTransportError(error) {
+                    let delay = computeRetryDelay(attempt: attempt, retryAfter: nil)
                     await emitTrace(
                         method: method,
                         operation: operation,
@@ -222,7 +292,7 @@ package actor GitHubRequestExecutor {
                         elapsedMs: elapsedMs,
                         errorSummary: "\(error.localizedDescription) (retrying)"
                     )
-                    try await sleep(retryBackoffs[min(attempt - 1, retryBackoffs.count - 1)])
+                    try await sleep(delay)
                     continue
                 }
                 await emitTrace(
@@ -232,11 +302,14 @@ package actor GitHubRequestExecutor {
                     elapsedMs: elapsedMs,
                     errorSummary: error.localizedDescription
                 )
-                throw GitHubAPIError.network(code: -1, message: error.localizedDescription)
+                throw Self.mapTransportError(error)
             }
         }
 
-        throw GitHubAPIError.network(code: -1, message: lastError?.localizedDescription ?? "Request failed")
+        if let lastError {
+            throw Self.mapTransportError(lastError)
+        }
+        throw GitHubAPIError.network(code: -1, message: "Request failed")
     }
 
     /// Fetches avatar bytes from allowed GitHub HTTPS hosts without sending any `Authorization` header.
@@ -260,6 +333,115 @@ package actor GitHubRequestExecutor {
             throw GitHubAPIError.serverError(statusCode: response.statusCode, message: "HTTP \(response.statusCode)")
         }
         return response.body
+    }
+
+    private func computeRetryDelay(attempt: Int, retryAfter: TimeInterval?) -> TimeInterval {
+        let base = Self.retryBackoffBaseSeconds[min(attempt - 1, Self.retryBackoffBaseSeconds.count - 1)]
+        let effectiveBase = max(base, retryAfter ?? 0)
+        let jitter = max(jitterFactor(), 0)
+        return effectiveBase * (1.0 + jitter)
+    }
+
+    static func isTransientTransportError(_ error: any Error) -> Bool {
+        guard let urlError = error as? URLError else { return false }
+        switch urlError.code {
+        case .timedOut,
+            .cannotFindHost,
+            .cannotConnectToHost,
+            .networkConnectionLost,
+            .dnsLookupFailed,
+            .resourceUnavailable:
+            return true
+        default:
+            return false
+        }
+    }
+
+    static func isCancellationError(_ error: any Error) -> Bool {
+        if error is CancellationError || Task.isCancelled {
+            return true
+        }
+        return (error as? URLError)?.code == .cancelled
+    }
+
+    static func mapTransportError(_ error: any Error) -> GitHubAPIError {
+        if let urlError = error as? URLError {
+            return .network(code: urlError.errorCode, message: urlError.localizedDescription)
+        }
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain {
+            return .network(code: nsError.code, message: error.localizedDescription)
+        }
+        return .network(code: -1, message: error.localizedDescription)
+    }
+
+    private func enforceRateLimitCooldown(method: String, url: URL, operation: String) async throws {
+        let resource = Self.inferredRateLimitResource(for: url)
+        guard let cooldown = await rateLimitTracker.activeCooldown(for: resource, now: now()) else {
+            return
+        }
+        await emitTrace(
+            method: method,
+            operation: operation,
+            statusCode: 429,
+            elapsedMs: 0,
+            errorSummary: "Rate-limit cooldown active for \(cooldown.resource)"
+        )
+        throw GitHubAPIError.rateLimited(
+            resource: cooldown.resource,
+            resetAt: cooldown.reportedResetAt,
+            isSecondary: cooldown.isSecondary
+        )
+    }
+
+    private func recordRateLimitCooldownIfNeeded(for response: HTTPResponse, now: Date) async {
+        guard response.statusCode == 429 || response.statusCode == 403 else { return }
+        if response.statusCode == 403,
+            let sso = Self.headerValue("X-GitHub-SSO", in: response.headers),
+            sso.lowercased().contains("required")
+        {
+            return
+        }
+        let message = Self.decodeRESTErrorBody(from: response.body)?.message ?? ""
+        let isZeroRemaining = Self.headerValue("X-RateLimit-Remaining", in: response.headers) == "0"
+        let hasRetryAfter = Self.headerValue("Retry-After", in: response.headers) != nil
+        let isSecondaryMsg = message.lowercased().contains("secondary rate limit")
+        guard response.statusCode == 429 || isZeroRemaining || hasRetryAfter || isSecondaryMsg else {
+            return
+        }
+        let resource = Self.headerValue("X-RateLimit-Resource", in: response.headers) ?? "core"
+        let resetAt = Self.parseRateLimitReset(headers: response.headers, now: now)
+        await rateLimitTracker.recordRateLimited(
+            resource: resource,
+            resetAt: resetAt,
+            isSecondary: response.statusCode == 429 || hasRetryAfter || isSecondaryMsg,
+            now: now
+        )
+    }
+
+    private func recordStreamRateLimitCooldownIfNeeded(
+        statusCode: Int,
+        headers: [String: String],
+        now: Date
+    ) async {
+        guard statusCode == 429 || statusCode == 403 else { return }
+        if statusCode == 403,
+            let sso = Self.headerValue("X-GitHub-SSO", in: headers),
+            sso.lowercased().contains("required")
+        {
+            return
+        }
+        let isZeroRemaining = Self.headerValue("X-RateLimit-Remaining", in: headers) == "0"
+        let hasRetryAfter = Self.headerValue("Retry-After", in: headers) != nil
+        guard statusCode == 429 || isZeroRemaining || hasRetryAfter else { return }
+        let resource = Self.headerValue("X-RateLimit-Resource", in: headers) ?? "core"
+        let resetAt = Self.parseRateLimitReset(headers: headers, now: now)
+        await rateLimitTracker.recordRateLimited(
+            resource: resource,
+            resetAt: resetAt,
+            isSecondary: statusCode == 429 || hasRetryAfter,
+            now: now
+        )
     }
 
     private func buildAuthenticatedRequest(
@@ -342,7 +524,11 @@ package actor GitHubRequestExecutor {
             if let sso = headerValue("X-GitHub-SSO", in: response.headers),
                 sso.lowercased().contains("required")
             {
-                throw GitHubAPIError.ssoRequired(organization: nil, authorizationURL: parseSSOURL(from: sso))
+                let parsed = parseSSOHeader(sso)
+                throw GitHubAPIError.ssoRequired(
+                    organization: parsed.organization,
+                    authorizationURL: parsed.authorizationURL
+                )
             }
             let isZeroRemaining = headerValue("X-RateLimit-Remaining", in: response.headers) == "0"
             let hasRetryAfter = headerValue("Retry-After", in: response.headers) != nil
@@ -394,6 +580,27 @@ package actor GitHubRequestExecutor {
         return nil
     }
 
+    static func parseSSOHeader(_ header: String) -> (organization: String?, authorizationURL: URL?) {
+        let url = parseSSOURL(from: header)
+        return (parseSSOOrganization(from: url), url)
+    }
+
+    static func parseSSOOrganization(from url: URL?) -> String? {
+        guard let url else { return nil }
+        let components = url.pathComponents
+        for (index, segment) in components.enumerated()
+        where segment.caseInsensitiveCompare("orgs") == .orderedSame {
+            let nextIndex = index + 1
+            if nextIndex < components.count {
+                let org = components[nextIndex].trimmingCharacters(in: .whitespacesAndNewlines)
+                if !org.isEmpty && org != "/" {
+                    return org
+                }
+            }
+        }
+        return nil
+    }
+
     private static func parseSSOURL(from header: String) -> URL? {
         for segment in header.split(separator: ";") {
             let trimmed = segment.trimmingCharacters(in: .whitespaces)
@@ -404,7 +611,7 @@ package actor GitHubRequestExecutor {
         return nil
     }
 
-    private static func parseRateLimitReset(headers: [String: String], now: Date) -> Date? {
+    static func parseRateLimitReset(headers: [String: String], now: Date) -> Date? {
         if let retryAfter = parseRetryAfterSeconds(headers: headers, now: now) {
             return now.addingTimeInterval(retryAfter)
         }

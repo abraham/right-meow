@@ -94,7 +94,7 @@ struct GitHubAuthClientTests {
 
         await #expect(
             throws: GitHubAPIError.ssoRequired(
-                organization: nil,
+                organization: "acme",
                 authorizationURL: URL(string: "https://github.com/orgs/acme/sso?authorization_request=abc")
             )
         ) {

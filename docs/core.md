@@ -142,10 +142,13 @@ Drives periodic background revalidation and local snooze wakeups without timers 
 1. **Injectable `Clock`:** All sleep/wait intervals use a Swift `Clock` (`ContinuousClock` in production, `TestClock` in tests—zero `Timer` or `DispatchQueue.asyncAfter`).
 2. **Base Cadence:** Reads `PreferencesStore.autoRefreshIntervalSeconds` (default `60 s`, clamped `[30, 600]`).
 3. **Active Copilot Fast-Poll:** When any cached task in the active workspace has `copilotState == .queued || .inProgress`, polls `/agents/tasks` on a tighter `15 s` cadence (subject to `RateLimitTracker`) so `waiting_for_user` / `completed` surfaces promptly.
-4. **macOS Lifecycle Gates:**
+4. **Cooldown & Sync-Level Backoff:**
+   - `WorkspaceCoordinator` persists per-source `next_retry_at` in `source_sync_state` (using server `resetAt` on rate limits, or `30 s → 600 s` exponential backoff on repeated `5xx`/network/GraphQL errors) and skips cooled-down sources on non-manual syncs until eligible.
+   - `SyncScheduler` backs off its polling interval exponentially on consecutive full-sync failures (`2^n`, capped at `15 min`), defers ticks and foreground/wake debounced refreshes until `nextEligibleRefreshDate` when every primary source is in cooldown, and resets transient (non-rate-limit) backoff on offline→online recovery.
+5. **macOS Lifecycle Gates:**
    - **Pause** automatic ticks on `.didResignActive` (after a `2 min` grace period), system sleep, network offline, or `authState != .signedIn`.
    - **Resume & Refresh** on `.didBecomeActive`, `.didWakeFromSleep`, or `.networkChanged(isOnline: true)` with a **`10 s` debounce** from the last completed refresh so rapid app switching never triggers redundant API bursts.
-5. **Local Snooze Wakeups:** Tracks the earliest `snoozed_until` timestamp for the active workspace; when `clock.now >= earliestWake`, triggers an immediate local-only re-rank (no network required) so snoozed tasks reappear right on time with their wake bump.
+6. **Local Snooze Wakeups:** Tracks the earliest `snoozed_until` timestamp for the active workspace; when `clock.now >= earliestWake`, triggers an immediate local-only re-rank (no network required) so snoozed tasks reappear right on time with their wake bump, even while GitHub sync is backed off or rate-limited.
 
 ---
 

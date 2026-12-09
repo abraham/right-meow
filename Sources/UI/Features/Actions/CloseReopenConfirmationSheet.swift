@@ -8,19 +8,22 @@ package struct CloseReopenConfirmationSheet: View {
     private let onReasonChange: @MainActor (CloseReasonOption) -> Void
     private let onConfirm: @MainActor () -> Void
     private let onCancel: @MainActor () -> Void
+    private let onOpenActionURL: (@MainActor (URL) -> Void)?
 
     package init(
         state: CloseReopenConfirmationState,
         actionState: ActionState,
         onReasonChange: @escaping @MainActor (CloseReasonOption) -> Void,
         onConfirm: @escaping @MainActor () -> Void,
-        onCancel: @escaping @MainActor () -> Void
+        onCancel: @escaping @MainActor () -> Void,
+        onOpenActionURL: (@MainActor (URL) -> Void)? = nil
     ) {
         self.state = state
         self.actionState = actionState
         self.onReasonChange = onReasonChange
         self.onConfirm = onConfirm
         self.onCancel = onCancel
+        self.onOpenActionURL = onOpenActionURL
     }
 
     private var buttonPhase: ActionButtonPhase {
@@ -67,9 +70,19 @@ package struct CloseReopenConfirmationSheet: View {
             }
 
             if case .failed(let error, _) = actionState {
-                Text(error.message)
-                    .font(.caption)
-                    .foregroundStyle(Theme.blocker)
+                HStack(spacing: 8) {
+                    Text(error.message)
+                        .font(.caption)
+                        .foregroundStyle(Theme.blocker)
+                    if let actionURL = error.actionURL, let onOpenActionURL {
+                        Spacer(minLength: 4)
+                        Button(error.actionLabel ?? "Open") {
+                            onOpenActionURL(actionURL)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                }
             }
 
             HStack {

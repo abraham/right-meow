@@ -105,6 +105,9 @@ package actor AppContainer: AppCoreDriving {
             onUnauthorized: { reason in
                 await authCoord.handleUnauthorized(reason: reason)
             },
+            onSSORequired: { scope in
+                await workspaceCoord.updateWorkspaceSSOStatus(.ssoRequired, for: scope)
+            },
             now: now
         )
 
@@ -121,6 +124,12 @@ package actor AppContainer: AppCoreDriving {
             },
             earliestSnoozeWakeDate: {
                 await workspaceCoord.earliestSnoozeWakeDate()
+            },
+            nextEligibleRefreshDate: {
+                await workspaceCoord.nextEligibleBackgroundRefreshDate()
+            },
+            consecutiveSyncFailures: {
+                await workspaceCoord.consecutiveSyncFailuresCount()
             },
             sleep: sleep,
             now: now
@@ -245,6 +254,9 @@ package actor AppContainer: AppCoreDriving {
         if event == .willTerminate {
             await shutdown()
             return
+        }
+        if case .networkChanged(true) = event {
+            await workspaceCoordinator.resetTransientSyncBackoff()
         }
         await syncScheduler.handleLifecycle(event)
         await eventStreamCoordinator.handleLifecycle(event)

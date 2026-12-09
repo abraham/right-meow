@@ -104,7 +104,8 @@ package struct FocusCardView: View {
                     onModeChange: onComposerModeChange,
                     onDraftChange: onComposerDraftChange,
                     onSubmit: onSubmitComposer,
-                    onCancel: onCloseComposer
+                    onCancel: onCloseComposer,
+                    onOpenActionURL: onOpenOnGitHub
                 )
                 .transition(Motion.drawerTransition(edge: .bottom, reduceMotion: effectiveReduceMotion))
             }

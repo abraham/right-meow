@@ -11,9 +11,15 @@ struct ActionOverlaysModifier: ViewModifier {
             .overlay(alignment: .bottom) {
                 VStack(spacing: 10) {
                     if let failure = store.unhandledActionFailure {
-                        ActionFailureBanner(error: failure) {
-                            store.send(.resetActionState)
-                        }
+                        ActionFailureBanner(
+                            error: failure,
+                            onOpenActionURL: { url in
+                                store.send(.openExternalURL(url))
+                            },
+                            onDismiss: {
+                                store.send(.resetActionState)
+                            }
+                        )
                         .transition(Motion.bannerTransition(reduceMotion: reduceMotion))
                     }
                     if let toast = store.undoReopenToast {
@@ -77,6 +83,9 @@ struct ActionOverlaysModifier: ViewModifier {
                         },
                         onCancel: {
                             store.closeCloseReopenConfirmation()
+                        },
+                        onOpenActionURL: { url in
+                            store.send(.openExternalURL(url))
                         }
                     )
                 }
@@ -104,6 +113,9 @@ struct ActionOverlaysModifier: ViewModifier {
                         },
                         onCancel: {
                             store.closeMergeConfirmation()
+                        },
+                        onOpenActionURL: { url in
+                            store.send(.openExternalURL(url))
                         }
                     )
                 }

@@ -57,6 +57,16 @@ extension GitHubCacheDatabase {
         }
     }
 
+    package func updateWorkspaceSSOStatus(scope: WorkspaceScope, status: WorkspaceSSOStatus) async throws {
+        assertNotMainThread()
+        try await writer.write { db in
+            try db.execute(
+                sql: "UPDATE workspaces SET sso_status = ? WHERE scope_key = ?",
+                arguments: [status.rawValue, scope.scopeKey]
+            )
+        }
+    }
+
     package func loadRepoCapability(repoFullName: String, now: Date) async throws -> RepoCapability? {
         assertNotMainThread()
         let key = repoFullName.lowercased()

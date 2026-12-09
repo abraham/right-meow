@@ -18,6 +18,7 @@ package actor ActionCoordinator {
     private let activityLogStore: any ActivityLogStore
     private let onPostActionAdvance: @Sendable () async -> Void
     private let onUnauthorized: @Sendable (AuthFailureReason) async -> Void
+    private let onSSORequired: @Sendable (WorkspaceScope) async -> Void
     private let now: NowFunction
     private var observer: Observer
 
@@ -33,6 +34,7 @@ package actor ActionCoordinator {
         activityLogStore: any ActivityLogStore,
         onPostActionAdvance: @escaping @Sendable () async -> Void = {},
         onUnauthorized: @escaping @Sendable (AuthFailureReason) async -> Void = { _ in },
+        onSSORequired: @escaping @Sendable (WorkspaceScope) async -> Void = { _ in },
         now: @escaping NowFunction = Date.init,
         observer: @escaping Observer = { _ in }
     ) {
@@ -44,6 +46,7 @@ package actor ActionCoordinator {
         self.activityLogStore = activityLogStore
         self.onPostActionAdvance = onPostActionAdvance
         self.onUnauthorized = onUnauthorized
+        self.onSSORequired = onSSORequired
         self.now = now
         self.observer = observer
     }
@@ -98,6 +101,7 @@ package actor ActionCoordinator {
         } catch {
             await handleMutationFailure(
                 error,
+                scope: scope,
                 summary: "Comment failed on #\(number)",
                 endpoint: "POST /repos/\(task.repoOwner)/\(task.repoName)/issues/\(number)/comments",
                 start: start,
@@ -153,6 +157,7 @@ package actor ActionCoordinator {
         } catch {
             await handleMutationFailure(
                 error,
+                scope: scope,
                 summary: "PR review failed on #\(number)",
                 endpoint: "POST /repos/\(task.repoOwner)/\(task.repoName)/pulls/\(number)/reviews",
                 start: start,
@@ -229,6 +234,7 @@ package actor ActionCoordinator {
         } catch {
             await handleMutationFailure(
                 error,
+                scope: scope,
                 summary: "\(verb) #\(number) failed",
                 endpoint: endpoint,
                 start: start,
@@ -288,6 +294,7 @@ package actor ActionCoordinator {
         } catch {
             await handleMutationFailure(
                 error,
+                scope: scope,
                 summary: "Merging #\(number) failed",
                 endpoint: endpoint,
                 start: start,
@@ -377,6 +384,7 @@ package actor ActionCoordinator {
         } catch {
             await handleMutationFailure(
                 error,
+                scope: scope,
                 summary: "Approving workflows failed on #\(number)",
                 endpoint: endpoint,
                 start: start,
@@ -413,8 +421,14 @@ package actor ActionCoordinator {
             await onPostActionAdvance()
         } catch {
             await handleMutationFailure(
-                error, summary: "Mark done failed", endpoint: endpoint, start: start, webURL: task.url,
-                preservedDraft: nil)
+                error,
+                scope: scope,
+                summary: "Mark done failed",
+                endpoint: endpoint,
+                start: start,
+                webURL: task.url,
+                preservedDraft: nil
+            )
         }
     }
 
@@ -582,6 +596,7 @@ package actor ActionCoordinator {
         } catch {
             await handleMutationFailure(
                 error,
+                scope: scope,
                 summary: "Copilot assignment failed for #\(number)",
                 endpoint: endpoint,
                 start: start,
@@ -636,6 +651,7 @@ package actor ActionCoordinator {
         } catch {
             await handleMutationFailure(
                 error,
+                scope: scope,
                 summary: "Starting Copilot task failed",
                 endpoint: endpoint,
                 start: start,
@@ -838,53 +854,90 @@ package actor ActionCoordinator {
                 primarySignalID: nil
             )
         } catch {
-            let (httpStatus, message) = await classifyMutationError(error)
+            let classified = await classifyMutationError(error, scope: scope)
             await activityLogStore.append(
                 ActivityEntry(
                     timestamp: now(),
                     category: .action,
                     summary: "Mark notification done failed (\(task.canonicalID.rawValue))",
                     endpointOrAction: endpoint,
-                    httpStatus: httpStatus,
+                    httpStatus: classified.httpStatus,
                     durationMilliseconds: Self.elapsedMilliseconds(since: start),
                     outcome: .warning,
-                    redactedDetails: message,
+                    redactedDetails: classified.message,
                     webURL: task.url
                 )
             )
         }
     }
 
-    private func classifyMutationError(_ error: any Error) async -> (httpStatus: Int?, message: String) {
+    private struct ClassifiedMutationError: Sendable {
+        let httpStatus: Int?
+        let message: String
+        let actionLabel: String?
+        let actionURL: URL?
+
+        init(httpStatus: Int?, message: String, actionLabel: String? = nil, actionURL: URL? = nil) {
+            self.httpStatus = httpStatus
+            self.message = message
+            self.actionLabel = actionLabel
+            self.actionURL = actionURL
+        }
+    }
+
+    private func classifyMutationError(_ error: any Error, scope: WorkspaceScope?) async -> ClassifiedMutationError {
         if let apiError = error as? GitHubAPIError {
             switch apiError {
             case .unauthorized(let msg):
                 await onUnauthorized(.tokenExpiredOrRevoked)
-                return (401, "HTTP 401: \(msg)")
+                return ClassifiedMutationError(httpStatus: 401, message: "HTTP 401: \(msg)")
+            case .ssoRequired(let org, let url):
+                if let scope {
+                    await onSSORequired(scope)
+                }
+                let resolvedOrg: String? =
+                    org
+                    ?? scope.flatMap {
+                        if case .organization(let login) = $0 { return login }
+                        return nil
+                    }
+                let suffix = resolvedOrg.map { " for \($0)" } ?? ""
+                return ClassifiedMutationError(
+                    httpStatus: 403,
+                    message: "SAML SSO authorization is required\(suffix). Authorize your GitHub token and try again.",
+                    actionLabel: url != nil ? "Authorize SSO" : nil,
+                    actionURL: url
+                )
             case .validationFailed(let msg, _):
-                return (422, "HTTP 422: \(msg)")
+                return ClassifiedMutationError(httpStatus: 422, message: "HTTP 422: \(msg)")
             case .forbidden(let msg, _):
-                return (403, "HTTP 403: \(msg)")
-            case .rateLimited(_, _, _):
-                return (429, "GitHub rate limit exceeded. Try again shortly.")
+                return ClassifiedMutationError(httpStatus: 403, message: "HTTP 403: \(msg)")
+            case .rateLimited(_, let resetAt, _):
+                let detail =
+                    resetAt.map { "Resets at \($0.formatted(date: .omitted, time: .shortened))." }
+                    ?? "Try again shortly."
+                return ClassifiedMutationError(httpStatus: 429, message: "GitHub rate limit exceeded. \(detail)")
             case .serverError(409, let msg):
                 // Only merges send an expected head SHA; GitHub answers 409 when the PR moved after confirmation.
-                return (
-                    409,
-                    "HTTP 409: \(msg ?? "Head branch was modified"). The pull request changed after you opened it; "
+                return ClassifiedMutationError(
+                    httpStatus: 409,
+                    message:
+                        "HTTP 409: \(msg ?? "Head branch was modified"). The pull request changed after you opened it; "
                         + "close this and try again to merge the latest commits."
                 )
             case .serverError(let code, let msg):
-                return (code, "HTTP \(code): \(msg ?? "GitHub server error")")
+                return ClassifiedMutationError(
+                    httpStatus: code, message: "HTTP \(code): \(msg ?? "GitHub server error")")
             default:
-                return (nil, "\(apiError)")
+                return ClassifiedMutationError(httpStatus: nil, message: apiError.localizedDescription)
             }
         }
-        return (nil, error.localizedDescription)
+        return ClassifiedMutationError(httpStatus: nil, message: error.localizedDescription)
     }
 
     private func handleMutationFailure(
         _ error: any Error,
+        scope: WorkspaceScope?,
         summary: String,
         endpoint: String,
         start: ContinuousClock.Instant,
@@ -892,7 +945,7 @@ package actor ActionCoordinator {
         preservedDraft: String?
     ) async {
         let elapsedMs = Self.elapsedMilliseconds(since: start)
-        let (httpStatus, message) = await classifyMutationError(error)
+        let classified = await classifyMutationError(error, scope: scope)
 
         await activityLogStore.append(
             ActivityEntry(
@@ -900,14 +953,24 @@ package actor ActionCoordinator {
                 category: .action,
                 summary: summary,
                 endpointOrAction: endpoint,
-                httpStatus: httpStatus,
+                httpStatus: classified.httpStatus,
                 durationMilliseconds: elapsedMs,
                 outcome: .error,
-                redactedDetails: message,
+                redactedDetails: classified.message,
                 webURL: webURL
             )
         )
-        await emit(.failed(ActionErrorDisplay(message: message, isRetryable: true), preservedDraft: preservedDraft))
+        await emit(
+            .failed(
+                ActionErrorDisplay(
+                    message: classified.message,
+                    isRetryable: true,
+                    actionLabel: classified.actionLabel,
+                    actionURL: classified.actionURL
+                ),
+                preservedDraft: preservedDraft
+            )
+        )
     }
 
     private static func elapsedMilliseconds(since start: ContinuousClock.Instant) -> Int {

@@ -34,6 +34,8 @@ package actor WorkspaceCoordinator {
     var currentUserLogin: String?
     var skippedIDs: Set<TaskCanonicalID> = []
     var epoch: UInt64 = 0
+    var consecutiveSyncFailures: Int = 0
+    var sourceFailureCounts: [String: Int] = [:]
     private var syncTask: Task<Void, Never>?
     var enrichmentTask: Task<Void, Never>?
     var focusedPRDetails: FocusedPRDetails?
@@ -104,6 +106,8 @@ package actor WorkspaceCoordinator {
         currentUserLogin = nil
         skippedIDs.removeAll()
         hasActiveCopilotSessionInScope = false
+        consecutiveSyncFailures = 0
+        sourceFailureCounts.removeAll()
         lastRecordedTopTaskID = nil
         focusedPRDetails = nil
         focusedTaskDetail = nil
@@ -124,6 +128,37 @@ package actor WorkspaceCoordinator {
         await observer(state)
     }
 
+    /// Updates a workspace's persisted and in-memory `ssoStatus` (e.g. when a sync or mutation hits `403 X-GitHub-SSO`).
+    package func updateWorkspaceSSOStatus(_ status: WorkspaceSSOStatus, for scope: WorkspaceScope) async {
+        assertNotMainThread()
+        try? await cacheStore.updateWorkspaceSSOStatus(scope: scope, status: status)
+        let updatedWorkspaces = Self.workspacesWithSSOStatus(state.workspaces, status: status, for: scope)
+        guard updatedWorkspaces != state.workspaces else { return }
+        state = WorkspaceCoreState(
+            activeScope: state.activeScope,
+            workspaces: updatedWorkspaces,
+            loadState: state.loadState,
+            focusedDetail: currentFocusedDetail(for: state.loadState)
+        )
+        await observer(state)
+    }
+
+    static func workspacesWithSSOStatus(
+        _ workspaces: [WorkspaceSummary],
+        status: WorkspaceSSOStatus,
+        for scope: WorkspaceScope
+    ) -> [WorkspaceSummary] {
+        workspaces.map { ws in
+            guard ws.scope == scope, ws.ssoStatus != status else { return ws }
+            return WorkspaceSummary(
+                scope: ws.scope,
+                displayName: ws.displayName,
+                queuedCount: ws.queuedCount,
+                ssoStatus: status
+            )
+        }
+    }
+
     package func selectWorkspace(
         _ scope: WorkspaceScope,
         currentUserLogin: String,
@@ -137,6 +172,7 @@ package actor WorkspaceCoordinator {
         syncTask?.cancel()
         enrichmentTask?.cancel()
         hasActiveCopilotSessionInScope = false
+        consecutiveSyncFailures = 0
         lastRecordedTopTaskID = nil
         focusedPRDetails = nil
         focusedTaskDetail = nil
@@ -291,5 +327,37 @@ package actor WorkspaceCoordinator {
         guard let scope = state.activeScope else { return nil }
         let snoozes = (try? await userStateStore.activeSnoozes(scope: scope, now: now())) ?? []
         return snoozes.map(\.snoozedUntil).min()
+    }
+
+    package func consecutiveSyncFailuresCount() async -> Int {
+        assertNotMainThread()
+        return consecutiveSyncFailures
+    }
+
+    /// Returns the earliest retry date when every primary source in the active workspace is in cooldown,
+    /// allowing `SyncScheduler` to defer background wakes until at least one source is eligible again.
+    package func nextEligibleBackgroundRefreshDate() async -> Date? {
+        assertNotMainThread()
+        guard let scope = state.activeScope else { return nil }
+        let retryDates = (try? await cacheStore.sourceNextRetryDates(scope: scope)) ?? [:]
+        let current = now()
+        var activeDates: [Date] = []
+        for sourceKind in Self.primarySyncSources {
+            guard let retryAt = retryDates[sourceKind], retryAt > current else {
+                return nil
+            }
+            activeDates.append(retryAt)
+        }
+        return activeDates.min()
+    }
+
+    /// Clears transient network/server sync backoff after connectivity returns while preserving rate-limit cooldowns.
+    package func resetTransientSyncBackoff() async {
+        assertNotMainThread()
+        consecutiveSyncFailures = 0
+        sourceFailureCounts.removeAll()
+        if let scope = state.activeScope {
+            try? await cacheStore.clearTransientSourceRetries(scope: scope)
+        }
     }
 }

@@ -140,9 +140,28 @@ package actor AuthCoordinator {
         guard let session = try? await tokenStore.loadSession() else { return }
         do {
             let userResult = try await authClient.fetchAuthenticatedUser(token: session.accessToken)
-            let orgs = (try? await authClient.fetchOrganizations(token: session.accessToken)) ?? []
-            let workspaces = Self.buildWorkspaces(user: userResult.user, organizations: orgs)
-            try? await cacheStore.saveWorkspaces(workspaces, syncedAt: now())
+            let fetchedOrgs: [WorkspaceSummary]?
+            do {
+                fetchedOrgs = try await authClient.fetchOrganizations(token: session.accessToken)
+            } catch let error as GitHubAPIError {
+                switch error {
+                case .unauthorized:
+                    await handleUnauthorized(reason: .tokenExpiredOrRevoked)
+                    return
+                case .ssoRequired(let org, _):
+                    await handleUnauthorized(reason: .ssoRequired(organization: org))
+                    return
+                default:
+                    fetchedOrgs = nil
+                }
+            } catch {
+                fetchedOrgs = nil
+            }
+
+            let workspaces = await resolveValidatedWorkspaces(
+                user: userResult.user,
+                fetchedOrganizations: fetchedOrgs
+            )
             let updatedSession = AuthSession(
                 accessToken: session.accessToken,
                 user: userResult.user,
@@ -342,39 +361,101 @@ package actor AuthCoordinator {
 
             if Task.isCancelled { return }
 
+            let result: DeviceTokenPollResult
             do {
-                let result = try await authClient.pollDeviceTokenOnce(deviceCode: challenge.deviceCode)
-                switch result {
-                case .authorizationPending:
-                    continue
-                case .slowDown(let extra):
-                    interval += extra
-                    continue
-                case .expiredToken:
-                    state = .verifyingDevice(challenge, pollStatus: .expired)
-                    await observer(AuthOutcome(state: state, workspaces: currentWorkspaces))
-                    return
-                case .accessDenied:
-                    state = .verifyingDevice(challenge, pollStatus: .denied)
-                    await observer(AuthOutcome(state: state, workspaces: currentWorkspaces))
-                    return
-                case .authorized(let accessToken, let tokenScopes):
-                    try await finalizeSignIn(accessToken: accessToken, tokenScopes: tokenScopes)
-                    return
-                }
+                result = try await authClient.pollDeviceTokenOnce(deviceCode: challenge.deviceCode)
             } catch is CancellationError {
                 return
             } catch {
+                if Self.isTransientDevicePollError(error) {
+                    if let apiError = error as? GitHubAPIError,
+                        case .rateLimited(_, let resetAt, _) = apiError,
+                        let resetAt
+                    {
+                        interval = min(max(resetAt.timeIntervalSince(now()), interval), 60)
+                    }
+                    continue
+                }
                 state = .verifyingDevice(challenge, pollStatus: .failed(error.localizedDescription))
                 await observer(AuthOutcome(state: state, workspaces: currentWorkspaces))
+                return
+            }
+
+            switch result {
+            case .authorizationPending:
+                continue
+            case .slowDown(let extra):
+                interval += extra
+                continue
+            case .expiredToken:
+                state = .verifyingDevice(challenge, pollStatus: .expired)
+                await observer(AuthOutcome(state: state, workspaces: currentWorkspaces))
+                return
+            case .accessDenied:
+                state = .verifyingDevice(challenge, pollStatus: .denied)
+                await observer(AuthOutcome(state: state, workspaces: currentWorkspaces))
+                return
+            case .authorized(let accessToken, let tokenScopes):
+                do {
+                    try await finalizeSignIn(accessToken: accessToken, tokenScopes: tokenScopes)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    state = .verifyingDevice(challenge, pollStatus: .failed(error.localizedDescription))
+                    await observer(AuthOutcome(state: state, workspaces: currentWorkspaces))
+                }
                 return
             }
         }
     }
 
+    private static func isTransientDevicePollError(_ error: any Error) -> Bool {
+        if let apiError = error as? GitHubAPIError {
+            switch apiError {
+            case .network, .rateLimited:
+                return true
+            case .serverError(let statusCode, _):
+                return statusCode >= 500
+            default:
+                return false
+            }
+        }
+        return error is URLError
+    }
+
+    /// Merges newly fetched organizations with cached SSO status, or preserves cached organizations untouched
+    /// when `/user/orgs` fails transiently so startup validation never wipes the user's org switcher.
+    private func resolveValidatedWorkspaces(
+        user: AuthenticatedUser,
+        fetchedOrganizations: [WorkspaceSummary]?
+    ) async -> [WorkspaceSummary] {
+        let cached = (try? await cacheStore.loadWorkspaces()) ?? currentWorkspaces
+        if let fetchedOrganizations {
+            let existingByScope = Dictionary(uniqueKeysWithValues: cached.map { ($0.scope, $0) })
+            let mergedOrgs = fetchedOrganizations.map { org -> WorkspaceSummary in
+                guard let existing = existingByScope[org.scope] else { return org }
+                return WorkspaceSummary(
+                    scope: org.scope,
+                    displayName: org.displayName,
+                    queuedCount: existing.queuedCount,
+                    ssoStatus: existing.ssoStatus
+                )
+            }
+            let workspaces = Self.buildWorkspaces(user: user, organizations: mergedOrgs)
+            try? await cacheStore.saveWorkspaces(workspaces, syncedAt: now())
+            return workspaces
+        }
+
+        let existingOrgs = cached.filter {
+            if case .organization = $0.scope { return true }
+            return false
+        }
+        return Self.buildWorkspaces(user: user, organizations: existingOrgs)
+    }
+
     private func finalizeSignIn(accessToken: String, tokenScopes: [String]) async throws {
         let userResult = try await authClient.fetchAuthenticatedUser(token: accessToken)
-        let orgs = (try? await authClient.fetchOrganizations(token: accessToken)) ?? []
+        let fetchedOrgs = try? await authClient.fetchOrganizations(token: accessToken)
 
         // Detect account switch against either cached DB account or prior re-auth user.
         let previousLogin = await previousAccountLogin()
@@ -426,14 +507,17 @@ package actor AuthCoordinator {
         )
         try await tokenStore.saveSession(session)
 
-        let workspaces = Self.buildWorkspaces(user: userResult.user, organizations: orgs)
-        try? await cacheStore.saveWorkspaces(workspaces, syncedAt: now())
+        let workspaces = await resolveValidatedWorkspaces(
+            user: userResult.user,
+            fetchedOrganizations: fetchedOrgs
+        )
+        let orgCount = max(workspaces.count - 1, 0)
 
         await activityLogStore.append(
             ActivityEntry(
                 timestamp: now(),
                 category: .auth,
-                summary: "Signed in as @\(userResult.user.login) (\(orgs.count) orgs)",
+                summary: "Signed in as @\(userResult.user.login) (\(orgCount) orgs)",
                 endpointOrAction: "GET /user",
                 outcome: .ok
             )

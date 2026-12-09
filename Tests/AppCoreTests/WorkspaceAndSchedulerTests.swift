@@ -1077,4 +1077,411 @@ struct WorkspaceAndSchedulerTests {
 
         await prefs.resetToDefaults()
     }
+
+    @Test(
+        "WorkspaceCoordinator enforces source_sync_state next_retry_at on non-manual syncs, backs off repeated failures, and clears state on recovery"
+    )
+    func workspaceEnforcesNextRetryAtAndExponentialBackoff() async throws {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let clock = TestClock(start)
+        let scope = WorkspaceScope.organization(login: "acme-org")
+        let cache = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.backoff.\(UUID().uuidString)")
+        await prefs.resetToDefaults()
+
+        actor ModeBox {
+            var failAll = true
+            var rateLimitNotificationsUntil: Date?
+            func setFailAll(_ value: Bool) { failAll = value }
+            func setRateLimitNotifications(_ until: Date?) { rateLimitNotificationsUntil = until }
+        }
+        let mode = ModeBox()
+        let healthyIssue = makeTask(owner: "acme-org", repo: "api", number: 55, title: "Healthy", now: start)
+
+        let syncClient = StubGitHubSyncClient(
+            workHandler: { _, _ in
+                if await mode.failAll {
+                    throw GitHubAPIError.serverError(statusCode: 503, message: "Service Unavailable")
+                }
+                return WorkspaceWorkBatch(assignedIssues: [healthyIssue])
+            },
+            notificationsHandler: { _ in
+                if let until = await mode.rateLimitNotificationsUntil {
+                    throw GitHubAPIError.rateLimited(resource: "core", resetAt: until, isSecondary: false)
+                }
+                if await mode.failAll {
+                    throw GitHubAPIError.serverError(statusCode: 503, message: "Service Unavailable")
+                }
+                return .modified(PaginatedItems(items: []), validator: nil)
+            },
+            copilotHandler: { _, _ in
+                if await mode.failAll {
+                    throw GitHubAPIError.serverError(statusCode: 503, message: "Service Unavailable")
+                }
+                return .modified(PaginatedItems(items: []), validator: nil)
+            }
+        )
+
+        let coordinator = WorkspaceCoordinator(
+            syncClient: syncClient,
+            cacheStore: cache,
+            validatorStore: cache,
+            userStateStore: userDB,
+            preferencesStore: prefs,
+            now: { clock.now() }
+        )
+
+        // 1. First sync fails all 3 sources with 503 -> 30s per-source backoff, consecutiveSyncFailures == 1.
+        await coordinator.selectWorkspace(scope, currentUserLogin: "abraham")
+        await coordinator.waitForActiveSync()
+        #expect(await syncClient.workCallCount == 1)
+        #expect(await syncClient.notificationsCallCount == 1)
+        #expect(await syncClient.copilotCallCount == 1)
+        #expect(await coordinator.consecutiveSyncFailuresCount() == 1)
+        #expect(await coordinator.nextEligibleBackgroundRefreshDate() == start.addingTimeInterval(30))
+
+        // 2. Background refresh 10s later skips all 3 sources while in cooldown.
+        clock.advance(by: 10)
+        await coordinator.refresh(trigger: .background)
+        await coordinator.waitForActiveSync()
+        #expect(await syncClient.workCallCount == 1)
+        #expect(await syncClient.notificationsCallCount == 1)
+        #expect(await syncClient.copilotCallCount == 1)
+
+        // 3. After 30s total, second failure doubles per-source backoff to 60s and increments streak to 2.
+        clock.advance(by: 20)
+        await coordinator.refresh(trigger: .background)
+        await coordinator.waitForActiveSync()
+        #expect(await syncClient.workCallCount == 2)
+        #expect(await coordinator.consecutiveSyncFailuresCount() == 2)
+        #expect(await coordinator.nextEligibleBackgroundRefreshDate() == clock.now().addingTimeInterval(60))
+
+        // 4. Manual refresh bypasses next_retry_at; when GraphQL & Copilot recover while notifications is rate-limited,
+        //    streak resets to 0, GraphQL failure warning clears, and notifications gets its resetAt cooldown.
+        let notifReset = clock.now().addingTimeInterval(600)
+        await mode.setFailAll(false)
+        await mode.setRateLimitNotifications(notifReset)
+        await coordinator.refresh(trigger: .manual)
+        await coordinator.waitForActiveSync()
+        #expect(await syncClient.workCallCount == 3)
+        #expect(await syncClient.notificationsCallCount == 3)
+        #expect(await coordinator.consecutiveSyncFailuresCount() == 0)
+        #expect(await coordinator.nextEligibleBackgroundRefreshDate() == nil)
+        if case .success(let queue, let meta) = await coordinator.currentState().loadState {
+            #expect(queue.focusedTask?.item.number == 55)
+            #expect(meta.partialWarnings.contains { $0.source == SourceKind.graphQLWork.rawValue } == false)
+            #expect(meta.partialWarnings.contains { $0.source == SourceKind.notifications.rawValue } == true)
+        } else {
+            Issue.record("Expected .success after partial recovery")
+        }
+
+        // 5. Background refresh while notifications is rate-limited skips notifications but syncs GraphQL.
+        clock.advance(by: 100)
+        await coordinator.refresh(trigger: .background)
+        await coordinator.waitForActiveSync()
+        #expect(await syncClient.workCallCount == 4)
+        #expect(await syncClient.notificationsCallCount == 3)
+
+        // 6. Advancing past notifReset allows notifications to recover.
+        await mode.setRateLimitNotifications(nil)
+        clock.advance(by: 500)
+        await coordinator.refresh(trigger: .background)
+        await coordinator.waitForActiveSync()
+        #expect(await syncClient.notificationsCallCount == 4)
+
+        await prefs.resetToDefaults()
+    }
+
+    @Test(
+        "SyncScheduler backs off exponentially on repeated failures, respects nextEligibleRefreshDate, and still wakes local snoozes on time"
+    )
+    func schedulerExponentialBackoffAndCooldownRespect() async {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let clock = TestClock(start)
+        let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.sched-bo.\(UUID().uuidString)")
+        await prefs.resetToDefaults()
+        _ = await prefs.update { $0.autoRefreshSeconds = 60 }
+
+        actor SchedulerSignals {
+            var failures = 0
+            var eligibleAt: Date?
+            var snoozeAt: Date?
+            func set(failures: Int, eligibleAt: Date?, snoozeAt: Date?) {
+                self.failures = failures
+                self.eligibleAt = eligibleAt
+                self.snoozeAt = snoozeAt
+            }
+        }
+        let signals = SchedulerSignals()
+        let refreshCount = CallCounter()
+
+        let scheduler = SyncScheduler(
+            preferencesStore: prefs,
+            onBackgroundRefresh: { await refreshCount.increment() },
+            onSnoozeWake: {},
+            earliestSnoozeWakeDate: { await signals.snoozeAt },
+            nextEligibleRefreshDate: { await signals.eligibleAt },
+            consecutiveSyncFailures: { await signals.failures },
+            sleep: { _ in try await Task.sleep(for: .seconds(3600)) },
+            now: { clock.now() }
+        )
+        await scheduler.setAuthenticated(true)
+
+        // 1 failure -> 60 * 2 = 120s; 2 failures -> 240s; 5 failures -> capped at 900s.
+        await signals.set(failures: 1, eligibleAt: nil, snoozeAt: nil)
+        #expect(await scheduler.nextTickPlan().delaySeconds == 120)
+        await signals.set(failures: 2, eligibleAt: nil, snoozeAt: nil)
+        #expect(await scheduler.nextTickPlan().delaySeconds == 240)
+        await signals.set(failures: 5, eligibleAt: nil, snoozeAt: nil)
+        #expect(await scheduler.nextTickPlan().delaySeconds == 900)
+
+        // Explicit rate-limit eligibleAt further out (1200s) wins over backoff cap, yet local snooze (45s) wakes on time.
+        let rateLimitUntil = start.addingTimeInterval(1200)
+        await signals.set(failures: 1, eligibleAt: rateLimitUntil, snoozeAt: start.addingTimeInterval(45))
+        let snoozePlan = await scheduler.nextTickPlan()
+        #expect(snoozePlan.isSnoozeWakeOnly == true)
+        #expect(snoozePlan.delaySeconds == 45)
+
+        await signals.set(failures: 1, eligibleAt: rateLimitUntil, snoozeAt: nil)
+        let cooldownPlan = await scheduler.nextTickPlan()
+        #expect(cooldownPlan.isSnoozeWakeOnly == false)
+        #expect(cooldownPlan.delaySeconds == 1200)
+
+        // Foreground activation during active cooldown must not fire a background refresh.
+        await scheduler.handleLifecycle(.didBecomeActive)
+        #expect(await refreshCount.count == 0)
+
+        // Advancing past cooldown allows foreground activation to refresh.
+        clock.advance(by: 1200)
+        await scheduler.handleLifecycle(.didBecomeActive)
+        #expect(await refreshCount.count == 1)
+
+        await scheduler.stop()
+        await prefs.resetToDefaults()
+    }
+
+    @Test(
+        "Sticky GraphQL warnings clear on clean recovery, clear .graphQLWork on partial recovery, and supersede .graphQLPartial on full failure"
+    )
+    func graphQLWarningsClearAndSupersedeCleanly() async throws {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let clock = TestClock(start)
+        let scope = WorkspaceScope.organization(login: "acme-org")
+        let cache = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.gql-warn.\(UUID().uuidString)")
+        await prefs.resetToDefaults()
+
+        let issue = makeTask(owner: "acme-org", repo: "api", number: 77, title: "Tracked issue", now: start)
+
+        enum WorkOutcome {
+            case clean
+            case partial
+            case fullFailure
+        }
+        actor ModeBox {
+            var outcome: WorkOutcome = .fullFailure
+            func set(_ next: WorkOutcome) { outcome = next }
+        }
+        let mode = ModeBox()
+
+        let syncClient = StubGitHubSyncClient(
+            workHandler: { _, _ in
+                switch await mode.outcome {
+                case .clean:
+                    return WorkspaceWorkBatch(assignedIssues: [issue])
+                case .partial:
+                    return WorkspaceWorkBatch(
+                        assignedIssues: [issue],
+                        isTruncatedBySource: [.mention: true],
+                        partialErrors: [.serverError(statusCode: 502, message: "Bad Gateway")]
+                    )
+                case .fullFailure:
+                    throw GitHubAPIError.serverError(statusCode: 503, message: "Service Unavailable")
+                }
+            }
+        )
+
+        let coordinator = WorkspaceCoordinator(
+            syncClient: syncClient,
+            cacheStore: cache,
+            validatorStore: cache,
+            userStateStore: userDB,
+            preferencesStore: prefs,
+            now: { clock.now() }
+        )
+
+        // 1. Full GraphQL failure records .graphQLWork warning (while healthy notifications/copilot keep .success).
+        await coordinator.selectWorkspace(scope, currentUserLogin: "abraham")
+        await coordinator.waitForActiveSync()
+        if case .success(_, let meta) = await coordinator.currentState().loadState {
+            #expect(meta.partialWarnings.map(\.source) == [SourceKind.graphQLWork.rawValue])
+        } else {
+            Issue.record("Expected degraded .success with .graphQLWork warning")
+        }
+
+        // 2. Partial GraphQL recovery clears .graphQLWork and shows only .graphQLPartial.
+        await mode.set(.partial)
+        clock.advance(by: 60)
+        await coordinator.refresh(trigger: .manual)
+        await coordinator.waitForActiveSync()
+        if case .success(_, let meta) = await coordinator.currentState().loadState {
+            #expect(meta.partialWarnings.map(\.source) == [SourceKind.graphQLPartial.rawValue])
+        } else {
+            Issue.record("Expected degraded .success with only .graphQLPartial warning")
+        }
+
+        // 3. Full GraphQL failure supersedes .graphQLPartial so only .graphQLWork is shown.
+        await mode.set(.fullFailure)
+        clock.advance(by: 60)
+        await coordinator.refresh(trigger: .manual)
+        await coordinator.waitForActiveSync()
+        if case .success(_, let meta) = await coordinator.currentState().loadState {
+            #expect(meta.partialWarnings.map(\.source) == [SourceKind.graphQLWork.rawValue])
+        } else {
+            Issue.record("Expected degraded .success with only .graphQLWork warning")
+        }
+
+        // 4. Clean GraphQL sync clears both .graphQLWork and .graphQLPartial warnings completely.
+        await mode.set(.clean)
+        clock.advance(by: 60)
+        await coordinator.refresh(trigger: .manual)
+        await coordinator.waitForActiveSync()
+        if case .success(_, let meta) = await coordinator.currentState().loadState {
+            #expect(meta.partialWarnings.isEmpty)
+        } else {
+            Issue.record("Expected healthy .success with zero warnings")
+        }
+
+        // 5. Partial warning followed directly by clean sync also clears .graphQLPartial.
+        await mode.set(.partial)
+        clock.advance(by: 60)
+        await coordinator.refresh(trigger: .manual)
+        await coordinator.waitForActiveSync()
+        if case .success(_, let meta) = await coordinator.currentState().loadState {
+            #expect(meta.partialWarnings.map(\.source) == [SourceKind.graphQLPartial.rawValue])
+        }
+        await mode.set(.clean)
+        clock.advance(by: 60)
+        await coordinator.refresh(trigger: .manual)
+        await coordinator.waitForActiveSync()
+        if case .success(_, let meta) = await coordinator.currentState().loadState {
+            #expect(meta.partialWarnings.isEmpty)
+        } else {
+            Issue.record("Expected healthy .success with zero warnings after partial recovery")
+        }
+
+        await prefs.resetToDefaults()
+    }
+
+    @Test(
+        "SAML SSO partial warnings persist authorizationURL, update workspace.ssoStatus, clear on recovery, and non-SSO fatal errors use localizedDescription"
+    )
+    func ssoStatusAndPartialActionURLAndLocalizedFatalError() async throws {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let clock = TestClock(start)
+        let orgScope = WorkspaceScope.organization(login: "corp")
+        let ssoURL = URL(string: "https://github.com/orgs/corp/sso?authorization_request=xyz")!
+        let cache = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.sso-ux.\(UUID().uuidString)")
+        await prefs.resetToDefaults()
+
+        let initialWorkspaces = [
+            WorkspaceSummary(scope: .personal(ownerLogin: "abraham")),
+            WorkspaceSummary(scope: orgScope, displayName: "corp", ssoStatus: .ok),
+        ]
+        try await cache.saveWorkspaces(initialWorkspaces, syncedAt: start)
+
+        let issue = makeTask(owner: "corp", repo: "api", number: 12, title: "Visible issue", now: start)
+
+        actor ModeBox {
+            var ssoPartial = true
+            var fatalNetwork = false
+            func set(ssoPartial: Bool, fatalNetwork: Bool) {
+                self.ssoPartial = ssoPartial
+                self.fatalNetwork = fatalNetwork
+            }
+        }
+        let mode = ModeBox()
+
+        let syncClient = StubGitHubSyncClient(
+            workHandler: { _, _ in
+                if await mode.fatalNetwork {
+                    throw GitHubAPIError.network(code: -1009, message: "The Internet connection appears to be offline.")
+                }
+                if await mode.ssoPartial {
+                    return WorkspaceWorkBatch(
+                        assignedIssues: [issue],
+                        partialErrors: [.ssoRequired(organization: nil, authorizationURL: ssoURL)]
+                    )
+                }
+                return WorkspaceWorkBatch(assignedIssues: [issue])
+            },
+            notificationsHandler: { _ in
+                if await mode.fatalNetwork {
+                    throw GitHubAPIError.network(code: -1009, message: "The Internet connection appears to be offline.")
+                }
+                return .modified(PaginatedItems(items: []), validator: nil)
+            },
+            copilotHandler: { _, _ in
+                if await mode.fatalNetwork {
+                    throw GitHubAPIError.network(code: -1009, message: "The Internet connection appears to be offline.")
+                }
+                return .modified(PaginatedItems(items: []), validator: nil)
+            }
+        )
+
+        let coordinator = WorkspaceCoordinator(
+            syncClient: syncClient,
+            cacheStore: cache,
+            validatorStore: cache,
+            userStateStore: userDB,
+            preferencesStore: prefs,
+            now: { clock.now() }
+        )
+
+        // 1. SSO partial failure carries authorizationURL on PartialWarning, resolves org from scope, and sets ssoStatus.
+        await coordinator.selectWorkspace(orgScope, currentUserLogin: "abraham", workspaces: initialWorkspaces)
+        await coordinator.waitForActiveSync()
+        let ssoState = await coordinator.currentState()
+        #expect(ssoState.workspaces.first { $0.scope == orgScope }?.ssoStatus == .ssoRequired)
+        #expect(try await cache.loadWorkspaces().first { $0.scope == orgScope }?.ssoStatus == .ssoRequired)
+        if case .success(_, let meta) = ssoState.loadState {
+            let warning = try #require(meta.partialWarnings.first { $0.source == SourceKind.graphQLPartial.rawValue })
+            #expect(warning.message.contains("corp"))
+            #expect(warning.actionURL == ssoURL)
+        } else {
+            Issue.record("Expected degraded .success with SSO partial warning")
+        }
+
+        // 2. After SSO is authorized and sync succeeds cleanly, ssoStatus resets to .ok and warning clears.
+        await mode.set(ssoPartial: false, fatalNetwork: false)
+        clock.advance(by: 60)
+        await coordinator.refresh(trigger: .manual)
+        await coordinator.waitForActiveSync()
+        let recoveredState = await coordinator.currentState()
+        #expect(recoveredState.workspaces.first { $0.scope == orgScope }?.ssoStatus == .ok)
+        #expect(try await cache.loadWorkspaces().first { $0.scope == orgScope }?.ssoStatus == .ok)
+        if case .success(_, let meta) = recoveredState.loadState {
+            #expect(meta.partialWarnings.isEmpty)
+        } else {
+            Issue.record("Expected healthy .success after SSO recovery")
+        }
+
+        // 3. Cold fatal non-SSO failure uses error.localizedDescription (not raw Swift enum syntax).
+        try await cache.purgeAllCachedData()
+        await mode.set(ssoPartial: false, fatalNetwork: true)
+        await coordinator.selectWorkspace(orgScope, currentUserLogin: "abraham", workspaces: initialWorkspaces)
+        await coordinator.waitForActiveSync()
+        if case .failure(let display, _, _) = await coordinator.currentState().loadState {
+            #expect(display.message == "The Internet connection appears to be offline.")
+            #expect(!display.message.contains("network(code:"))
+        } else {
+            Issue.record("Expected cold fatal .failure with localizedDescription")
+        }
+
+        await prefs.resetToDefaults()
+    }
 }

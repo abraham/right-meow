@@ -79,6 +79,8 @@ package actor GitHubSyncClient: GitHubSyncProviding {
         }
         let includeProjectStatus = GitHubAuthClient.canReadProjects(grantedScopes: await grantedScopes())
         let graphqlURL = await executor.baseURL.appendingPathComponent("graphql")
+        let scopeOrganization: String? =
+            if case .organization(let login) = scope { login } else { nil }
 
         // GitHub runs the searches inside one query one after another, so batching them regularly exceeded its 10 s
         // GraphQL timeout (HTTP 502). Concurrent single-search requests each stay well under it.
@@ -90,7 +92,8 @@ package actor GitHubSyncClient: GitHubSyncProviding {
                             search,
                             currentUserLogin: currentUserLogin,
                             graphqlURL: graphqlURL,
-                            includeProjectStatus: includeProjectStatus
+                            includeProjectStatus: includeProjectStatus,
+                            scopeOrganization: scopeOrganization
                         )
                         return (index, .success(result))
                     } catch {
@@ -167,7 +170,8 @@ package actor GitHubSyncClient: GitHubSyncProviding {
         _ search: WorkSearch,
         currentUserLogin: String,
         graphqlURL: URL,
-        includeProjectStatus: Bool
+        includeProjectStatus: Bool,
+        scopeOrganization: String?
     ) async throws -> WorkSearchResult {
         let document = GitHubGraphQLQueries.workSearchPage(
             alias: search.slice.graphQLField, includeProjectStatus: includeProjectStatus)
@@ -210,8 +214,29 @@ package actor GitHubSyncClient: GitHubSyncProviding {
                     message: GitHubAPIError.describeDecodingError(error)
                 )
             }
-            let pageErrors = SyncMappers.mapGraphQLErrors(decoded.errors ?? [])
+            let responseResetAt =
+                decoded.data?.rateLimit.flatMap { SyncMappers.parseISO8601($0.resetAt) }
+                ?? GitHubRequestExecutor.parseRateLimitReset(headers: response.headers, now: now())
+            let headerSSO = GitHubRequestExecutor.headerValue("X-GitHub-SSO", in: response.headers)
+                .map(GitHubRequestExecutor.parseSSOHeader)
+            let pageErrors = SyncMappers.mapGraphQLErrors(
+                decoded.errors ?? [],
+                rateLimitResetAt: responseResetAt,
+                ssoOrganization: headerSSO?.organization ?? scopeOrganization,
+                ssoAuthorizationURL: headerSSO?.authorizationURL
+            )
             errors.append(contentsOf: pageErrors)
+            var hitRateLimit = false
+            for error in pageErrors {
+                if case .rateLimited(let resource, let resetAt, let isSecondary) = error {
+                    hitRateLimit = true
+                    await executor.recordRateLimited(
+                        resource: resource,
+                        resetAt: resetAt,
+                        isSecondary: isSecondary
+                    )
+                }
+            }
             guard let data = decoded.data else {
                 if collected.isEmpty, let firstError = pageErrors.first {
                     throw firstError
@@ -231,6 +256,9 @@ package actor GitHubSyncClient: GitHubSyncProviding {
                 return result(isTruncated: true)
             }
             collected.append(contentsOf: mapConnection(connection, slice: search.slice, user: currentUserLogin))
+            if hitRateLimit {
+                return result(isTruncated: true)
+            }
             guard connection.pageInfo.hasNextPage, let next = connection.pageInfo.endCursor else {
                 return result(isTruncated: false)
             }

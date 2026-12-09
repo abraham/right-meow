@@ -4,10 +4,16 @@ package import SwiftUI
 /// Bottom-of-window error capsule for failed actions that no sheet or composer is showing.
 package struct ActionFailureBanner: View {
     private let error: ActionErrorDisplay
+    private let onOpenActionURL: ((URL) -> Void)?
     private let onDismiss: () -> Void
 
-    package init(error: ActionErrorDisplay, onDismiss: @escaping () -> Void) {
+    package init(
+        error: ActionErrorDisplay,
+        onOpenActionURL: ((URL) -> Void)? = nil,
+        onDismiss: @escaping () -> Void
+    ) {
         self.error = error
+        self.onOpenActionURL = onOpenActionURL
         self.onDismiss = onDismiss
     }
 
@@ -20,6 +26,13 @@ package struct ActionFailureBanner: View {
                 .font(.callout.weight(.medium))
                 .lineLimit(3)
                 .textSelection(.enabled)
+            if let actionURL = error.actionURL, let onOpenActionURL {
+                Button(error.actionLabel ?? "Open") {
+                    onOpenActionURL(actionURL)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
                     .font(.caption)

@@ -209,10 +209,15 @@ package protocol GitHubCacheStore: Sendable {
         httpStatus: Int?,
         message: String,
         nextRetryAt: Date?,
+        actionURL: URL?,
         at: Date
     ) async throws
+    func clearSourceFailure(scope: WorkspaceScope, sourceKind: SourceKind, at: Date?) async throws
+    func clearTransientSourceRetries(scope: WorkspaceScope) async throws
+    func sourceNextRetryDates(scope: WorkspaceScope) async throws -> [SourceKind: Date]
     func saveWorkspaces(_ workspaces: [WorkspaceSummary], syncedAt: Date) async throws
     func loadWorkspaces() async throws -> [WorkspaceSummary]
+    func updateWorkspaceSSOStatus(scope: WorkspaceScope, status: WorkspaceSSOStatus) async throws
     func loadRepoCapability(repoFullName: String, now: Date) async throws -> RepoCapability?
     func saveRepoCapability(_ capability: RepoCapability, checkedAt: Date, expiresAt: Date) async throws
     func saveRepoBranches(repoFullName: String, branches: [String], expiresAt: Date) async throws
@@ -222,6 +227,29 @@ package protocol GitHubCacheStore: Sendable {
     func replaceWorkspaceRepositories(scope: WorkspaceScope, repos: [RepositorySummary], fetchedAt: Date) async throws
     func cachedAccountLogin() async throws -> String?
     func purgeAllCachedData() async throws
+}
+
+extension GitHubCacheStore {
+    package func recordSourceFailure(
+        scope: WorkspaceScope,
+        sourceKind: SourceKind,
+        status: SourceSyncStatus,
+        httpStatus: Int?,
+        message: String,
+        nextRetryAt: Date?,
+        at: Date
+    ) async throws {
+        try await recordSourceFailure(
+            scope: scope,
+            sourceKind: sourceKind,
+            status: status,
+            httpStatus: httpStatus,
+            message: message,
+            nextRetryAt: nextRetryAt,
+            actionURL: nil,
+            at: at
+        )
+    }
 }
 
 package protocol HTTPValidatorStore: Sendable {

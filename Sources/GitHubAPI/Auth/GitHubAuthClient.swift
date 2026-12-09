@@ -264,6 +264,9 @@ package actor GitHubAuthClient: GitHubAuthProviding {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
+            if GitHubRequestExecutor.isCancellationError(error) {
+                throw CancellationError()
+            }
             let elapsedMs = Int(start.duration(to: .now).components.seconds * 1000)
             await traceHandler(
                 APITraceEvent(
@@ -275,7 +278,7 @@ package actor GitHubAuthClient: GitHubAuthProviding {
                     errorSummary: error.localizedDescription
                 )
             )
-            throw GitHubAPIError.network(code: -1, message: error.localizedDescription)
+            throw GitHubRequestExecutor.mapTransportError(error)
         }
     }
 
@@ -292,7 +295,11 @@ package actor GitHubAuthClient: GitHubAuthProviding {
             if let ssoHeader = headerValue("X-GitHub-SSO", in: response.headers),
                 ssoHeader.lowercased().contains("required")
             {
-                throw GitHubAPIError.ssoRequired(organization: nil, authorizationURL: parseSSOURL(from: ssoHeader))
+                let parsed = GitHubRequestExecutor.parseSSOHeader(ssoHeader)
+                throw GitHubAPIError.ssoRequired(
+                    organization: parsed.organization,
+                    authorizationURL: parsed.authorizationURL
+                )
             }
             if headerValue("X-RateLimit-Remaining", in: response.headers) == "0"
                 || headerValue("Retry-After", in: response.headers) != nil
@@ -321,16 +328,6 @@ package actor GitHubAuthClient: GitHubAuthProviding {
 
     private static func headerValue(_ name: String, in headers: [String: String]) -> String? {
         headers.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
-    }
-
-    private static func parseSSOURL(from header: String) -> URL? {
-        for segment in header.split(separator: ";") {
-            let trimmed = segment.trimmingCharacters(in: .whitespaces)
-            if trimmed.lowercased().hasPrefix("url=") {
-                return URL(string: String(trimmed.dropFirst(4)))
-            }
-        }
-        return nil
     }
 
     private static func parseRateLimitReset(headers: [String: String]) -> Date? {

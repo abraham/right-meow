@@ -299,9 +299,19 @@ package struct CopilotDelegationSheet: View {
             .font(.callout)
 
             if case .failed(let error, _) = actionState {
-                Text(error.message)
-                    .font(.caption)
-                    .foregroundStyle(Theme.blocker)
+                HStack(spacing: 8) {
+                    Text(error.message)
+                        .font(.caption)
+                        .foregroundStyle(Theme.blocker)
+                    if let actionURL = error.actionURL {
+                        Spacer(minLength: 4)
+                        Button(error.actionLabel ?? "Open") {
+                            onOpenSettingsURL(actionURL)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                }
             }
 
             HStack {

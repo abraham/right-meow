@@ -249,41 +249,85 @@
   padding: 18px;
 }
 
-/* Standalone concurrency & privacy stacks (Slides 10 & 11) */
-.lanes-stack,
-.privacy-stack {
-  display: flex;
+/* Standalone concurrency, privacy & popover helpers */
+.pipeline-wide {
+  max-width: 880px;
+}
+
+.stat-pill-row {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px 16px;
+  border: 1px solid var(--accent-border);
+  border-radius: 12px;
+  background: var(--accent-soft);
+}
+
+.hero-metric {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.hero-metric-label {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.stream-popover {
   width: 100%;
-  max-width: 520px;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.privacy-card {
-  display: flex;
-  align-items: center;
-  gap: 14px;
+  max-width: 470px;
   padding: 16px 18px;
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  background: var(--surface-raised);
 }
 
-.privacy-card.is-highlight {
+.lanes-grid {
+  display: grid;
+  width: 100%;
+  max-width: 880px;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.privacy-grid {
+  display: grid;
+  width: 100%;
+  max-width: 880px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.privacy-pillar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-raised);
+  text-align: left;
+}
+
+.privacy-pillar.is-highlight {
   border-color: color-mix(in srgb, var(--success) 38%, var(--line));
   background: var(--success-soft);
 }
 
-.privacy-card strong {
-  display: block;
+.privacy-pillar strong {
   color: var(--text);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
 }
 
-.privacy-card small {
+.privacy-pillar small {
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
 }
 
 /* Slide 1: Hero window + /\_/\ cat mark */
@@ -1184,6 +1228,11 @@
   }
 
   .picker-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .lanes-grid,
+  .privacy-grid {
     grid-template-columns: 1fr;
   }
 }

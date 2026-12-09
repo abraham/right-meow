@@ -58,8 +58,8 @@ Every slide occupies one full viewport (`16:9` centered stage with fluid scaling
 | **12** | `4:35–5:00` | **Try It Right Meow** | **Call to Action:** Two-line Homebrew Cask install (`brew tap abraham/right-meow https://github.com/abraham/right-meow` + `brew install --cask abraham/right-meow/right-meow`) with `[ Copy ]`, macOS 26+ Apple Silicon note, GitHub link, `/\_/\` cat mark, and Replay button. |
 
 ### Slide Content Guardrails
-- **Word budget:** Target `≤ 45` visible body words per slide (excluding code/UI mockup labels) so slides support a 30-second spoken track instead of becoming a wall of text.
-- **One primary focal visual per slide:** Avoid multi-column text grids; pair concise headline + ≤ 3 short points with a single crisp CSS visual.
+- **Concise copy, zero bullet walls:** Each slide pairs a bold headline and one concise sentence with a single clear visual; deeper implementation details live in speaker notes (`N`).
+- **Visual variety & honest chrome:** Alternate between split app screens, reversed popovers, and centered wide diagrams—reserve macOS window frames for actual app windows and use popover cards or frameless diagrams for popovers and conceptual visuals.
 - **No screenshots required:** All UI illustrations are semantic HTML/CSS components in `styles/visuals.css` so they stay razor-sharp at 4K projector resolution, adapt automatically to light/dark mode, and weigh a few kilobytes.
 
 ---

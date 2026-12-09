@@ -1,5 +1,35 @@
 # Right Meow
 
+```text
+                    /\                                 /\
+                   /  \                               /  \
+                  / /\ \                             / /\ \
+                 / /  \ \                           / /  \ \
+                / /    \ \     .-------------.     / /    \ \
+               / /      \ \.--'   |   |   |   '--./ /      \ \
+              / /        \'       |   |   |       '/        \ \
+             / /                                             \ \
+            | |                                               | |
+            | |        .-------.             .-------.        | |
+            | |       /  .###.  \           /  .###.  \       | |
+            | |      |  #o#####  |         |  #o#####  |      | |
+            | |      |  #######  |         |  #######  |      | |
+            | |      |   #####   |         |   #####   |      | |
+            | |       \   ###   /           \   ###   /       | |
+     ---.__ | |        '-------'   .-----.   '-------'        | | __.---
+   ---------| |                    \     /                    | |---------
+     ---.''  \ \                    '. .'                    / /  ''.---
+              \ \                     |                     / /
+        .-------------.        \     / \     /        .-------------.
+       /               \        '---'   '---'        /               \
+ _____|                 |___________________________|                 |_____
+|     |   |    |    |   |                           |   |    |    |   |     |
+|     |   |    |    |   |                           |   |    |    |   |     |
+|      \_/ \__/ \__/ \_/                             \_/ \__/ \__/ \_/      |
+|                                                                           |
+|___________________________________________________________________________|
+```
+
 A native macOS app (Swift 6 + SwiftUI) for focusing on the next GitHub task.
 
 Right Meow fetches your issues, pull requests, review requests, mentions, notifications, and Copilot cloud agent sessions from GitHub, deduplicates and ranks them with explainable rules, and presents the single best task to act on next.

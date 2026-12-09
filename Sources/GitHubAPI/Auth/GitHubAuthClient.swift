@@ -264,6 +264,9 @@ package actor GitHubAuthClient: GitHubAuthProviding {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
+            if GitHubRequestExecutor.isCancellationError(error) {
+                throw CancellationError()
+            }
             let elapsedMs = Int(start.duration(to: .now).components.seconds * 1000)
             await traceHandler(
                 APITraceEvent(
@@ -275,7 +278,7 @@ package actor GitHubAuthClient: GitHubAuthProviding {
                     errorSummary: error.localizedDescription
                 )
             )
-            throw GitHubAPIError.network(code: -1, message: error.localizedDescription)
+            throw GitHubRequestExecutor.mapTransportError(error)
         }
     }
 

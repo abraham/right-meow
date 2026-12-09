@@ -8,9 +8,9 @@ import Testing
 
 private actor MockAuthClient: GitHubAuthProviding {
     var challenge: DeviceCodeChallenge
-    var pollQueue: [DeviceTokenPollResult]
+    var pollResults: [Result<DeviceTokenPollResult, any Error>]
     var userToReturn: AuthenticatedUserResult
-    var orgsToReturn: [WorkspaceSummary]
+    var orgsResult: Result<[WorkspaceSummary], any Error>
 
     init(
         challenge: DeviceCodeChallenge,
@@ -19,14 +19,30 @@ private actor MockAuthClient: GitHubAuthProviding {
         orgsToReturn: [WorkspaceSummary] = []
     ) {
         self.challenge = challenge
-        self.pollQueue = pollQueue
+        self.pollResults = pollQueue.map { .success($0) }
         self.userToReturn = userToReturn
-        self.orgsToReturn = orgsToReturn
+        self.orgsResult = .success(orgsToReturn)
+    }
+
+    init(
+        challenge: DeviceCodeChallenge,
+        pollResults: [Result<DeviceTokenPollResult, any Error>],
+        userToReturn: AuthenticatedUserResult,
+        orgsResult: Result<[WorkspaceSummary], any Error> = .success([])
+    ) {
+        self.challenge = challenge
+        self.pollResults = pollResults
+        self.userToReturn = userToReturn
+        self.orgsResult = orgsResult
     }
 
     func setNextSignIn(user: AuthenticatedUserResult, pollQueue: [DeviceTokenPollResult]) {
         self.userToReturn = user
-        self.pollQueue = pollQueue
+        self.pollResults = pollQueue.map { .success($0) }
+    }
+
+    func setOrgsResult(_ result: Result<[WorkspaceSummary], any Error>) {
+        self.orgsResult = result
     }
 
     func requestDeviceCode(scopes: [String]) async throws -> DeviceCodeChallenge {
@@ -34,8 +50,8 @@ private actor MockAuthClient: GitHubAuthProviding {
     }
 
     func pollDeviceTokenOnce(deviceCode: String) async throws -> DeviceTokenPollResult {
-        guard !pollQueue.isEmpty else { return .expiredToken }
-        return pollQueue.removeFirst()
+        guard !pollResults.isEmpty else { return .expiredToken }
+        return try pollResults.removeFirst().get()
     }
 
     func fetchAuthenticatedUser(token: String) async throws -> AuthenticatedUserResult {
@@ -43,7 +59,7 @@ private actor MockAuthClient: GitHubAuthProviding {
     }
 
     func fetchOrganizations(token: String) async throws -> [WorkspaceSummary] {
-        orgsToReturn
+        try orgsResult.get()
     }
 }
 
@@ -296,5 +312,188 @@ struct AuthCoordinatorTests {
         #expect(await coordinator.currentState() == .signedIn(octocat))
         #expect(try await cacheDB.loadWorkspaceSnapshot(scope: personalScope).items.isEmpty)
         #expect(try await blobStore.readBlob(key: blobKey, now: now) == nil)
+    }
+
+    @Test(
+        "validateStoredSession preserves cached organization workspaces when fetchOrganizations fails transiently and keeps SSO status when orgs refresh"
+    )
+    func validateStoredSessionPreservesCachedOrgsOnTransientFailure() async throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let abraham = AuthenticatedUser(login: "abraham", displayName: "Abraham")
+        let personal = WorkspaceSummary(scope: .personal(ownerLogin: "abraham"), displayName: "Abraham")
+        let acme = WorkspaceSummary(
+            scope: .organization(login: "acme-org"), displayName: "acme-org", queuedCount: 3, ssoStatus: .ssoRequired)
+        let challenge = DeviceCodeChallenge(
+            deviceCode: "dev-val",
+            userCode: "AAAA-BBBB",
+            verificationURI: URL(string: "https://github.com/login/device")!,
+            expiresAt: now.addingTimeInterval(900),
+            pollIntervalSeconds: 5
+        )
+        let authClient = MockAuthClient(
+            challenge: challenge,
+            pollResults: [],
+            userToReturn: AuthenticatedUserResult(
+                user: AuthenticatedUser(login: "abraham", displayName: "Abraham Updated"),
+                grantedScopes: ["repo", "notifications", "read:org"]
+            ),
+            orgsResult: .failure(GitHubAPIError.serverError(statusCode: 503, message: "Service Unavailable"))
+        )
+
+        let tokenStore = InMemoryTokenStore(
+            initialSession: AuthSession(
+                accessToken: "test-token", user: abraham, scopes: ["repo"], createdAt: now)
+        )
+        let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        try await cacheDB.saveWorkspaces([personal, acme], syncedAt: now)
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let blobStore = InMemoryArtifactBlobStore()
+        let sysIO = RecordingSystemIO()
+
+        actor OutcomeRecorder {
+            private(set) var latest: AuthOutcome?
+            func record(_ outcome: AuthOutcome) { latest = outcome }
+        }
+        let recorder = OutcomeRecorder()
+
+        let coordinator = AuthCoordinator(
+            authClient: authClient,
+            tokenStore: tokenStore,
+            cacheStore: cacheDB,
+            validatorStore: cacheDB,
+            blobStore: blobStore,
+            activityLogStore: userDB,
+            urlOpener: sysIO,
+            clipboardCopier: sysIO,
+            sleep: { _ in },
+            now: { now },
+            observer: { await recorder.record($0) }
+        )
+        _ = await coordinator.bootstrap()
+
+        // 1. Transient 503 on `/user/orgs` must keep cached `acme-org` (and its `.ssoRequired` status) intact.
+        await coordinator.validateStoredSession()
+        let cachedAfterError = try await cacheDB.loadWorkspaces()
+        #expect(cachedAfterError.map(\.scope.ownerLogin) == ["abraham", "acme-org"])
+        #expect(cachedAfterError.first { $0.scope == acme.scope }?.ssoStatus == .ssoRequired)
+        let outcomeAfterError = try #require(await recorder.latest)
+        #expect(outcomeAfterError.workspaces.map(\.scope.ownerLogin) == ["abraham", "acme-org"])
+        #expect(outcomeAfterError.workspaces.first { $0.scope == acme.scope }?.ssoStatus == .ssoRequired)
+
+        // 2. When `/user/orgs` succeeds later, existing cached `ssoStatus` is preserved while new orgs are added.
+        let beta = WorkspaceSummary(scope: .organization(login: "beta-org"), displayName: "beta-org")
+        await authClient.setOrgsResult(
+            .success([
+                WorkspaceSummary(scope: .organization(login: "acme-org"), displayName: "acme-org"),
+                beta,
+            ])
+        )
+        await coordinator.validateStoredSession()
+        let cachedAfterRecovery = try await cacheDB.loadWorkspaces()
+        #expect(cachedAfterRecovery.map(\.scope.ownerLogin) == ["abraham", "acme-org", "beta-org"])
+        #expect(cachedAfterRecovery.first { $0.scope == acme.scope }?.ssoStatus == .ssoRequired)
+        #expect(cachedAfterRecovery.first { $0.scope == beta.scope }?.ssoStatus == .ok)
+    }
+
+    @Test(
+        "Device Flow polling retries transient network/5xx errors until authorized or expired, while failing immediately on permanent errors"
+    )
+    func devicePollingRetriesTransientErrorsUntilExpires() async throws {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let clock = TestClock(start)
+        let abraham = AuthenticatedUser(login: "abraham")
+        let challenge = DeviceCodeChallenge(
+            deviceCode: "dev-retry",
+            userCode: "RETRY-1234",
+            verificationURI: URL(string: "https://github.com/login/device")!,
+            expiresAt: start.addingTimeInterval(30),
+            pollIntervalSeconds: 5
+        )
+
+        // 1. Transient network + 503 blips keep polling and succeed when GitHub recovers.
+        let recoveringClient = MockAuthClient(
+            challenge: challenge,
+            pollResults: [
+                .failure(GitHubAPIError.network(code: URLError.timedOut.rawValue, message: "Timed out")),
+                .failure(GitHubAPIError.serverError(statusCode: 503, message: "Service Unavailable")),
+                .success(.authorized(accessToken: "recovered-token", scopes: ["repo"])),
+            ],
+            userToReturn: AuthenticatedUserResult(user: abraham, grantedScopes: ["repo"])
+        )
+        let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let sysIO = RecordingSystemIO()
+        let coordinator = AuthCoordinator(
+            authClient: recoveringClient,
+            tokenStore: InMemoryTokenStore(),
+            cacheStore: cacheDB,
+            validatorStore: cacheDB,
+            blobStore: InMemoryArtifactBlobStore(),
+            activityLogStore: userDB,
+            urlOpener: sysIO,
+            clipboardCopier: sysIO,
+            sleep: { seconds in clock.advance(by: seconds) },
+            now: { clock.now() }
+        )
+
+        await coordinator.startDeviceSignIn()
+        await coordinator.waitForPollingCompletion()
+        #expect(await coordinator.currentState() == .signedIn(abraham))
+
+        // 2. Sustained transient 502 errors keep polling until `expiresAt`, then transition to `.expired`.
+        let clock2 = TestClock(start)
+        let expiringClient = MockAuthClient(
+            challenge: challenge,
+            pollResults: Array(
+                repeating: .failure(GitHubAPIError.serverError(statusCode: 502, message: "Bad Gateway")),
+                count: 10
+            ),
+            userToReturn: AuthenticatedUserResult(user: abraham, grantedScopes: ["repo"])
+        )
+        let expiringCoordinator = AuthCoordinator(
+            authClient: expiringClient,
+            tokenStore: InMemoryTokenStore(),
+            cacheStore: cacheDB,
+            validatorStore: cacheDB,
+            blobStore: InMemoryArtifactBlobStore(),
+            activityLogStore: userDB,
+            urlOpener: sysIO,
+            clipboardCopier: sysIO,
+            sleep: { seconds in clock2.advance(by: seconds) },
+            now: { clock2.now() }
+        )
+        await expiringCoordinator.startDeviceSignIn()
+        await expiringCoordinator.waitForPollingCompletion()
+        #expect(await expiringCoordinator.currentState() == .verifyingDevice(challenge, pollStatus: .expired))
+
+        // 3. Permanent error (.forbidden) still fails immediately instead of looping.
+        let clock3 = TestClock(start)
+        let permanentClient = MockAuthClient(
+            challenge: challenge,
+            pollResults: [
+                .failure(GitHubAPIError.forbidden(message: "incorrect_client_credentials", missingScope: nil))
+            ],
+            userToReturn: AuthenticatedUserResult(user: abraham, grantedScopes: ["repo"])
+        )
+        let permanentCoordinator = AuthCoordinator(
+            authClient: permanentClient,
+            tokenStore: InMemoryTokenStore(),
+            cacheStore: cacheDB,
+            validatorStore: cacheDB,
+            blobStore: InMemoryArtifactBlobStore(),
+            activityLogStore: userDB,
+            urlOpener: sysIO,
+            clipboardCopier: sysIO,
+            sleep: { seconds in clock3.advance(by: seconds) },
+            now: { clock3.now() }
+        )
+        await permanentCoordinator.startDeviceSignIn()
+        await permanentCoordinator.waitForPollingCompletion()
+        guard case .verifyingDevice(_, .failed(let message)) = await permanentCoordinator.currentState() else {
+            Issue.record("Expected immediate .failed on permanent poll error")
+            return
+        }
+        #expect(message.contains("incorrect_client_credentials"))
+        #expect(clock3.now() == start.addingTimeInterval(5))
     }
 }

@@ -105,7 +105,7 @@
                   </div>
                 </div>
                 <div class="next-up-strip">
-                  <span><strong>Next Up:</strong> #231 · Failing CI on release workflow</span>
+                  <span><strong>Next Up:</strong> #255 · Update onboarding copy for SSO orgs</span>
                   <span>›</span>
                 </div>
               </div>
@@ -185,7 +185,7 @@
                 </div>
               </div>
               <div class="next-up-strip">
-                <span><strong>Next Up:</strong> #231 · Failing CI on macos-26 build</span>
+                <span><strong>Next Up:</strong> #255 · Mentioned on onboarding copy issue</span>
                 <span class="mono">→ Skip</span>
               </div>
             </div>
@@ -214,10 +214,10 @@
           <p class="eyebrow"><span class="eyebrow-dot"></span> 02 · Deterministic Ranking</p>
           <h2>Explainable Prioritization</h2>
           <p class="lead">
-            Six GitHub slices merge into one canonical queue with transparent rules.
+            Seven GitHub feeds merge into one canonical queue with transparent rules.
           </p>
           <ul class="point-list">
-            <li>Fetches PRs, reviews, issues, mentions, notifications, Copilot</li>
+            <li>5 GraphQL work searches plus REST notifications &amp; Copilot tasks</li>
             <li>Deduplicates cross-source items before deterministic scoring</li>
             <li>Focus pin &amp; hysteresis keep #1 steady while you type</li>
           </ul>
@@ -229,8 +229,8 @@
               <div class="pipeline-card">
                 <span class="pipeline-step-num">STEP 01</span>
                 <div>
-                  <h3>Fetch 6 Slices</h3>
-                  <p>Authored PRs, reviews, issues, mentions, notifications, Copilot</p>
+                  <h3>Fetch 7 Feeds</h3>
+                  <p>5 GraphQL work searches + notifications &amp; Copilot REST</p>
                 </div>
                 <span class="badge badge-neutral">Concurrent</span>
               </div>
@@ -267,10 +267,10 @@
         </div>
 
         <aside class="speaker-notes" hidden>
-          Every sync fetches six GitHub slices concurrently, deduplicates overlapping notifications
-          and PRs into one canonical item, and ranks failing CI, merge conflicts, waiting Copilot
-          sessions, and stale reviews. Focus pinning and hysteresis guarantee #1 never jumps while
-          you're typing a reply.
+          Every sync runs five concurrent GraphQL work searches alongside REST notifications and
+          Copilot tasks, deduplicates overlapping alerts into one canonical item, and ranks failing
+          CI, merge conflicts, waiting Copilot sessions, and stale reviews. Focus pinning and
+          hysteresis guarantee #1 never jumps while you're typing a reply.
         </aside>
       </section>
 
@@ -521,7 +521,7 @@
                     <span class="picker-control mono">main <span>▾</span></span>
                   </div>
                   <div class="picker-field">
-                    <span class="picker-label">Model</span>
+                    <span class="picker-label">Model (optional)</span>
                     <span class="picker-control">Default <span>▾</span></span>
                   </div>
                   <div class="picker-field is-full">
@@ -530,7 +530,7 @@
                   </div>
                 </div>
                 <div class="sheet-footer">
-                  <span class="terminal-note">Active run polling: 15 s</span>
+                  <span class="terminal-note">Synced every 15 s while active</span>
                   <span class="submit-chip">✦ Assign to Copilot <kbd>⌘↩</kbd></span>
                 </div>
               </div>
@@ -583,50 +583,50 @@
             <div class="mac-toolbar">
               <div class="toolbar-left">
                 <span class="traffic-lights"><i></i><i></i><i></i></span>
-                <span class="mac-title">Event Streams Popover</span>
+                <span class="mac-title">Live Updates · 5 / 5 streams</span>
               </div>
-              <span class="badge badge-success"><span class="status-dot dot-success"></span> ● 5 live</span>
+              <span class="badge badge-success"><span class="status-dot dot-success"></span> ● 5</span>
             </div>
             <div class="stream-list">
               <div class="stream-header-row">
-                <span>Active Workspace · SSE</span>
-                <span>Debounced</span>
+                <span>Active Streams</span>
+                <span>Top 5 open PRs</span>
               </div>
               <div class="stream-item">
-                <span class="stream-badge badge-success">✓</span>
+                <span class="stream-badge badge-success">●</span>
                 <div>
-                  <strong>Review approved</strong>
-                  <small>maya-dev approved PR #248</small>
+                  <strong>Fix keyboard focus after dismissing composer <span class="badge badge-accent">Focused</span></strong>
+                  <small>abraham/right-meow#248 · Live · review received</small>
                 </div>
-                <time>now</time>
+                <time>just now</time>
               </div>
               <div class="stream-item">
-                <span class="stream-badge badge-accent">⌁</span>
+                <span class="stream-badge badge-success">●</span>
                 <div>
-                  <strong>Check suite completed</strong>
-                  <small>macos-26 build &amp; tests passed on #231</small>
+                  <strong>Fix macos-26 release workflow</strong>
+                  <small>abraham/right-meow#231 · Live · checks passed</small>
                 </div>
                 <time>12s</time>
               </div>
               <div class="stream-item">
-                <span class="stream-badge badge-warning">!</span>
+                <span class="stream-badge badge-warning">●</span>
                 <div>
-                  <strong>Merge conflict detected</strong>
-                  <small>PR #241 needs rebase against main</small>
+                  <strong>Refactor SSE reconnect backoff</strong>
+                  <small>abraham/right-meow#241 · Live · merge conflict</small>
                 </div>
                 <time>38s</time>
               </div>
               <div class="stream-item">
-                <span class="stream-badge badge-success">⤴</span>
+                <span class="stream-badge badge-success">●</span>
                 <div>
-                  <strong>Pull request merged</strong>
-                  <small>PR #239 merged into main</small>
+                  <strong>Add keyboard shortcuts to workspace switcher</strong>
+                  <small>abraham/right-meow#267 · Live · commits pushed</small>
                 </div>
                 <time>1m</time>
               </div>
             </div>
             <div class="stream-lifecycle">
-              <span>Watchdog: healthy</span>
+              <span>Click any PR to open on GitHub</span>
               <span>Sleep / Lock / Offline aware</span>
             </div>
           </div>
@@ -854,14 +854,14 @@
                 <span class="badge badge-neutral mono">zsh</span>
               </div>
               <div class="terminal-body">
-                <pre class="terminal-code"><code><span class="prompt">$ </span>brew tap abraham/right-meow
-<span class="prompt">$ </span>brew install --cask right-meow</code></pre>
+                <pre class="terminal-code"><code><span class="prompt">$ </span>brew tap abraham/right-meow https://github.com/abraham/right-meow
+<span class="prompt">$ </span>brew install --cask abraham/right-meow/right-meow</code></pre>
                 <div class="terminal-actions">
                   <button
                     id="copy-install"
                     type="button"
                     class="copy-button"
-                    data-copy="brew tap abraham/right-meow&#10;brew install --cask right-meow"
+                    data-copy="brew tap abraham/right-meow https://github.com/abraham/right-meow&#10;brew install --cask abraham/right-meow/right-meow"
                   >
                     Copy
                   </button>

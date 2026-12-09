@@ -210,8 +210,22 @@ package actor GitHubSyncClient: GitHubSyncProviding {
                     message: GitHubAPIError.describeDecodingError(error)
                 )
             }
-            let pageErrors = SyncMappers.mapGraphQLErrors(decoded.errors ?? [])
+            let responseResetAt =
+                decoded.data?.rateLimit.flatMap { SyncMappers.parseISO8601($0.resetAt) }
+                ?? GitHubRequestExecutor.parseRateLimitReset(headers: response.headers, now: now())
+            let pageErrors = SyncMappers.mapGraphQLErrors(decoded.errors ?? [], rateLimitResetAt: responseResetAt)
             errors.append(contentsOf: pageErrors)
+            var hitRateLimit = false
+            for error in pageErrors {
+                if case .rateLimited(let resource, let resetAt, let isSecondary) = error {
+                    hitRateLimit = true
+                    await executor.recordRateLimited(
+                        resource: resource,
+                        resetAt: resetAt,
+                        isSecondary: isSecondary
+                    )
+                }
+            }
             guard let data = decoded.data else {
                 if collected.isEmpty, let firstError = pageErrors.first {
                     throw firstError
@@ -231,6 +245,9 @@ package actor GitHubSyncClient: GitHubSyncProviding {
                 return result(isTruncated: true)
             }
             collected.append(contentsOf: mapConnection(connection, slice: search.slice, user: currentUserLogin))
+            if hitRateLimit {
+                return result(isTruncated: true)
+            }
             guard connection.pageInfo.hasNextPage, let next = connection.pageInfo.endCursor else {
                 return result(isTruncated: false)
             }

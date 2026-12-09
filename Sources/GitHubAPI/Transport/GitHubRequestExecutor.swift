@@ -51,7 +51,28 @@ package actor GitHubRequestExecutor {
     }
 
     package func recordGraphQLRateLimit(cost: Int?, remaining: Int, resetAt: Date?) async {
-        await rateLimitTracker.recordGraphQL(cost: cost, remaining: remaining, resetAt: resetAt)
+        await rateLimitTracker.recordGraphQL(cost: cost, remaining: remaining, resetAt: resetAt, now: now())
+    }
+
+    package func recordRateLimited(resource: String, resetAt: Date?, isSecondary: Bool) async {
+        await rateLimitTracker.recordRateLimited(
+            resource: resource,
+            resetAt: resetAt,
+            isSecondary: isSecondary,
+            now: now()
+        )
+    }
+
+    /// Infers the GitHub rate-limit resource bucket for a request URL before sending it.
+    package static func inferredRateLimitResource(for url: URL) -> String {
+        let path = url.path.lowercased()
+        if path == "/graphql" || path.hasSuffix("/graphql") {
+            return "graphql"
+        }
+        if path == "/search" || path.hasPrefix("/search/") {
+            return "search"
+        }
+        return "core"
     }
 
     /// Executes one authenticated request without retries or status throwing so specialized clients
@@ -70,11 +91,14 @@ package actor GitHubRequestExecutor {
             additionalHeaders: additionalHeaders,
             body: body
         )
+        try await enforceRateLimitCooldown(method: method, url: url, operation: operation)
         let start = ContinuousClock.now
         do {
             let response = try await transport.send(request)
             let elapsedMs = Self.elapsedMilliseconds(since: start)
-            await rateLimitTracker.recordRESTHeaders(response.headers, now: now())
+            let currentTime = now()
+            await rateLimitTracker.recordRESTHeaders(response.headers, now: currentTime)
+            await recordRateLimitCooldownIfNeeded(for: response, now: currentTime)
             let httpErrorSummary: String? =
                 response.statusCode >= 400 ? Self.httpErrorSummary(for: response) : nil
             await emitTrace(
@@ -119,11 +143,18 @@ package actor GitHubRequestExecutor {
             additionalHeaders: additionalHeaders,
             body: nil
         )
+        try await enforceRateLimitCooldown(method: method, url: url, operation: operation)
         let start = ContinuousClock.now
         do {
             let response = try await streamingTransport.openStream(request)
             let elapsedMs = Self.elapsedMilliseconds(since: start)
-            await rateLimitTracker.recordRESTHeaders(response.headers, now: now())
+            let currentTime = now()
+            await rateLimitTracker.recordRESTHeaders(response.headers, now: currentTime)
+            await recordStreamRateLimitCooldownIfNeeded(
+                statusCode: response.statusCode,
+                headers: response.headers,
+                now: currentTime
+            )
             let httpErrorSummary: String? =
                 response.statusCode >= 400 ? "HTTP \(response.statusCode)" : nil
             await emitTrace(
@@ -166,6 +197,7 @@ package actor GitHubRequestExecutor {
             additionalHeaders: additionalHeaders,
             body: body
         )
+        try await enforceRateLimitCooldown(method: method, url: url, operation: operation)
         let maxAttempts = isIdempotentRead ? 3 : 1
         let retryBackoffs: [TimeInterval] = [0.5, 1.5]
 
@@ -175,7 +207,8 @@ package actor GitHubRequestExecutor {
             do {
                 let response = try await transport.send(request)
                 let elapsedMs = Self.elapsedMilliseconds(since: start)
-                await rateLimitTracker.recordRESTHeaders(response.headers, now: now())
+                let currentTime = now()
+                await rateLimitTracker.recordRESTHeaders(response.headers, now: currentTime)
 
                 let isTransient5xx = [502, 503, 504].contains(response.statusCode)
                 if isTransient5xx && attempt < maxAttempts {
@@ -205,7 +238,19 @@ package actor GitHubRequestExecutor {
                 if response.statusCode == 304 {
                     return response
                 }
-                try Self.throwIfHTTPFailure(response, path: operation, now: now())
+                do {
+                    try Self.throwIfHTTPFailure(response, path: operation, now: currentTime)
+                } catch let apiError as GitHubAPIError {
+                    if case .rateLimited(let resource, let resetAt, let isSecondary) = apiError {
+                        await rateLimitTracker.recordRateLimited(
+                            resource: resource,
+                            resetAt: resetAt,
+                            isSecondary: isSecondary,
+                            now: currentTime
+                        )
+                    }
+                    throw apiError
+                }
                 return response
             } catch is CancellationError {
                 throw CancellationError()
@@ -260,6 +305,75 @@ package actor GitHubRequestExecutor {
             throw GitHubAPIError.serverError(statusCode: response.statusCode, message: "HTTP \(response.statusCode)")
         }
         return response.body
+    }
+
+    private func enforceRateLimitCooldown(method: String, url: URL, operation: String) async throws {
+        let resource = Self.inferredRateLimitResource(for: url)
+        guard let cooldown = await rateLimitTracker.activeCooldown(for: resource, now: now()) else {
+            return
+        }
+        await emitTrace(
+            method: method,
+            operation: operation,
+            statusCode: 429,
+            elapsedMs: 0,
+            errorSummary: "Rate-limit cooldown active for \(cooldown.resource)"
+        )
+        throw GitHubAPIError.rateLimited(
+            resource: cooldown.resource,
+            resetAt: cooldown.reportedResetAt,
+            isSecondary: cooldown.isSecondary
+        )
+    }
+
+    private func recordRateLimitCooldownIfNeeded(for response: HTTPResponse, now: Date) async {
+        guard response.statusCode == 429 || response.statusCode == 403 else { return }
+        if response.statusCode == 403,
+            let sso = Self.headerValue("X-GitHub-SSO", in: response.headers),
+            sso.lowercased().contains("required")
+        {
+            return
+        }
+        let message = Self.decodeRESTErrorBody(from: response.body)?.message ?? ""
+        let isZeroRemaining = Self.headerValue("X-RateLimit-Remaining", in: response.headers) == "0"
+        let hasRetryAfter = Self.headerValue("Retry-After", in: response.headers) != nil
+        let isSecondaryMsg = message.lowercased().contains("secondary rate limit")
+        guard response.statusCode == 429 || isZeroRemaining || hasRetryAfter || isSecondaryMsg else {
+            return
+        }
+        let resource = Self.headerValue("X-RateLimit-Resource", in: response.headers) ?? "core"
+        let resetAt = Self.parseRateLimitReset(headers: response.headers, now: now)
+        await rateLimitTracker.recordRateLimited(
+            resource: resource,
+            resetAt: resetAt,
+            isSecondary: response.statusCode == 429 || hasRetryAfter || isSecondaryMsg,
+            now: now
+        )
+    }
+
+    private func recordStreamRateLimitCooldownIfNeeded(
+        statusCode: Int,
+        headers: [String: String],
+        now: Date
+    ) async {
+        guard statusCode == 429 || statusCode == 403 else { return }
+        if statusCode == 403,
+            let sso = Self.headerValue("X-GitHub-SSO", in: headers),
+            sso.lowercased().contains("required")
+        {
+            return
+        }
+        let isZeroRemaining = Self.headerValue("X-RateLimit-Remaining", in: headers) == "0"
+        let hasRetryAfter = Self.headerValue("Retry-After", in: headers) != nil
+        guard statusCode == 429 || isZeroRemaining || hasRetryAfter else { return }
+        let resource = Self.headerValue("X-RateLimit-Resource", in: headers) ?? "core"
+        let resetAt = Self.parseRateLimitReset(headers: headers, now: now)
+        await rateLimitTracker.recordRateLimited(
+            resource: resource,
+            resetAt: resetAt,
+            isSecondary: statusCode == 429 || hasRetryAfter,
+            now: now
+        )
     }
 
     private func buildAuthenticatedRequest(
@@ -404,7 +518,7 @@ package actor GitHubRequestExecutor {
         return nil
     }
 
-    private static func parseRateLimitReset(headers: [String: String], now: Date) -> Date? {
+    static func parseRateLimitReset(headers: [String: String], now: Date) -> Date? {
         if let retryAfter = parseRetryAfterSeconds(headers: headers, now: now) {
             return now.addingTimeInterval(retryAfter)
         }

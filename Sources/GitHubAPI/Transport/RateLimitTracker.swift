@@ -22,28 +22,55 @@ package struct RateLimitSnapshot: Equatable, Sendable {
     }
 }
 
-/// Actor tracking REST (`X-RateLimit-*`) and GraphQL (`rateLimit`) budgets across resources.
+package struct RateLimitCooldown: Equatable, Sendable {
+    package let resource: String
+    package let until: Date
+    package let reportedResetAt: Date?
+    package let isSecondary: Bool
+
+    package init(resource: String, until: Date, reportedResetAt: Date?, isSecondary: Bool) {
+        self.resource = resource
+        self.until = until
+        self.reportedResetAt = reportedResetAt
+        self.isSecondary = isSecondary
+    }
+}
+
+/// Actor tracking REST (`X-RateLimit-*`) and GraphQL (`rateLimit`) budgets and active cooldown gates across resources.
 package actor RateLimitTracker {
+    package static let defaultFallbackCooldownSeconds: TimeInterval = 60
+
     private var budgets: [String: RateLimitSnapshot] = [:]
+    private var cooldowns: [String: RateLimitCooldown] = [:]
 
     package init() {}
 
     package func recordRESTHeaders(_ headers: [String: String], now: Date = Date()) {
-        guard let remainingStr = Self.header("X-RateLimit-Remaining", in: headers),
-            let remaining = Int(remainingStr)
-        else {
-            return
-        }
+        let retryAfterSeconds = GitHubRequestExecutor.parseRetryAfterSeconds(headers: headers, now: now)
         let resource = (Self.header("X-RateLimit-Resource", in: headers) ?? "core").lowercased()
-        let limit = Self.header("X-RateLimit-Limit", in: headers).flatMap(Int.init)
         let resetAt: Date?
-        if let retryAfter = Self.header("Retry-After", in: headers).flatMap(Double.init) {
-            resetAt = now.addingTimeInterval(retryAfter)
+        if let retryAfterSeconds {
+            resetAt = now.addingTimeInterval(retryAfterSeconds)
         } else if let resetEpoch = Self.header("X-RateLimit-Reset", in: headers).flatMap(Double.init) {
             resetAt = Date(timeIntervalSince1970: resetEpoch)
         } else {
             resetAt = nil
         }
+
+        guard let remainingStr = Self.header("X-RateLimit-Remaining", in: headers),
+            let remaining = Int(remainingStr)
+        else {
+            if let retryAfterSeconds, retryAfterSeconds > 0 {
+                recordRateLimited(
+                    resource: resource,
+                    resetAt: now.addingTimeInterval(retryAfterSeconds),
+                    isSecondary: true,
+                    now: now
+                )
+            }
+            return
+        }
+        let limit = Self.header("X-RateLimit-Limit", in: headers).flatMap(Int.init)
 
         budgets[resource] = RateLimitSnapshot(
             resource: resource,
@@ -51,9 +78,20 @@ package actor RateLimitTracker {
             remaining: remaining,
             resetAt: resetAt
         )
+
+        if remaining == 0 {
+            recordRateLimited(
+                resource: resource,
+                resetAt: resetAt,
+                isSecondary: retryAfterSeconds != nil,
+                now: now
+            )
+        } else if let existing = cooldowns[resource], existing.until <= now {
+            cooldowns.removeValue(forKey: resource)
+        }
     }
 
-    package func recordGraphQL(cost: Int?, remaining: Int, resetAt: Date?) {
+    package func recordGraphQL(cost: Int?, remaining: Int, resetAt: Date?, now: Date = Date()) {
         budgets["graphql"] = RateLimitSnapshot(
             resource: "graphql",
             limit: budgets["graphql"]?.limit,
@@ -61,6 +99,62 @@ package actor RateLimitTracker {
             resetAt: resetAt,
             lastCost: cost
         )
+        if remaining == 0 {
+            recordRateLimited(resource: "graphql", resetAt: resetAt, isSecondary: false, now: now)
+        } else if let existing = cooldowns["graphql"], existing.until <= now {
+            cooldowns.removeValue(forKey: "graphql")
+        }
+    }
+
+    /// Records an active cooldown gate for `resource` after receiving a primary or secondary rate-limit error.
+    package func recordRateLimited(
+        resource: String,
+        resetAt: Date?,
+        isSecondary: Bool,
+        now: Date = Date()
+    ) {
+        let key = resource.lowercased()
+        let until: Date
+        if let resetAt {
+            guard resetAt > now else {
+                cooldowns.removeValue(forKey: key)
+                return
+            }
+            until = resetAt
+        } else {
+            until = now.addingTimeInterval(Self.defaultFallbackCooldownSeconds)
+        }
+
+        if let existing = cooldowns[key], existing.until > until {
+            cooldowns[key] = RateLimitCooldown(
+                resource: key,
+                until: existing.until,
+                reportedResetAt: existing.reportedResetAt ?? resetAt,
+                isSecondary: existing.isSecondary || isSecondary
+            )
+            return
+        }
+        cooldowns[key] = RateLimitCooldown(
+            resource: key,
+            until: until,
+            reportedResetAt: resetAt,
+            isSecondary: isSecondary
+        )
+    }
+
+    /// Returns the active cooldown for `resource` if requests should be short-circuited at `now`.
+    package func activeCooldown(for resource: String, now: Date = Date()) -> RateLimitCooldown? {
+        let key = resource.lowercased()
+        if let cooldown = cooldowns[key] {
+            if cooldown.until > now {
+                return cooldown
+            }
+            cooldowns.removeValue(forKey: key)
+        }
+        if let snap = budgets[key], snap.remaining == 0, let resetAt = snap.resetAt, resetAt > now {
+            return RateLimitCooldown(resource: key, until: resetAt, reportedResetAt: resetAt, isSecondary: false)
+        }
+        return nil
     }
 
     package func snapshot(for resource: String) -> RateLimitSnapshot? {

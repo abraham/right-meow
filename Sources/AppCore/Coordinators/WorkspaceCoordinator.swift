@@ -34,6 +34,8 @@ package actor WorkspaceCoordinator {
     var currentUserLogin: String?
     var skippedIDs: Set<TaskCanonicalID> = []
     var epoch: UInt64 = 0
+    var consecutiveSyncFailures: Int = 0
+    var sourceFailureCounts: [String: Int] = [:]
     private var syncTask: Task<Void, Never>?
     var enrichmentTask: Task<Void, Never>?
     var focusedPRDetails: FocusedPRDetails?
@@ -104,6 +106,8 @@ package actor WorkspaceCoordinator {
         currentUserLogin = nil
         skippedIDs.removeAll()
         hasActiveCopilotSessionInScope = false
+        consecutiveSyncFailures = 0
+        sourceFailureCounts.removeAll()
         lastRecordedTopTaskID = nil
         focusedPRDetails = nil
         focusedTaskDetail = nil
@@ -137,6 +141,7 @@ package actor WorkspaceCoordinator {
         syncTask?.cancel()
         enrichmentTask?.cancel()
         hasActiveCopilotSessionInScope = false
+        consecutiveSyncFailures = 0
         lastRecordedTopTaskID = nil
         focusedPRDetails = nil
         focusedTaskDetail = nil
@@ -291,5 +296,37 @@ package actor WorkspaceCoordinator {
         guard let scope = state.activeScope else { return nil }
         let snoozes = (try? await userStateStore.activeSnoozes(scope: scope, now: now())) ?? []
         return snoozes.map(\.snoozedUntil).min()
+    }
+
+    package func consecutiveSyncFailuresCount() async -> Int {
+        assertNotMainThread()
+        return consecutiveSyncFailures
+    }
+
+    /// Returns the earliest retry date when every primary source in the active workspace is in cooldown,
+    /// allowing `SyncScheduler` to defer background wakes until at least one source is eligible again.
+    package func nextEligibleBackgroundRefreshDate() async -> Date? {
+        assertNotMainThread()
+        guard let scope = state.activeScope else { return nil }
+        let retryDates = (try? await cacheStore.sourceNextRetryDates(scope: scope)) ?? [:]
+        let current = now()
+        var activeDates: [Date] = []
+        for sourceKind in Self.primarySyncSources {
+            guard let retryAt = retryDates[sourceKind], retryAt > current else {
+                return nil
+            }
+            activeDates.append(retryAt)
+        }
+        return activeDates.min()
+    }
+
+    /// Clears transient network/server sync backoff after connectivity returns while preserving rate-limit cooldowns.
+    package func resetTransientSyncBackoff() async {
+        assertNotMainThread()
+        consecutiveSyncFailures = 0
+        sourceFailureCounts.removeAll()
+        if let scope = state.activeScope {
+            try? await cacheStore.clearTransientSourceRetries(scope: scope)
+        }
     }
 }

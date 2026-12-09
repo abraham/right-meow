@@ -6,10 +6,16 @@ import Storage
 // MARK: - Concurrent source sync (GraphQL work, notifications, Copilot tasks)
 
 extension WorkspaceCoordinator {
+    static let primarySyncSources: [SourceKind] = [.graphQLWork, .notifications, .copilotTasks]
+    static let initialSourceBackoffSeconds: TimeInterval = 30
+    static let fallbackRateLimitBackoffSeconds: TimeInterval = 60
+    static let maxSourceBackoffSeconds: TimeInterval = 600
+
     private enum SourceSyncOutcome: Sendable {
         case succeeded
         case notModified
         case skippedFresh
+        case skippedCooldown
         case failed(GitHubAPIError)
     }
 
@@ -91,19 +97,29 @@ extension WorkspaceCoordinator {
     ) async {
         assertNotMainThread()
 
+        let nextRetryDates: [SourceKind: Date] =
+            trigger == .manual ? [:] : ((try? await cacheStore.sourceNextRetryDates(scope: scope)) ?? [:])
+
         let outcomes = await withTaskGroup(of: SourceSyncOutcome.self) { group -> [SourceSyncOutcome] in
+            let graphQLRetryAt = nextRetryDates[.graphQLWork]
             group.addTask { [weak self] in
                 guard let self else { return .skippedFresh }
-                return await self.syncGraphQLWork(scope: scope, currentUserLogin: currentUserLogin)
+                return await self.syncGraphQLWork(
+                    scope: scope,
+                    currentUserLogin: currentUserLogin,
+                    nextRetryAt: graphQLRetryAt
+                )
             }
             for source in [Self.notificationsSource(syncClient), Self.copilotTasksSource(syncClient, scope: scope)] {
+                let sourceRetryAt = nextRetryDates[source.kind]
                 group.addTask { [weak self] in
                     guard let self else { return .skippedFresh }
                     return await self.syncConditionalSource(
                         source,
                         scope: scope,
                         currentUserLogin: currentUserLogin,
-                        trigger: trigger
+                        trigger: trigger,
+                        nextRetryAt: sourceRetryAt
                     )
                 }
             }
@@ -117,19 +133,36 @@ extension WorkspaceCoordinator {
 
         guard capturedEpoch == epoch, !Task.isCancelled else { return }
 
-        // Check if any source signaled 401 unauthorized.
+        // Check if any source signaled 401 unauthorized and update workspace-level sync failure streak.
         var fatalFailures: [GitHubAPIError] = []
         var anyHealthy = false
+        var anyNetworkSuccess = false
+        var anySkippedCooldown = false
+        var anyRetryableFailure = false
         for outcome in outcomes {
             switch outcome {
-            case .succeeded, .notModified, .skippedFresh:
+            case .succeeded, .notModified:
                 anyHealthy = true
+                anyNetworkSuccess = true
+            case .skippedFresh:
+                anyHealthy = true
+            case .skippedCooldown:
+                anySkippedCooldown = true
             case .failed(let error):
                 if case .unauthorized = error {
                     await onUnauthorized(.tokenExpiredOrRevoked)
                 }
+                if Self.isRetryableSyncFailure(error) {
+                    anyRetryableFailure = true
+                }
                 fatalFailures.append(error)
             }
+        }
+
+        if anyNetworkSuccess {
+            consecutiveSyncFailures = 0
+        } else if anyRetryableFailure {
+            consecutiveSyncFailures += 1
         }
 
         // Read once and reuse in `buildRankedLoadState` (avoids a duplicate SQLite read on every sync).
@@ -137,16 +170,21 @@ extension WorkspaceCoordinator {
         // retries and surfaces the cache-read error itself.
         let preloadedSnapshot = try? await cacheStore.loadWorkspaceSnapshot(scope: scope)
         let hasCachedItems = !(preloadedSnapshot?.items.isEmpty ?? true)
-        if !anyHealthy && !hasCachedItems, let primaryError = fatalFailures.first {
-            let (display, retry) = Self.mapFatalFailure(primaryError)
-            hasActiveCopilotSessionInScope = false
-            state = WorkspaceCoreState(
-                activeScope: scope,
-                workspaces: state.workspaces,
-                loadState: .failure(display, previous: nil, retry: retry)
-            )
-            await observer(state)
-            return
+        if !anyHealthy && !hasCachedItems {
+            if let primaryError = fatalFailures.first {
+                let (display, retry) = Self.mapFatalFailure(primaryError)
+                hasActiveCopilotSessionInScope = false
+                state = WorkspaceCoreState(
+                    activeScope: scope,
+                    workspaces: state.workspaces,
+                    loadState: .failure(display, previous: nil, retry: retry)
+                )
+                await observer(state)
+                return
+            }
+            if anySkippedCooldown, case .failure = state.loadState {
+                return
+            }
         }
 
         let updated = await buildRankedLoadState(
@@ -171,7 +209,14 @@ extension WorkspaceCoordinator {
         scheduleFocusedEnrichmentIfNeeded(for: updated.loadState, expectedEpoch: capturedEpoch)
     }
 
-    private func syncGraphQLWork(scope: WorkspaceScope, currentUserLogin: String) async -> SourceSyncOutcome {
+    private func syncGraphQLWork(
+        scope: WorkspaceScope,
+        currentUserLogin: String,
+        nextRetryAt: Date?
+    ) async -> SourceSyncOutcome {
+        if let nextRetryAt, now() < nextRetryAt {
+            return .skippedCooldown
+        }
         do {
             let batch = try await syncClient.fetchWorkspaceWork(scope: scope, currentUserLogin: currentUserLogin)
             let timestamp = now()
@@ -202,6 +247,8 @@ extension WorkspaceCoordinator {
                     )
                 )
             }
+            resetSourceFailureCount(scope: scope, sourceKind: .graphQLWork)
+            try? await cacheStore.clearSourceFailure(scope: scope, sourceKind: .graphQLWork, at: timestamp)
             if let partial = batch.partialErrors.first {
                 let (status, httpCode, msg, retryAt) = Self.describeFailure(partial, sourceName: "GraphQL work")
                 try? await cacheStore.recordSourceFailure(
@@ -221,6 +268,8 @@ extension WorkspaceCoordinator {
                     error: partial,
                     at: timestamp
                 )
+            } else {
+                try? await cacheStore.clearSourceFailure(scope: scope, sourceKind: .graphQLPartial, at: timestamp)
             }
             return .succeeded
         } catch is CancellationError {
@@ -299,8 +348,12 @@ extension WorkspaceCoordinator {
         _ source: ConditionalSource,
         scope: WorkspaceScope,
         currentUserLogin: String,
-        trigger: SyncTrigger
+        trigger: SyncTrigger,
+        nextRetryAt: Date?
     ) async -> SourceSyncOutcome {
+        if let nextRetryAt, now() < nextRetryAt {
+            return .skippedCooldown
+        }
         let storedRecord = try? await validatorStore.validator(for: source.cacheKey)
         if trigger == .background, let storedRecord, now() < storedRecord.nextEligibleAt {
             return .skippedFresh
@@ -309,6 +362,7 @@ extension WorkspaceCoordinator {
         do {
             let response = try await source.fetch(storedRecord.map(HTTPValidator.init))
             let timestamp = now()
+            resetSourceFailureCount(scope: scope, sourceKind: source.kind)
             switch response {
             case .notModified:
                 try? await cacheStore.recordSourceNotModified(scope: scope, sourceKind: source.kind, at: timestamp)
@@ -376,13 +430,20 @@ extension WorkspaceCoordinator {
     ) async -> SourceSyncOutcome {
         let timestamp = now()
         guard let apiError = error as? GitHubAPIError else {
+            let failureCount = incrementSourceFailureCount(scope: scope, sourceKind: sourceKind)
+            let retryAt = timestamp.addingTimeInterval(
+                Self.exponentialBackoffDelay(
+                    failureCount: failureCount,
+                    baseSeconds: Self.initialSourceBackoffSeconds
+                )
+            )
             try? await cacheStore.recordSourceFailure(
                 scope: scope,
                 sourceKind: sourceKind,
                 status: .error,
                 httpStatus: nil,
                 message: error.localizedDescription,
-                nextRetryAt: nil,
+                nextRetryAt: retryAt,
                 at: timestamp
             )
             await recordSyncFailureActivity(
@@ -396,7 +457,14 @@ extension WorkspaceCoordinator {
             return .failed(.network(code: -1, message: error.localizedDescription))
         }
 
-        let (status, httpCode, msg, retryAt) = Self.describeFailure(apiError, sourceName: sourceName)
+        let (status, httpCode, msg, serverRetryAt) = Self.describeFailure(apiError, sourceName: sourceName)
+        let retryAt = computeNextRetryDate(
+            for: apiError,
+            serverRetryAt: serverRetryAt,
+            scope: scope,
+            sourceKind: sourceKind,
+            at: timestamp
+        )
         try? await cacheStore.recordSourceFailure(
             scope: scope,
             sourceKind: sourceKind,
@@ -417,5 +485,73 @@ extension WorkspaceCoordinator {
             )
         }
         return .failed(apiError)
+    }
+
+    private func computeNextRetryDate(
+        for error: GitHubAPIError,
+        serverRetryAt: Date?,
+        scope: WorkspaceScope,
+        sourceKind: SourceKind,
+        at timestamp: Date
+    ) -> Date? {
+        switch error {
+        case .rateLimited:
+            let failureCount = incrementSourceFailureCount(scope: scope, sourceKind: sourceKind)
+            if let serverRetryAt, serverRetryAt > timestamp {
+                return serverRetryAt
+            }
+            let delay = Self.exponentialBackoffDelay(
+                failureCount: failureCount,
+                baseSeconds: Self.fallbackRateLimitBackoffSeconds
+            )
+            return timestamp.addingTimeInterval(delay)
+        case .serverError(let code, _) where code >= 500:
+            let failureCount = incrementSourceFailureCount(scope: scope, sourceKind: sourceKind)
+            let delay = Self.exponentialBackoffDelay(
+                failureCount: failureCount,
+                baseSeconds: Self.initialSourceBackoffSeconds
+            )
+            return timestamp.addingTimeInterval(delay)
+        case .network, .graphQLErrors:
+            let failureCount = incrementSourceFailureCount(scope: scope, sourceKind: sourceKind)
+            let delay = Self.exponentialBackoffDelay(
+                failureCount: failureCount,
+                baseSeconds: Self.initialSourceBackoffSeconds
+            )
+            return timestamp.addingTimeInterval(delay)
+        default:
+            return serverRetryAt
+        }
+    }
+
+    private static func isRetryableSyncFailure(_ error: GitHubAPIError) -> Bool {
+        switch error {
+        case .rateLimited, .network, .graphQLErrors:
+            return true
+        case .serverError(let code, _):
+            return code >= 500
+        default:
+            return false
+        }
+    }
+
+    static func exponentialBackoffDelay(failureCount: Int, baseSeconds: TimeInterval) -> TimeInterval {
+        let exponent = max(min(failureCount - 1, 6), 0)
+        return min(baseSeconds * pow(2.0, Double(exponent)), maxSourceBackoffSeconds)
+    }
+
+    private func sourceFailureKey(scope: WorkspaceScope, sourceKind: SourceKind) -> String {
+        "\(scope.scopeKey)|\(sourceKind.rawValue)"
+    }
+
+    private func incrementSourceFailureCount(scope: WorkspaceScope, sourceKind: SourceKind) -> Int {
+        let key = sourceFailureKey(scope: scope, sourceKind: sourceKind)
+        let next = (sourceFailureCounts[key] ?? 0) + 1
+        sourceFailureCounts[key] = next
+        return next
+    }
+
+    private func resetSourceFailureCount(scope: WorkspaceScope, sourceKind: SourceKind) {
+        sourceFailureCounts.removeValue(forKey: sourceFailureKey(scope: scope, sourceKind: sourceKind))
     }
 }

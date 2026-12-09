@@ -1141,4 +1141,49 @@ struct SQLiteStorageTests {
         #expect(try await db.loadWorkspaceSnapshot(scope: scope).items.count == 2)
         #expect(try await db.loadWorkspaceSnapshot(scope: otherScope).items.isEmpty)
     }
+
+    @Test("source_sync_state next_retry_at reads back per source and transient clearing preserves rate-limit cooldowns")
+    func sourceNextRetryDatesAndClearing() async throws {
+        let db = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let scope = WorkspaceScope.organization(login: "acme-org")
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let rateLimitReset = now.addingTimeInterval(600)
+        let transientRetry = now.addingTimeInterval(60)
+
+        try await db.recordSourceFailure(
+            scope: scope,
+            sourceKind: .notifications,
+            status: .rateLimited,
+            httpStatus: 429,
+            message: "Notifications rate-limited",
+            nextRetryAt: rateLimitReset,
+            at: now
+        )
+        try await db.recordSourceFailure(
+            scope: scope,
+            sourceKind: .graphQLWork,
+            status: .error,
+            httpStatus: 503,
+            message: "GitHub work server error (HTTP 503)",
+            nextRetryAt: transientRetry,
+            at: now
+        )
+
+        var retryDates = try await db.sourceNextRetryDates(scope: scope)
+        #expect(retryDates[.notifications] == rateLimitReset)
+        #expect(retryDates[.graphQLWork] == transientRetry)
+
+        // Clearing transient retries (e.g. on network recovery) clears `.error` but preserves `.rateLimited`.
+        try await db.clearTransientSourceRetries(scope: scope)
+        retryDates = try await db.sourceNextRetryDates(scope: scope)
+        #expect(retryDates[.graphQLWork] == nil)
+        #expect(retryDates[.notifications] == rateLimitReset)
+
+        // Clearing a recovered source resets both status (partial warning) and next_retry_at.
+        try await db.clearSourceFailure(scope: scope, sourceKind: .notifications, at: now.addingTimeInterval(601))
+        retryDates = try await db.sourceNextRetryDates(scope: scope)
+        #expect(retryDates.isEmpty)
+        let snap = try await db.loadWorkspaceSnapshot(scope: scope)
+        #expect(snap.partialWarnings.contains { $0.source == SourceKind.notifications.rawValue } == false)
+    }
 }

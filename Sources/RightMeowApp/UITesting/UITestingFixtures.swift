@@ -178,7 +178,7 @@
 
                 // Copilot cloud agent tasks endpoint
                 if path == "/agents/tasks" && method == "GET" {
-                    if scenario == .authenticatedFocus || scenario == .activityLog {
+                    if scenario == .authenticatedFocus {
                         return jsonResponse(
                             statusCode: 200,
                             json: """
@@ -323,7 +323,7 @@
             case .onboarding, .storageUnavailable:
                 return graphQLEnvelope()
 
-            case .authenticatedFocus, .activityLog:
+            case .authenticatedFocus:
                 if isOrgQuery {
                     return graphQLEnvelope()
                 }
@@ -340,6 +340,28 @@
                             mergeable: "CONFLICTING",
                             mergeStateStatus: "DIRTY"
                         ),
+                    ],
+                    assignedIssues: [
+                        issueNode(owner: "abraham", repo: "right-meow", number: 101, title: "Update README")
+                    ]
+                )
+
+            case .activityLog:
+                if isOrgQuery {
+                    return graphQLEnvelope()
+                }
+                // `/notifications` exhausts the shared REST `core` rate-limit pool in this scenario, so PR #420 must
+                // rank #1 from the healthy GraphQL pool alone without racing `/agents/tasks`.
+                return graphQLEnvelope(
+                    authoredPRs: [
+                        prNode(
+                            owner: "abraham",
+                            repo: "right-meow",
+                            number: 420,
+                            title: "Polish Focus Card keyboard shortcuts",
+                            mergeable: "CONFLICTING",
+                            mergeStateStatus: "DIRTY"
+                        )
                     ],
                     assignedIssues: [
                         issueNode(owner: "abraham", repo: "right-meow", number: 101, title: "Update README")

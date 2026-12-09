@@ -554,4 +554,63 @@ extension GitHubCacheDatabase {
             )
         }
     }
+
+    package func clearSourceFailure(scope: WorkspaceScope, sourceKind: SourceKind, at: Date) async throws {
+        assertNotMainThread()
+        let epoch = at.timeIntervalSince1970
+        try await writer.write { db in
+            try db.execute(
+                sql: """
+                        UPDATE source_sync_state
+                        SET status = 'ok',
+                            last_attempt_at = ?,
+                            last_success_at = ?,
+                            next_retry_at = NULL,
+                            http_status = 200,
+                            error_message = NULL
+                        WHERE scope_key = ? AND source_kind = ?
+                    """,
+                arguments: [epoch, epoch, scope.scopeKey, sourceKind.rawValue]
+            )
+        }
+    }
+
+    package func clearTransientSourceRetries(scope: WorkspaceScope) async throws {
+        assertNotMainThread()
+        try await writer.write { db in
+            try db.execute(
+                sql: """
+                        UPDATE source_sync_state
+                        SET next_retry_at = NULL
+                        WHERE scope_key = ? AND status = ?
+                    """,
+                arguments: [scope.scopeKey, SourceSyncStatus.error.rawValue]
+            )
+        }
+    }
+
+    package func sourceNextRetryDates(scope: WorkspaceScope) async throws -> [SourceKind: Date] {
+        assertNotMainThread()
+        let scopeKey = scope.scopeKey
+        return try await writer.read { db in
+            let rows = try Row.fetchAll(
+                db,
+                sql: """
+                        SELECT source_kind, next_retry_at
+                        FROM source_sync_state
+                        WHERE scope_key = ? AND next_retry_at IS NOT NULL
+                    """,
+                arguments: [scopeKey]
+            )
+            var result: [SourceKind: Date] = [:]
+            for row in rows {
+                guard let rawKind: String = row["source_kind"],
+                    let kind = SourceKind(rawValue: rawKind),
+                    let ts: Double = row["next_retry_at"]
+                else { continue }
+                result[kind] = Date(timeIntervalSince1970: ts)
+            }
+            return result
+        }
+    }
 }

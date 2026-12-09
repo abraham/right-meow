@@ -10,12 +10,16 @@ package actor SyncScheduler {
 
     private static let activeCopilotIntervalSeconds: TimeInterval = 15
     private static let foregroundDebounceSeconds: TimeInterval = 10
+    private static let maxBackoffIntervalSeconds: TimeInterval = 900
+    private static let maxBackoffExponent = 6
 
     private let preferencesStore: any PreferencesStore
     private let onBackgroundRefresh: @Sendable () async -> Void
     private let onSnoozeWake: @Sendable () async -> Void
     private let hasActiveCopilotSession: @Sendable () async -> Bool
     private let earliestSnoozeWakeDate: @Sendable () async -> Date?
+    private let nextEligibleRefreshDate: @Sendable () async -> Date?
+    private let consecutiveSyncFailures: @Sendable () async -> Int
     private let sleep: SleepFunction
     private let now: NowFunction
 
@@ -32,6 +36,8 @@ package actor SyncScheduler {
         onSnoozeWake: @escaping @Sendable () async -> Void,
         hasActiveCopilotSession: @escaping @Sendable () async -> Bool = { false },
         earliestSnoozeWakeDate: @escaping @Sendable () async -> Date? = { nil },
+        nextEligibleRefreshDate: @escaping @Sendable () async -> Date? = { nil },
+        consecutiveSyncFailures: @escaping @Sendable () async -> Int = { 0 },
         sleep: @escaping SleepFunction = { seconds in
             try await Task.sleep(for: .seconds(seconds))
         },
@@ -42,6 +48,8 @@ package actor SyncScheduler {
         self.onSnoozeWake = onSnoozeWake
         self.hasActiveCopilotSession = hasActiveCopilotSession
         self.earliestSnoozeWakeDate = earliestSnoozeWakeDate
+        self.nextEligibleRefreshDate = nextEligibleRefreshDate
+        self.consecutiveSyncFailures = consecutiveSyncFailures
         self.sleep = sleep
         self.now = now
     }
@@ -98,10 +106,28 @@ package actor SyncScheduler {
         let prefs = await preferencesStore.load()
         let baseInterval = min(max(prefs.autoRefreshSeconds, 30), 600)
         let copilotActive = await hasActiveCopilotSession()
-        let pollInterval = copilotActive ? min(baseInterval, Self.activeCopilotIntervalSeconds) : baseInterval
+        let normalInterval = copilotActive ? min(baseInterval, Self.activeCopilotIntervalSeconds) : baseInterval
+
+        let failures = await consecutiveSyncFailures()
+        let backedOffInterval: TimeInterval
+        if failures > 0 {
+            let exponent = min(failures, Self.maxBackoffExponent)
+            backedOffInterval = min(normalInterval * pow(2.0, Double(exponent)), Self.maxBackoffIntervalSeconds)
+        } else {
+            backedOffInterval = normalInterval
+        }
+
+        let current = now()
+        let pollInterval: TimeInterval
+        if let eligibleDate = await nextEligibleRefreshDate() {
+            let untilEligible = max(eligibleDate.timeIntervalSince(current), 0)
+            pollInterval = max(backedOffInterval, untilEligible)
+        } else {
+            pollInterval = backedOffInterval
+        }
 
         if let earliestWake = await earliestSnoozeWakeDate() {
-            let untilWake = max(earliestWake.timeIntervalSince(now()), 0)
+            let untilWake = max(earliestWake.timeIntervalSince(current), 0)
             if untilWake < pollInterval {
                 return (untilWake, true)
             }
@@ -155,6 +181,9 @@ package actor SyncScheduler {
     private func triggerDebouncedRefreshIfEligible() async {
         guard canPoll else { return }
         let current = now()
+        if let eligibleDate = await nextEligibleRefreshDate(), current < eligibleDate {
+            return
+        }
         if let last = lastRefreshTriggeredAt,
             current.timeIntervalSince(last) < Self.foregroundDebounceSeconds
         {

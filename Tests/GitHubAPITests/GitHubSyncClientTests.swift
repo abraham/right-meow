@@ -1439,4 +1439,87 @@ struct GitHubSyncClientTests {
         #expect(task.updatedAt == fixedNow)
         #expect(task.lastHumanActivityAt == fixedNow)
     }
+
+    @Test(
+        "GitHubRequestExecutor short-circuits exhausted resource pools until resetAt without blocking other pools, and GraphQL RATE_LIMITED propagates reset headers"
+    )
+    func rateLimitCooldownShortCircuitsUntilReset() async throws {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let clock = TestClock(start)
+        let coreReset = start.addingTimeInterval(120)
+        let graphQLReset = start.addingTimeInterval(300)
+
+        let transport = FakeHTTPTransport { request in
+            if request.url.path.hasSuffix("/graphql") {
+                return HTTPResponse(
+                    statusCode: 200,
+                    headers: ["X-RateLimit-Reset": String(Int(graphQLReset.timeIntervalSince1970))],
+                    body: Data(
+                        #"{"data":null,"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}"#.utf8)
+                )
+            }
+            if clock.now() < coreReset {
+                return HTTPResponse(
+                    statusCode: 403,
+                    headers: [
+                        "X-RateLimit-Resource": "core",
+                        "X-RateLimit-Remaining": "0",
+                        "X-RateLimit-Reset": String(Int(coreReset.timeIntervalSince1970)),
+                    ],
+                    body: Data(#"{"message":"API rate limit exceeded"}"#.utf8)
+                )
+            }
+            return HTTPResponse(statusCode: 200, body: Data("[]".utf8))
+        }
+
+        let tracker = RateLimitTracker()
+        let executor = GitHubRequestExecutor(
+            transport: transport,
+            rateLimitTracker: tracker,
+            tokenProvider: { "test-oauth-token" },
+            sleep: { _ in },
+            now: { clock.now() }
+        )
+        let client = GitHubSyncClient(executor: executor, now: { clock.now() })
+
+        // 1. First REST call hits transport and gets 403 rate limited on `core`.
+        await #expect(throws: GitHubAPIError.rateLimited(resource: "core", resetAt: coreReset, isSecondary: false)) {
+            _ = try await client.fetchNotifications(validator: nil)
+        }
+        #expect(await transport.requests.count == 1)
+
+        // 2. Subsequent REST call (`core`) short-circuits without hitting transport.
+        await #expect(throws: GitHubAPIError.rateLimited(resource: "core", resetAt: coreReset, isSecondary: false)) {
+            _ = try await client.fetchCopilotTasks(scope: .personal(ownerLogin: "abraham"), validator: nil)
+        }
+        #expect(await transport.requests.count == 1)
+
+        // 3. GraphQL (`graphql` pool) is NOT blocked by `core`, parses X-RateLimit-Reset, and trips its own cooldown.
+        await #expect(
+            throws: GitHubAPIError.rateLimited(resource: "graphql", resetAt: graphQLReset, isSecondary: false)
+        ) {
+            _ = try await client.fetchPullRequest(
+                owner: "abraham", repo: "right-meow", number: 1, currentUserLogin: "abraham")
+        }
+        let countAfterGraphQL = await transport.requests.count
+        #expect(countAfterGraphQL == 2)
+
+        // 4. Subsequent GraphQL call short-circuits without hitting transport.
+        await #expect(
+            throws: GitHubAPIError.rateLimited(resource: "graphql", resetAt: graphQLReset, isSecondary: false)
+        ) {
+            _ = try await client.fetchPullRequest(
+                owner: "abraham", repo: "right-meow", number: 2, currentUserLogin: "abraham")
+        }
+        #expect(await transport.requests.count == countAfterGraphQL)
+
+        // 5. Advancing clock to coreReset expires `core` cooldown while `graphql` stays cooled down.
+        clock.advance(by: 120)
+        if case .modified(let page, _) = try await client.fetchNotifications(validator: nil) {
+            #expect(page.items.isEmpty)
+        } else {
+            Issue.record("Expected .modified once core rate-limit window elapsed")
+        }
+        #expect(await transport.requests.count == countAfterGraphQL + 1)
+    }
 }

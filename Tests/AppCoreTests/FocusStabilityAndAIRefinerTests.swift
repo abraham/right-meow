@@ -217,6 +217,15 @@ struct FocusStabilityAndAIRefinerTests {
                     scope: scope, sourceKind: sourceKind, status: status, httpStatus: httpStatus, message: message,
                     nextRetryAt: nextRetryAt, at: at)
             }
+            func clearSourceFailure(scope: WorkspaceScope, sourceKind: SourceKind, at: Date) async throws {
+                try await base.clearSourceFailure(scope: scope, sourceKind: sourceKind, at: at)
+            }
+            func clearTransientSourceRetries(scope: WorkspaceScope) async throws {
+                try await base.clearTransientSourceRetries(scope: scope)
+            }
+            func sourceNextRetryDates(scope: WorkspaceScope) async throws -> [SourceKind: Date] {
+                try await base.sourceNextRetryDates(scope: scope)
+            }
             func saveWorkspaces(_ workspaces: [WorkspaceSummary], syncedAt: Date) async throws {
                 try await base.saveWorkspaces(workspaces, syncedAt: syncedAt)
             }

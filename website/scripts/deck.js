@@ -135,8 +135,8 @@ function updateOverviewSelection() {
 
 function toggleOverview(shouldOpen = overview?.hidden ?? false) {
   if (!overview) return;
+  overview.inert = !shouldOpen;
   overview.hidden = !shouldOpen;
-  overview.setAttribute('aria-hidden', String(!shouldOpen));
   overviewButton?.setAttribute('aria-pressed', String(shouldOpen));
 
   if (shouldOpen) {

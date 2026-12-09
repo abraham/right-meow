@@ -85,8 +85,8 @@ if not parser.has_main:
     errors.append("index.html must contain a <main> landmark.")
 
 slide_count = len(parser.slides)
-if slide_count < 1 or slide_count > 10:
-    errors.append(f"Expected 1..10 slides, found {slide_count}.")
+if slide_count < 1 or slide_count > 20:
+    errors.append(f"Expected 1..20 slides, found {slide_count}.")
 
 for idx, slide in enumerate(parser.slides, start=1):
     expected_num = str(idx)

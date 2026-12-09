@@ -33,9 +33,9 @@
       <div class="topbar-meta">
         <span class="deck-tag">
           <span class="deck-tag-dot" aria-hidden="true"></span>
-          5-minute lightning talk · 10 slides
+          5-minute lightning talk · 15 slides
         </span>
-        <span id="slide-counter" class="slide-counter" aria-hidden="true">1 <span>/</span> 10</span>
+        <span id="slide-counter" class="slide-counter" aria-hidden="true">1 <span>/</span> 15</span>
       </div>
     </header>
 
@@ -48,75 +48,31 @@
       <!-- Slide 1 -->
       <section
         id="slide-1"
-        class="slide slide-hero is-active"
+        class="slide slide-stacked slide-hero is-active"
         data-slide="1"
-        data-window="0:00–0:30"
+        data-window="0:00–0:20"
         aria-roledescription="slide"
-        aria-label="Slide 1 of 10: Focus on One GitHub Task. Right Meow."
+        aria-label="Slide 1 of 15: Focus on One GitHub Task. Right Meow."
       >
-        <div class="slide-copy">
-          <p class="eyebrow"><span class="eyebrow-dot"></span> Native macOS · Swift 6 + SwiftUI</p>
-          <h1>Focus on One GitHub Task. <span class="accent-text">Right Meow.</span></h1>
+        <div class="slide-copy slide-copy-centered">
+          <div class="cat-mark hero-cat-badge" aria-hidden="true">
+            <span>/\_/\ ( o.o )</span>
+            <span class="cat-mark-label">Native macOS · Swift 6 + SwiftUI</span>
+          </div>
+          <h1>Focus on One GitHub Task.<br /><span class="accent-text">Right Meow.</span></h1>
           <p class="lead">
-            Tabs, review pings, CI emails, and Copilot runs scatter attention. Right Meow surfaces
-            the single best GitHub task to act on next.
+            A calm, keyboard-first macOS app that surfaces the single best GitHub task to act on
+            next.
           </p>
-          <div class="hero-actions">
-            <a class="button button-primary" href="#slide-10">Install via Homebrew ↗</a>
+          <div class="hero-actions hero-actions-centered">
+            <a class="button button-primary" href="#slide-15">Install via Homebrew ↗</a>
             <span class="micro-hint"><kbd>→</kbd> or <kbd>Space</kbd> to advance</span>
           </div>
         </div>
 
-        <div class="visual-area" aria-hidden="true">
-          <div class="hero-stack">
-            <div class="cat-mark">
-              <span>/\_/\ ( o.o )</span>
-              <span class="cat-mark-label">One task. Zero tab sprawl.</span>
-            </div>
-            <div class="mac-window">
-              <div class="mac-toolbar">
-                <div class="toolbar-left">
-                  <span class="traffic-lights"><i></i><i></i><i></i></span>
-                  <span class="toolbar-pill">Personal ▾</span>
-                </div>
-                <div class="toolbar-right">
-                  <span class="toolbar-pill toolbar-pill-muted">
-                    <span class="status-dot dot-success"></span> 5
-                  </span>
-                  <span class="toolbar-icon">↻</span>
-                  <span class="toolbar-icon">⌘L</span>
-                </div>
-              </div>
-              <div class="hero-stage-body">
-                <div class="focus-card-mock">
-                  <div class="card-meta-row">
-                    <span class="mono">abraham/right-meow #248</span>
-                    <span class="badge badge-warning">● Needs review</span>
-                  </div>
-                  <h3>Fix keyboard focus after dismissing composer</h3>
-                  <div class="card-subline">
-                    <span>maya-dev · 2h ago</span>
-                    <span class="mono"><span class="diff-add">+18</span> <span class="diff-del">−4</span></span>
-                    <span class="badge badge-success">✓ Checks passing</span>
-                  </div>
-                  <div class="badge-row">
-                    <span class="badge badge-accent">Review requested</span>
-                    <span class="badge badge-neutral">Small diff</span>
-                  </div>
-                </div>
-                <div class="next-up-strip">
-                  <span><strong>Next Up:</strong> #231 · Failing CI on release workflow</span>
-                  <span>›</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
         <aside class="speaker-notes" hidden>
-          GitHub tabs, review pings, CI emails, and Copilot runs pull engineers in six directions at
-          once. Right Meow is a native Swift 6 and SwiftUI macOS app that cuts through the noise and
-          surfaces the single best GitHub task to act on right now.
+          Meet Right Meow: a native Swift 6 and SwiftUI macOS app built to turn a noisy GitHub
+          workday into one clear next action.
         </aside>
       </section>
 
@@ -125,23 +81,66 @@
         id="slide-2"
         class="slide"
         data-slide="2"
-        data-window="0:30–1:00"
+        data-window="0:20–0:40"
         aria-roledescription="slide"
-        aria-label="Slide 2 of 10: One Task on Stage"
+        aria-label="Slide 2 of 15: GitHub Scatters Your Day"
         aria-hidden="true"
         inert
       >
         <div class="slide-copy">
-          <p class="eyebrow"><span class="eyebrow-dot"></span> 01 · Focus Stage</p>
+          <p class="eyebrow"><span class="eyebrow-dot"></span> The Problem</p>
+          <h2>GitHub Scatters Your Day</h2>
+          <p class="lead">
+            Reviews, failing CI, mentions, unread notifications, and Copilot runs pull you in seven
+            directions before you write a line of code.
+          </p>
+        </div>
+
+        <div class="visual-area" aria-hidden="true">
+          <div class="funnel-visual">
+            <div class="noise-cluster">
+              <span class="noise-pill"><span class="status-dot dot-blocker"></span> Failing CI</span>
+              <span class="noise-pill"><span class="status-dot dot-warning"></span> 4 reviews</span>
+              <span class="noise-pill"><span class="status-dot dot-accent"></span> Copilot waiting</span>
+              <span class="noise-pill"><span class="status-dot dot-warning"></span> 18 notifs</span>
+              <span class="noise-pill"><span class="status-dot dot-blocker"></span> Merge conflict</span>
+              <span class="noise-pill"><span class="status-dot dot-accent"></span> @mentions</span>
+            </div>
+            <div class="funnel-arrow">↓</div>
+            <div class="funnel-outcome">
+              <span class="cat-mark-inline">/\_/\ ( o.o )</span>
+              <div>
+                <strong>1 Task on Stage</strong>
+                <small>Explainable · Keyboard-first · Native macOS</small>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="speaker-notes" hidden>
+          Every workday, GitHub scatters your attention across seven feeds—tabs, review pings, CI
+          failures, mentions, notifications, and Copilot runs. Right Meow funnels that noise down
+          to one clear next step.
+        </aside>
+      </section>
+
+      <!-- Slide 3 -->
+      <section
+        id="slide-3"
+        class="slide"
+        data-slide="3"
+        data-window="0:40–1:00"
+        aria-roledescription="slide"
+        aria-label="Slide 3 of 15: One Task on Stage"
+        aria-hidden="true"
+        inert
+      >
+        <div class="slide-copy">
+          <p class="eyebrow"><span class="eyebrow-dot"></span> Focus Stage</p>
           <h2>One Task on Stage</h2>
           <p class="lead">
-            A centered 740 pt Focus Card eliminates list anxiety—only #1 commands attention.
+            No endless inbox. Only #1 commands the screen—with its status, diff, and why it won.
           </p>
-          <ul class="point-list">
-            <li>Top-3 explainable ranking badges right on the card</li>
-            <li>PR status, checks, and diff stats at a glance</li>
-            <li>Subtle Next Up preview without endless scrolling</li>
-          </ul>
         </div>
 
         <div class="visual-area" aria-hidden="true">
@@ -151,106 +150,81 @@
                 <span class="traffic-lights"><i></i><i></i><i></i></span>
                 <span class="toolbar-pill">Personal ▾</span>
               </div>
-              <span class="mac-title">Focus Stage · 740 pt column</span>
               <div class="toolbar-right">
                 <span class="toolbar-icon">⌘K</span>
+                <span class="toolbar-icon">⌘L</span>
               </div>
             </div>
             <div class="hero-stage-body">
-              <div class="stage-column-label">
-                <span>#1 Priority</span>
-                <span>Explainable score</span>
-              </div>
               <div class="focus-card-mock">
                 <div class="card-meta-row">
-                  <span class="mono">PULL REQUEST · right-meow #248</span>
+                  <span class="mono">right-meow #248</span>
                   <span class="badge badge-success">✓ 8/8 checks</span>
                 </div>
                 <h3>Fix keyboard focus after dismissing composer</h3>
                 <div class="card-subline">
-                  <span>Opened by maya-dev</span>
+                  <span>maya-dev</span>
                   <span class="mono"><span class="diff-add">+18</span> <span class="diff-del">−4</span></span>
-                  <span>2 files</span>
                 </div>
                 <div class="badge-row">
                   <span class="badge badge-accent">Review requested</span>
                   <span class="badge badge-warning">Waiting 2h</span>
-                  <span class="badge badge-neutral">Small change</span>
-                </div>
-                <div class="card-action-bar">
-                  <span><kbd>A</kbd> Approve</span>
-                  <span><kbd>C</kbd> Comment</span>
-                  <span><kbd>S</kbd> Snooze</span>
-                  <span><kbd>O</kbd> Open</span>
+                  <span class="badge badge-neutral">Small diff</span>
                 </div>
               </div>
               <div class="next-up-strip">
-                <span><strong>Next Up:</strong> #231 · Failing CI on macos-26 build</span>
-                <span class="mono">→ Skip</span>
+                <span><strong>Next Up:</strong> #255 · Mentioned on onboarding copy</span>
+                <span class="mono">→</span>
               </div>
             </div>
           </div>
         </div>
 
         <aside class="speaker-notes" hidden>
-          Instead of a stressful inbox of 40 unread items, Right Meow centers a single 740-point
-          Focus Card. You see the PR status, diff size, and the top three ranking reasons right on
-          the card, with just a quiet Next Up preview tucked underneath.
+          Instead of a stressful list of 40 unread items, Right Meow centers a single 740-point
+          Focus Card. You see the PR status, checks, diff size, and the top three ranking reasons
+          right on the card, with just a quiet Next Up preview tucked underneath.
         </aside>
       </section>
 
-      <!-- Slide 3 -->
+      <!-- Slide 4 -->
       <section
-        id="slide-3"
-        class="slide"
-        data-slide="3"
-        data-window="1:00–1:30"
+        id="slide-4"
+        class="slide slide-stacked"
+        data-slide="4"
+        data-window="1:00–1:20"
         aria-roledescription="slide"
-        aria-label="Slide 3 of 10: Explainable Prioritization"
+        aria-label="Slide 4 of 15: Explainable Prioritization"
         aria-hidden="true"
         inert
       >
-        <div class="slide-copy">
-          <p class="eyebrow"><span class="eyebrow-dot"></span> 02 · Deterministic Ranking</p>
+        <div class="slide-copy slide-copy-centered">
+          <p class="eyebrow"><span class="eyebrow-dot"></span> Deterministic Ranking</p>
           <h2>Explainable Prioritization</h2>
           <p class="lead">
-            Six GitHub slices merge into one canonical queue with transparent rules.
+            Seven GitHub feeds merge into one transparent queue—and #1 never jumps while you type.
           </p>
-          <ul class="point-list">
-            <li>Fetches PRs, reviews, issues, mentions, notifications, Copilot</li>
-            <li>Deduplicates cross-source items before deterministic scoring</li>
-            <li>Focus pin &amp; hysteresis keep #1 steady while you type</li>
-          </ul>
         </div>
 
         <div class="visual-area" aria-hidden="true">
-          <div class="pipeline-wrap">
+          <div class="pipeline-wrap pipeline-wide">
             <div class="pipeline-row">
               <div class="pipeline-card">
-                <span class="pipeline-step-num">STEP 01</span>
-                <div>
-                  <h3>Fetch 6 Slices</h3>
-                  <p>Authored PRs, reviews, issues, mentions, notifications, Copilot</p>
-                </div>
-                <span class="badge badge-neutral">Concurrent</span>
+                <span class="pipeline-step-num">01</span>
+                <h3>Fetch 7 Feeds</h3>
+                <p>5 GraphQL searches + notifications &amp; Copilot</p>
               </div>
               <div class="pipeline-arrow">→</div>
               <div class="pipeline-card">
-                <span class="pipeline-step-num">STEP 02</span>
-                <div>
-                  <h3>Dedupe</h3>
-                  <p>Collapse overlapping signals into one canonical task</p>
-                </div>
-                <span class="badge badge-success">Canonical item</span>
+                <span class="pipeline-step-num">02</span>
+                <h3>Dedupe</h3>
+                <p>One canonical task per issue or PR</p>
               </div>
               <div class="pipeline-arrow">→</div>
               <div class="pipeline-card is-featured">
-                <span class="pipeline-step-num">STEP 03</span>
-                <div>
-                  <h3>Score &amp; Pin</h3>
-                  <p>Deterministic weights plus focus pin &amp; hysteresis</p>
-                </div>
-                <span class="badge badge-accent">No mid-type jumps</span>
+                <span class="pipeline-step-num">03</span>
+                <h3>Score &amp; Pin</h3>
+                <p>Clear urgency weights + steady focus pin</p>
               </div>
             </div>
 
@@ -267,35 +241,31 @@
         </div>
 
         <aside class="speaker-notes" hidden>
-          Every sync fetches six GitHub slices concurrently, deduplicates overlapping notifications
-          and PRs into one canonical item, and ranks failing CI, merge conflicts, waiting Copilot
-          sessions, and stale reviews. Focus pinning and hysteresis guarantee #1 never jumps while
-          you're typing a reply.
+          Every sync runs five concurrent GraphQL work searches alongside REST notifications and
+          Copilot tasks, deduplicates overlapping alerts into one canonical item, and ranks failing
+          CI, merge conflicts, waiting Copilot sessions, and stale reviews. Focus pinning and +12 pt
+          hysteresis guarantee #1 never jumps while you're typing a reply.
         </aside>
       </section>
 
-      <!-- Slide 4 -->
+      <!-- Slide 5 -->
       <section
-        id="slide-4"
+        id="slide-5"
         class="slide"
-        data-slide="4"
-        data-window="1:30–2:00"
+        data-slide="5"
+        data-window="1:20–1:40"
         aria-roledescription="slide"
-        aria-label="Slide 4 of 10: Act Without Leaving the App"
+        aria-label="Slide 5 of 15: Act Without Leaving the App"
         aria-hidden="true"
         inert
       >
         <div class="slide-copy">
-          <p class="eyebrow"><span class="eyebrow-dot"></span> 03 · Keyboard-First Triage</p>
+          <p class="eyebrow"><span class="eyebrow-dot"></span> Keyboard-First Triage</p>
           <h2>Act Without Leaving the App</h2>
           <p class="lead">
-            Review, merge, approve workflows, or close with undo—right from the keyboard.
+            Review, comment, merge, approve CI, or close with undo—then hit <kbd>⌘↩</kbd> to
+            advance straight to #2.
           </p>
-          <ul class="point-list">
-            <li>Inline composers for Comment, Approve, and Request Changes</li>
-            <li>Merge PRs, approve pending workflows, or mark read</li>
-            <li>Submit with ⌘↩—write-through cache advances straight to #2</li>
-          </ul>
         </div>
 
         <div class="visual-area">
@@ -303,19 +273,11 @@
             <div class="mac-toolbar">
               <div class="toolbar-left">
                 <span class="traffic-lights"><i></i><i></i><i></i></span>
-                <span class="mac-title">Inline Actions · PR #248</span>
+                <span class="mac-title">PR #248 · Keyboard Actions</span>
               </div>
               <span class="badge badge-success">Ready to merge</span>
             </div>
             <div class="action-body">
-              <div class="action-pr-header">
-                <span class="mono" style="font-size: 11px; color: var(--text-tertiary)">
-                  abraham/right-meow #248
-                </span>
-                <h3>Fix keyboard focus after dismissing composer</h3>
-                <p>Click any shortcut below to preview its action.</p>
-              </div>
-
               <div class="keycap-grid" role="group" aria-label="Keyboard shortcut examples">
                 <button
                   type="button"
@@ -380,177 +342,61 @@
         <aside class="speaker-notes" hidden>
           Every common triage move is a single keystroke: C to comment, A to approve, R to request
           changes, W to approve pending workflows, M to mark read, O to open on GitHub, plus Merge
-          and Close or Reopen with Undo. Hit Command-Return and the write-through cache moves you
-          straight to task #2.
-        </aside>
-      </section>
-
-      <!-- Slide 5 -->
-      <section
-        id="slide-5"
-        class="slide"
-        data-slide="5"
-        data-window="2:00–2:30"
-        aria-roledescription="slide"
-        aria-label="Slide 5 of 10: Workspaces, Snooze &amp; Skip"
-        aria-hidden="true"
-        inert
-      >
-        <div class="slide-copy">
-          <p class="eyebrow"><span class="eyebrow-dot"></span> 04 · Flow Control</p>
-          <h2>Workspaces, Snooze &amp; Skip</h2>
-          <p class="lead">
-            Keep Personal and GitHub Orgs separate while controlling your session flow.
-          </p>
-          <ul class="point-list">
-            <li>Switch workspaces (⌘K) with &lt; 10 ms SQLite cache reads</li>
-            <li>Snooze (S) with smart presets and automatic wake bumps</li>
-            <li>Skip (→) for this session without losing track of work</li>
-          </ul>
-        </div>
-
-        <div class="visual-area" aria-hidden="true">
-          <div class="popover-pair">
-            <div class="mac-popover">
-              <div class="popover-header">
-                <span>Workspaces</span>
-                <kbd>⌘K</kbd>
-              </div>
-              <div class="menu-row is-selected">
-                <span class="menu-avatar is-accent">A</span>
-                <div>
-                  Personal
-                  <small>abraham · 4 tasks</small>
-                </div>
-                <span class="menu-row-end">✓</span>
-              </div>
-              <div class="menu-row">
-                <span class="menu-avatar">G</span>
-                <div>
-                  github
-                  <small>Org · 11 tasks</small>
-                </div>
-              </div>
-              <div class="menu-row">
-                <span class="menu-avatar">O</span>
-                <div>
-                  octo-tools
-                  <small>Org · 2 tasks</small>
-                </div>
-              </div>
-              <div class="menu-divider"></div>
-              <div class="popover-footnote">
-                <span>SQLite cache: 3 ms</span>
-                <span class="badge badge-success">SWR fresh</span>
-              </div>
-            </div>
-
-            <div class="mac-popover snooze-offset">
-              <div class="popover-header">
-                <span>Snooze Task</span>
-                <kbd>S</kbd>
-              </div>
-              <div class="menu-row">
-                <span>Later today</span>
-                <span class="menu-row-end mono">2h</span>
-              </div>
-              <div class="menu-row is-selected">
-                <span>Tomorrow morning</span>
-                <span class="menu-row-end mono">09:00</span>
-              </div>
-              <div class="menu-row">
-                <span>Next week</span>
-                <span class="menu-row-end mono">Mon</span>
-              </div>
-              <div class="menu-divider"></div>
-              <div class="menu-row">
-                <span>Skip for this session</span>
-                <kbd class="menu-row-end">→</kbd>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <aside class="speaker-notes" hidden>
-          Press Command-K to switch between Personal repos and individual GitHub organizations—local
-          SQLite stale-while-revalidate reads render in under 10 milliseconds. Press S to snooze
-          with smart presets and wake bumps, or Right Arrow to skip for the current session only.
+          and Close or Reopen with a 5-second Undo toast. Hit Command-Return and the write-through
+          cache moves you straight to task #2.
         </aside>
       </section>
 
       <!-- Slide 6 -->
       <section
         id="slide-6"
-        class="slide"
+        class="slide slide-reverse"
         data-slide="6"
-        data-window="2:30–3:00"
+        data-window="1:40–2:00"
         aria-roledescription="slide"
-        aria-label="Slide 6 of 10: Copilot Cloud Agent Built In"
+        aria-label="Slide 6 of 15: Snooze &amp; Skip Without Losing Flow"
         aria-hidden="true"
         inert
       >
         <div class="slide-copy">
-          <p class="eyebrow"><span class="eyebrow-dot"></span> 05 · Delegate &amp; Follow Through</p>
-          <h2>Copilot Cloud Agent Built In</h2>
+          <p class="eyebrow"><span class="eyebrow-dot"></span> Session Pacing</p>
+          <h2>Snooze &amp; Skip Without Losing Flow</h2>
           <p class="lead">
-            Delegate issues or start standalone repo tasks (D) and review as soon as Copilot finishes.
+            Press <kbd>S</kbd> to defer until it matters with automatic wake boosts, or
+            <kbd>→</kbd> to skip for this session only.
           </p>
-          <ul class="point-list">
-            <li>Pick base branch, model, and .github/agents custom agent</li>
-            <li>Fast 15 s polling while Copilot runs are active</li>
-            <li>Auto-promotes when Copilot is waiting for your review</li>
-          </ul>
         </div>
 
         <div class="visual-area" aria-hidden="true">
-          <div class="copilot-stack">
-            <div class="mac-window">
-              <div class="mac-toolbar">
-                <div class="toolbar-left">
-                  <span class="traffic-lights"><i></i><i></i><i></i></span>
-                  <span class="mac-title">Delegate to Copilot Cloud Agent</span>
-                </div>
-                <kbd>D</kbd>
-              </div>
-              <div class="sheet-body">
-                <span class="badge badge-accent">Issue #254 · abraham/right-meow</span>
-                <h3>Add keyboard shortcuts to workspace switcher</h3>
-                <div class="picker-grid">
-                  <div class="picker-field">
-                    <span class="picker-label">Base branch</span>
-                    <span class="picker-control mono">main <span>▾</span></span>
-                  </div>
-                  <div class="picker-field">
-                    <span class="picker-label">Model</span>
-                    <span class="picker-control">Default <span>▾</span></span>
-                  </div>
-                  <div class="picker-field is-full">
-                    <span class="picker-label">Custom agent (.github/agents)</span>
-                    <span class="picker-control">swift-macos-reviewer <span>▾</span></span>
-                  </div>
-                </div>
-                <div class="sheet-footer">
-                  <span class="terminal-note">Active run polling: 15 s</span>
-                  <span class="submit-chip">✦ Assign to Copilot <kbd>⌘↩</kbd></span>
-                </div>
-              </div>
+          <div class="mac-popover single-popover">
+            <div class="popover-header">
+              <span>Snooze or Skip</span>
+              <kbd>S</kbd>
             </div>
-
-            <div class="copilot-waiting-card">
-              <span class="copilot-waiting-icon">✦</span>
-              <div>
-                <strong>Copilot waiting for you</strong>
-                <small>PR #267 ready for review · promoted to #1</small>
-              </div>
-              <span class="badge badge-accent" style="margin-left: auto">Review ↗</span>
+            <div class="menu-row">
+              <span>Later today</span>
+              <span class="menu-row-end mono">2h</span>
+            </div>
+            <div class="menu-row is-selected">
+              <span>Tomorrow morning</span>
+              <span class="menu-row-end mono">09:00</span>
+            </div>
+            <div class="menu-row">
+              <span>Next week</span>
+              <span class="menu-row-end mono">Mon</span>
+            </div>
+            <div class="menu-divider"></div>
+            <div class="menu-row">
+              <span>Skip for this session</span>
+              <kbd class="menu-row-end">→</kbd>
             </div>
           </div>
         </div>
 
         <aside class="speaker-notes" hidden>
-          Press D to assign an issue to Copilot Cloud Agent or start a standalone repo task with
-          branch, model, and .github/agents custom-agent pickers. Active runs poll every 15 seconds,
-          and the moment Copilot needs your review, it's promoted right back to #1.
+          When #1 isn't ready right now, press S to snooze with smart presets—it automatically gets
+          a +15 pt wake bump when due, and you can un-snooze items anytime. Or press Right Arrow to
+          skip for just this session without losing work.
         </aside>
       </section>
 
@@ -559,84 +405,60 @@
         id="slide-7"
         class="slide"
         data-slide="7"
-        data-window="3:00–3:30"
+        data-window="2:00–2:20"
         aria-roledescription="slide"
-        aria-label="Slide 7 of 10: Live PR Event Streams (SSE)"
+        aria-label="Slide 7 of 15: Instant Multi-Workspace Switching"
         aria-hidden="true"
         inert
       >
         <div class="slide-copy">
-          <p class="eyebrow"><span class="eyebrow-dot"></span> 06 · Real-Time Updates</p>
-          <h2>Live PR Event Streams (SSE)</h2>
+          <p class="eyebrow"><span class="eyebrow-dot"></span> Multi-Org Workspaces</p>
+          <h2>Instant Multi-Workspace Switching</h2>
           <p class="lead">
-            Watches up to 5 open PRs in your active workspace over GitHub Event Streams.
+            Flip between Personal repos and individual GitHub organizations with <kbd>⌘K</kbd>—with
+            instant local loads while fresh data syncs quietly.
           </p>
-          <ul class="point-list">
-            <li>Streams reviews, check suites, conflicts, pushes, and merges</li>
-            <li>Burst debouncing and idle watchdogs keep traffic calm</li>
-            <li>Auto-pauses and resumes across sleep, lock, and offline</li>
-          </ul>
+          <div class="stat-pill-row">
+            <span class="hero-metric">&lt; 10 ms</span>
+            <span class="hero-metric-label">instant workspace switch</span>
+          </div>
         </div>
 
         <div class="visual-area" aria-hidden="true">
-          <div class="mac-window">
-            <div class="mac-toolbar">
-              <div class="toolbar-left">
-                <span class="traffic-lights"><i></i><i></i><i></i></span>
-                <span class="mac-title">Event Streams Popover</span>
-              </div>
-              <span class="badge badge-success"><span class="status-dot dot-success"></span> ● 5 live</span>
+          <div class="mac-popover single-popover">
+            <div class="popover-header">
+              <span>Workspaces</span>
+              <kbd>⌘K</kbd>
             </div>
-            <div class="stream-list">
-              <div class="stream-header-row">
-                <span>Active Workspace · SSE</span>
-                <span>Debounced</span>
+            <div class="menu-row is-selected">
+              <span class="menu-avatar is-accent">A</span>
+              <div>
+                Personal
+                <small>abraham · 4 tasks</small>
               </div>
-              <div class="stream-item">
-                <span class="stream-badge badge-success">✓</span>
-                <div>
-                  <strong>Review approved</strong>
-                  <small>maya-dev approved PR #248</small>
-                </div>
-                <time>now</time>
-              </div>
-              <div class="stream-item">
-                <span class="stream-badge badge-accent">⌁</span>
-                <div>
-                  <strong>Check suite completed</strong>
-                  <small>macos-26 build &amp; tests passed on #231</small>
-                </div>
-                <time>12s</time>
-              </div>
-              <div class="stream-item">
-                <span class="stream-badge badge-warning">!</span>
-                <div>
-                  <strong>Merge conflict detected</strong>
-                  <small>PR #241 needs rebase against main</small>
-                </div>
-                <time>38s</time>
-              </div>
-              <div class="stream-item">
-                <span class="stream-badge badge-success">⤴</span>
-                <div>
-                  <strong>Pull request merged</strong>
-                  <small>PR #239 merged into main</small>
-                </div>
-                <time>1m</time>
+              <span class="menu-row-end">✓</span>
+            </div>
+            <div class="menu-row">
+              <span class="menu-avatar">G</span>
+              <div>
+                github
+                <small>Org · 11 tasks</small>
               </div>
             </div>
-            <div class="stream-lifecycle">
-              <span>Watchdog: healthy</span>
-              <span>Sleep / Lock / Offline aware</span>
+            <div class="menu-row">
+              <span class="menu-avatar">O</span>
+              <div>
+                octo-tools
+                <small>Org · 2 tasks</small>
+              </div>
             </div>
           </div>
         </div>
 
         <aside class="speaker-notes" hidden>
-          Right Meow watches up to five open PRs in your active workspace over GitHub Event Streams
-          SSE—catching reviews, check suites, conflicts, pushes, and merges in real time. Burst
-          debouncing, idle watchdogs, and automatic macOS sleep, lock, and offline pause/resume keep
-          it battery-friendly.
+          Press Command-K to switch cleanly between Personal repos and each GitHub organization.
+          Stale-while-revalidate reads from SQLite render in under 10 milliseconds while live GitHub
+          requests validate in the background.
         </aside>
       </section>
 
@@ -645,23 +467,207 @@
         id="slide-8"
         class="slide"
         data-slide="8"
-        data-window="3:30–4:00"
+        data-window="2:20–2:40"
         aria-roledescription="slide"
-        aria-label="Slide 8 of 10: Calm Under Partial Outages"
+        aria-label="Slide 8 of 15: Delegate to Copilot Cloud Agent"
         aria-hidden="true"
         inert
       >
         <div class="slide-copy">
-          <p class="eyebrow"><span class="eyebrow-dot"></span> 07 · Async UX &amp; Transparency</p>
+          <p class="eyebrow"><span class="eyebrow-dot"></span> Copilot Cloud Agent</p>
+          <h2>Delegate in One Sheet</h2>
+          <p class="lead">
+            Press <kbd>D</kbd> to assign an issue or start a standalone repo task—choosing base
+            branch, model, and custom agent.
+          </p>
+        </div>
+
+        <div class="visual-area" aria-hidden="true">
+          <div class="mac-window">
+            <div class="mac-toolbar">
+              <div class="toolbar-left">
+                <span class="traffic-lights"><i></i><i></i><i></i></span>
+                <span class="mac-title">Delegate to Copilot</span>
+              </div>
+              <kbd>D</kbd>
+            </div>
+            <div class="sheet-body">
+              <h3>Add keyboard shortcuts to workspace switcher</h3>
+              <div class="picker-grid">
+                <div class="picker-field">
+                  <span class="picker-label">Base branch</span>
+                  <span class="picker-control mono">main <span>▾</span></span>
+                </div>
+                <div class="picker-field">
+                  <span class="picker-label">Model (optional)</span>
+                  <span class="picker-control">Default <span>▾</span></span>
+                </div>
+                <div class="picker-field is-full">
+                  <span class="picker-label">Custom agent (.github/agents)</span>
+                  <span class="picker-control">swift-macos-reviewer <span>▾</span></span>
+                </div>
+              </div>
+              <div class="sheet-footer">
+                <span class="terminal-note">Issue #254 · abraham/right-meow</span>
+                <span class="submit-chip">✦ Assign to Copilot <kbd>⌘↩</kbd></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="speaker-notes" hidden>
+          Press D to assign an issue to Copilot Cloud Agent or start a standalone repository task,
+          complete with base branch, optional model, and .github/agents custom-agent pickers.
+        </aside>
+      </section>
+
+      <!-- Slide 9 -->
+      <section
+        id="slide-9"
+        class="slide slide-reverse"
+        data-slide="9"
+        data-window="2:40–3:00"
+        aria-roledescription="slide"
+        aria-label="Slide 9 of 15: Pulled Back When Copilot Needs You"
+        aria-hidden="true"
+        inert
+      >
+        <div class="slide-copy">
+          <p class="eyebrow"><span class="eyebrow-dot"></span> Follow Through</p>
+          <h2>Pulled Back When Copilot Needs You</h2>
+          <p class="lead">
+            Active runs stay closely tracked—and the moment Copilot finishes or asks for input, its
+            PR is promoted straight to #1.
+          </p>
+          <div class="stat-pill-row">
+            <span class="hero-metric">15 s</span>
+            <span class="hero-metric-label">active Copilot sync</span>
+          </div>
+        </div>
+
+        <div class="visual-area" aria-hidden="true">
+          <div class="copilot-follow-stack">
+            <div class="copilot-waiting-card">
+              <span class="copilot-waiting-icon">✦</span>
+              <div>
+                <strong>Copilot waiting for you</strong>
+                <small>PR #267 ready for review · promoted to #1</small>
+              </div>
+              <span class="badge badge-accent" style="margin-left: auto">Review ↗</span>
+            </div>
+            <div class="focus-card-mock">
+              <div class="card-meta-row">
+                <span class="mono">right-meow #267</span>
+                <span class="badge badge-accent">✦ Copilot PR</span>
+              </div>
+              <h3>Add keyboard shortcuts to workspace switcher</h3>
+              <div class="card-subline">
+                <span>copilot-swe-agent</span>
+                <span class="mono"><span class="diff-add">+94</span> <span class="diff-del">−12</span></span>
+                <span class="badge badge-success">✓ Tests green</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="speaker-notes" hidden>
+          While Copilot runs are active, Right Meow switches to a fast 15-second polling cadence—and
+          as soon as Copilot is waiting for your review, it promotes the resulting PR straight to
+          #1 on your Focus Stage.
+        </aside>
+      </section>
+
+      <!-- Slide 10 -->
+      <section
+        id="slide-10"
+        class="slide"
+        data-slide="10"
+        data-window="3:00–3:20"
+        aria-roledescription="slide"
+        aria-label="Slide 10 of 15: Live PR Event Streams"
+        aria-hidden="true"
+        inert
+      >
+        <div class="slide-copy">
+          <p class="eyebrow"><span class="eyebrow-dot"></span> Real-Time Updates</p>
+          <h2>Live PR Event Streams</h2>
+          <p class="lead">
+            Watches your top 5 open PRs in real time for reviews, checks, conflicts, and merges—and
+            pauses automatically on sleep, lock, or offline.
+          </p>
+        </div>
+
+        <div class="visual-area" aria-hidden="true">
+          <div class="mac-popover stream-popover">
+            <div class="popover-header">
+              <span>Live Updates</span>
+              <span class="badge badge-success"><span class="status-dot dot-success"></span> ● 5 / 5</span>
+            </div>
+            <div class="stream-item">
+              <span class="stream-badge badge-success">●</span>
+              <div>
+                <strong>Fix keyboard focus <span class="badge badge-accent">Focused</span></strong>
+                <small>right-meow#248 · review received</small>
+              </div>
+              <time>now</time>
+            </div>
+            <div class="stream-item">
+              <span class="stream-badge badge-success">●</span>
+              <div>
+                <strong>Fix macos-26 release workflow</strong>
+                <small>right-meow#231 · checks passed</small>
+              </div>
+              <time>12s</time>
+            </div>
+            <div class="stream-item">
+              <span class="stream-badge badge-warning">●</span>
+              <div>
+                <strong>Refactor reconnect backoff</strong>
+                <small>right-meow#241 · merge conflict</small>
+              </div>
+              <time>38s</time>
+            </div>
+            <div class="stream-item">
+              <span class="stream-badge badge-success">●</span>
+              <div>
+                <strong>Workspace switcher shortcuts</strong>
+                <small>right-meow#267 · commits pushed</small>
+              </div>
+              <time>1m</time>
+            </div>
+            <div class="popover-footnote" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line)">
+              <span>Click any PR to open</span>
+              <span>Auto-pause on sleep / offline</span>
+            </div>
+          </div>
+        </div>
+
+        <aside class="speaker-notes" hidden>
+          Right Meow watches up to five open PRs in your active workspace over GitHub Event Streams
+          SSE—catching reviews, check suites, conflicts, pushes, and merges in real time. 1-second
+          burst debouncing, 45-second idle watchdogs, and automatic macOS sleep, lock, and offline
+          pause/resume keep it calm and battery-friendly.
+        </aside>
+      </section>
+
+      <!-- Slide 11 -->
+      <section
+        id="slide-11"
+        class="slide slide-reverse"
+        data-slide="11"
+        data-window="3:20–3:40"
+        aria-roledescription="slide"
+        aria-label="Slide 11 of 15: Calm Under Partial Outages"
+        aria-hidden="true"
+        inert
+      >
+        <div class="slide-copy">
+          <p class="eyebrow"><span class="eyebrow-dot"></span> Resilience</p>
           <h2>Calm Under Partial Outages</h2>
           <p class="lead">
-            Exhaustive 4-state UI keeps cached work usable even when a GitHub slice degrades.
+            Rate limits or SSO gates never blank your screen—cached work stays actionable behind a
+            calm, non-blocking warning.
           </p>
-          <ul class="point-list">
-            <li>Explicit initial, loading, success, and failure states</li>
-            <li>Non-blocking warnings for rate limits or SSO-gated orgs</li>
-            <li>Secret-redacted Activity Log sidebar (⌘L) traces HTTP &amp; SSE</li>
-          </ul>
         </div>
 
         <div class="visual-area" aria-hidden="true">
@@ -671,52 +677,26 @@
                 <span class="traffic-lights"><i></i><i></i><i></i></span>
                 <span class="toolbar-pill">github ▾</span>
               </div>
-              <div class="toolbar-right">
-                <span class="badge badge-warning">1 warning</span>
-                <span class="toolbar-icon is-active">⌘L</span>
-              </div>
+              <span class="badge badge-warning">1 warning</span>
             </div>
-            <div class="split-window-body">
-              <div class="split-focus-pane">
-                <div class="warning-strip">
-                  <span class="badge badge-warning">!</span>
-                  <div>
-                    <strong>Notifications rate-limited</strong>
-                    <small>Showing cached tasks. Retry in 45 s.</small>
-                  </div>
+            <div class="hero-stage-body">
+              <div class="warning-strip" style="margin-bottom: 12px">
+                <span class="badge badge-warning">!</span>
+                <div>
+                  <strong>Notifications rate-limited</strong>
+                  <small>Showing cached tasks · automatic retry in 45 s</small>
                 </div>
-                <div class="cached-mini-card">
+              </div>
+              <div class="focus-card-mock">
+                <div class="card-meta-row">
+                  <span class="mono">right-meow #255</span>
                   <span class="badge badge-neutral">Cached · 2m ago</span>
-                  <h4>Update onboarding copy for SSO orgs</h4>
-                  <p class="mono">abraham/right-meow #255</p>
-                  <span class="badge badge-success">✓ Still actionable</span>
                 </div>
-                <div class="badge-row">
+                <h3>Update onboarding copy for SSO orgs</h3>
+                <div class="badge-row" style="margin-top: 10px">
+                  <span class="badge badge-success">✓ Still actionable</span>
                   <span class="badge badge-success">PRs: OK</span>
                   <span class="badge badge-warning">Notifs: 403</span>
-                  <span class="badge badge-success">Copilot: OK</span>
-                </div>
-              </div>
-
-              <div class="split-log-drawer">
-                <div class="log-drawer-head">
-                  <span>Activity Log</span>
-                  <kbd>⌘L</kbd>
-                </div>
-                <div class="log-row">
-                  <div class="log-row-top"><span>HTTP 200</span><span>11:04:21</span></div>
-                  <strong>GraphQL pullRequests</strong>
-                  <small>28 items · 142 ms</small>
-                </div>
-                <div class="log-row">
-                  <div class="log-row-top"><span style="color: var(--warning)">HTTP 403</span><span>11:04:22</span></div>
-                  <strong>REST notifications</strong>
-                  <small>Rate limit · token [REDACTED]</small>
-                </div>
-                <div class="log-row">
-                  <div class="log-row-top"><span>SSE</span><span>11:04:24</span></div>
-                  <strong>Event stream active</strong>
-                  <small>5 PR channels connected</small>
                 </div>
               </div>
             </div>
@@ -724,78 +704,111 @@
         </div>
 
         <aside class="speaker-notes" hidden>
-          Every view uses an exhaustive four-state model: initial, loading, success, and failure. If
-          notifications hit a rate limit or an org needs SSO re-auth, your cached tasks stay usable
-          behind a calm warning, and Command-L opens a secret-redacted Activity Log tracing every
-          HTTP and SSE call.
+          Every view uses an exhaustive four-state async model—initial, loading, success, and
+          failure. When one GitHub slice hits a rate limit or an org needs SSO re-auth, your cached
+          tasks stay usable behind a calm warning.
         </aside>
       </section>
 
-      <!-- Slide 9 -->
+      <!-- Slide 12 -->
       <section
-        id="slide-9"
+        id="slide-12"
         class="slide"
-        data-slide="9"
-        data-window="4:00–4:30"
+        data-slide="12"
+        data-window="3:40–4:00"
         aria-roledescription="slide"
-        aria-label="Slide 9 of 10: Native macOS Craft &amp; Privacy"
+        aria-label="Slide 12 of 15: Transparent Activity Log"
         aria-hidden="true"
         inert
       >
         <div class="slide-copy">
-          <p class="eyebrow"><span class="eyebrow-dot"></span> 08 · Swift 6 &amp; Security</p>
-          <h2>Native macOS Craft &amp; Privacy</h2>
+          <p class="eyebrow"><span class="eyebrow-dot"></span> Transparency</p>
+          <h2>Transparent Activity Log</h2>
           <p class="lead">
-            Zero main-thread bloat for 120 Hz responsiveness—and strict credential hygiene.
+            Press <kbd>⌘L</kbd> anytime to inspect every GraphQL, REST, and SSE call—with tokens
+            and secrets redacted automatically.
           </p>
-          <ul class="point-list">
-            <li>Networking, SQLite, Markdown, and snapshots stay off @MainActor</li>
-            <li>OAuth Device Flow tokens live solely in macOS Keychain</li>
-            <li>Strict local cache wipe on sign-out or account switch</li>
-          </ul>
         </div>
 
         <div class="visual-area" aria-hidden="true">
-          <div class="mac-window">
-            <div class="mac-toolbar">
-              <div class="toolbar-left">
-                <span class="traffic-lights"><i></i><i></i><i></i></span>
-                <span class="mac-title">Swift 6 Strict Concurrency</span>
-              </div>
-              <span class="badge badge-accent">120 Hz UI</span>
+          <div class="mac-popover log-drawer-card">
+            <div class="popover-header">
+              <span>Activity Log</span>
+              <kbd>⌘L</kbd>
             </div>
-            <div class="lanes-body">
-              <div class="lane-card is-main">
-                <div class="lane-top">
-                  <strong>@MainActor Render Lane</strong>
-                  <span class="badge badge-accent">Render only</span>
-                </div>
-                <div class="lane-pills">
-                  <span class="badge badge-neutral">SwiftUI Focus Stage</span>
-                  <span class="badge badge-neutral">Keyboard routing</span>
-                  <span class="badge badge-neutral">Instant interactions</span>
-                </div>
-              </div>
+            <div class="log-row">
+              <div class="log-row-top"><span>HTTP 200</span><span>11:04:21</span></div>
+              <strong>GraphQL pullRequests</strong>
+              <small>28 items · 142 ms · workspace: github</small>
+            </div>
+            <div class="log-row">
+              <div class="log-row-top"><span style="color: var(--warning)">HTTP 403</span><span>11:04:22</span></div>
+              <strong>REST notifications</strong>
+              <small>Rate limit cooldown · Bearer [REDACTED]</small>
+            </div>
+            <div class="log-row">
+              <div class="log-row-top"><span style="color: var(--success)">SSE</span><span>11:04:24</span></div>
+              <strong>Event Streams connected</strong>
+              <small>5 open PR channels active</small>
+            </div>
+            <div class="popover-footnote" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line)">
+              <span>Bounded in-memory ring</span>
+              <span class="badge badge-success">Secrets redacted</span>
+            </div>
+          </div>
+        </div>
 
-              <div class="lane-card">
-                <div class="lane-top">
-                  <strong>Background Actor Pool</strong>
-                  <span class="badge badge-success">Off-main</span>
-                </div>
-                <div class="lane-pills">
-                  <span class="badge badge-neutral">GraphQL / REST / SSE</span>
-                  <span class="badge badge-neutral">SQLite cache</span>
-                  <span class="badge badge-neutral">Markdown parsing</span>
-                  <span class="badge badge-neutral">Ranking &amp; snapshots</span>
-                </div>
-              </div>
+        <aside class="speaker-notes" hidden>
+          Press Command-L to slide open the translucent Activity Log sidebar. Every GraphQL query,
+          REST request, and SSE lifecycle event is traced in plain sight with credentials
+          automatically scrubbed.
+        </aside>
+      </section>
 
-              <div class="keychain-bar">
-                <div>
-                  <strong>OAuth Device Flow → macOS Keychain</strong>
-                  <small>No plaintext tokens · full cache wipe on sign-out</small>
-                </div>
-                <span class="badge badge-success">Private</span>
+      <!-- Slide 13 -->
+      <section
+        id="slide-13"
+        class="slide slide-stacked"
+        data-slide="13"
+        data-window="4:00–4:20"
+        aria-roledescription="slide"
+        aria-label="Slide 13 of 15: Zero Main-Thread Bloat"
+        aria-hidden="true"
+        inert
+      >
+        <div class="slide-copy slide-copy-centered">
+          <p class="eyebrow"><span class="eyebrow-dot"></span> Under the Hood · Swift 6</p>
+          <h2>Zero Main-Thread Bloat</h2>
+          <p class="lead">
+            Swift 6 strict concurrency keeps networking, SQLite, and Markdown strictly off
+            @MainActor for 120 Hz responsiveness.
+          </p>
+        </div>
+
+        <div class="visual-area" aria-hidden="true">
+          <div class="lanes-grid">
+            <div class="lane-card is-main">
+              <div class="lane-top">
+                <strong>@MainActor Render Lane</strong>
+                <span class="badge badge-accent">120 Hz · &lt; 2 ms</span>
+              </div>
+              <div class="lane-pills">
+                <span class="badge badge-neutral">SwiftUI Focus Stage</span>
+                <span class="badge badge-neutral">Keyboard routing</span>
+                <span class="badge badge-neutral">Snappy transitions</span>
+              </div>
+            </div>
+
+            <div class="lane-card">
+              <div class="lane-top">
+                <strong>Background Actor Pool</strong>
+                <span class="badge badge-success">Off-main</span>
+              </div>
+              <div class="lane-pills">
+                <span class="badge badge-neutral">GraphQL / REST / SSE</span>
+                <span class="badge badge-neutral">SQLite cache</span>
+                <span class="badge badge-neutral">Markdown</span>
+                <span class="badge badge-neutral">Ranking &amp; snapshots</span>
               </div>
             </div>
           </div>
@@ -803,29 +816,72 @@
 
         <aside class="speaker-notes" hidden>
           Under the hood, Swift 6 strict concurrency keeps networking, SQLite, Markdown parsing, and
-          snapshot formatting completely off @MainActor so the UI stays crisp at 120 Hz. OAuth
-          Device Flow tokens live exclusively in macOS Keychain, and sign-out or account switch
-          strictly wipes local cache.
+          pre-formatted Equatable display snapshots completely off @MainActor—keeping UI commits
+          under 2 milliseconds for 120 Hz ProMotion responsiveness.
         </aside>
       </section>
 
-      <!-- Slide 10 -->
+      <!-- Slide 14 -->
       <section
-        id="slide-10"
-        class="slide slide-final"
-        data-slide="10"
-        data-window="4:30–5:00"
+        id="slide-14"
+        class="slide slide-stacked"
+        data-slide="14"
+        data-window="4:20–4:40"
         aria-roledescription="slide"
-        aria-label="Slide 10 of 10: Try It Right Meow"
+        aria-label="Slide 14 of 15: Private by Design"
+        aria-hidden="true"
+        inert
+      >
+        <div class="slide-copy slide-copy-centered">
+          <p class="eyebrow"><span class="eyebrow-dot"></span> Security &amp; Privacy</p>
+          <h2>Private by Design</h2>
+          <p class="lead">
+            Talks directly from your Mac to GitHub—zero third-party servers, zero plaintext tokens.
+          </p>
+        </div>
+
+        <div class="visual-area" aria-hidden="true">
+          <div class="privacy-grid">
+            <div class="privacy-pillar">
+              <span class="badge badge-accent">Auth</span>
+              <strong>GitHub OAuth Device Flow</strong>
+              <small>Direct Mac → GitHub sign-in with explicit scopes</small>
+            </div>
+            <div class="privacy-pillar is-highlight">
+              <span class="badge badge-success">Storage</span>
+              <strong>macOS Keychain Only</strong>
+              <small>Tokens never touch UserDefaults, SQLite, or logs</small>
+            </div>
+            <div class="privacy-pillar">
+              <span class="badge badge-neutral">Sign-Out</span>
+              <strong>Strict Cache &amp; Stream Wipe</strong>
+              <small>Closes SSE sockets and clears SQLite immediately</small>
+            </div>
+          </div>
+        </div>
+
+        <aside class="speaker-notes" hidden>
+          Right Meow connects straight from your Mac to GitHub via OAuth Device Flow. Tokens live
+          exclusively in macOS Keychain, Activity Logs redact secrets automatically, and sign-out or
+          account switch closes SSE streams and wipes local SQLite cache.
+        </aside>
+      </section>
+
+      <!-- Slide 15 -->
+      <section
+        id="slide-15"
+        class="slide slide-final"
+        data-slide="15"
+        data-window="4:40–5:00"
+        aria-roledescription="slide"
+        aria-label="Slide 15 of 15: Try It Right Meow"
         aria-hidden="true"
         inert
       >
         <div class="slide-copy">
           <p class="eyebrow"><span class="eyebrow-dot"></span> Get Started</p>
           <h2>Try It <span class="accent-text">Right Meow</span></h2>
-          <p class="lead">
-            Install via Homebrew Cask in two lines and give your attention back to one task.
-          </p>
+          <p class="lead">Two Homebrew lines—and your attention is back on one task.</p>
           <div class="cta-meta">
             <span class="badge badge-success">macOS 26+</span>
             <span class="badge badge-neutral">Apple Silicon</span>
@@ -854,14 +910,14 @@
                 <span class="badge badge-neutral mono">zsh</span>
               </div>
               <div class="terminal-body">
-                <pre class="terminal-code"><code><span class="prompt">$ </span>brew tap abraham/right-meow
-<span class="prompt">$ </span>brew install --cask right-meow</code></pre>
+                <pre class="terminal-code"><code><span class="prompt">$ </span>brew tap abraham/right-meow https://github.com/abraham/right-meow
+<span class="prompt">$ </span>brew install --cask abraham/right-meow/right-meow</code></pre>
                 <div class="terminal-actions">
                   <button
                     id="copy-install"
                     type="button"
                     class="copy-button"
-                    data-copy="brew tap abraham/right-meow&#10;brew install --cask right-meow"
+                    data-copy="brew tap abraham/right-meow https://github.com/abraham/right-meow&#10;brew install --cask abraham/right-meow/right-meow"
                   >
                     Copy
                   </button>
@@ -907,12 +963,12 @@
       role="dialog"
       aria-modal="true"
       aria-label="Slide overview"
-      aria-hidden="true"
+      inert
       hidden
     >
       <div class="overview-heading">
         <div>
-          <p class="eyebrow"><span class="eyebrow-dot"></span> 10 Slides · 5:00 Lightning Talk</p>
+          <p class="eyebrow"><span class="eyebrow-dot"></span> 15 Slides · 5:00 Lightning Talk</p>
           <h2>Slide Overview</h2>
         </div>
         <button type="button" class="icon-close" data-action="overview" aria-label="Close overview">
@@ -924,11 +980,11 @@
     </section>
 
     <div id="timer-panel" class="timer-panel" aria-label="Lightning-talk pacing timer" hidden>
-      <span id="timer-slide" class="timer-slide" title="Per-slide countdown (30 s)">0:30</span>
+      <span id="timer-slide" class="timer-slide" title="Per-slide countdown (20 s)">0:20</span>
       <span class="timer-sep">|</span>
       <span id="timer-total" title="Total talk timer (5:00)">0:00 / 5:00</span>
       <span class="timer-sep timer-slide-index">|</span>
-      <span id="timer-slide-index" class="timer-slide-index">1 / 10</span>
+      <span id="timer-slide-index" class="timer-slide-index">1 / 15</span>
       <button id="timer-play" type="button" aria-label="Start timer" title="Start / Pause (P)">
         ▶
       </button>

@@ -156,6 +156,42 @@
     var(--surface);
 }
 
+.slide-stacked {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(24px, 3.2vh, 36px);
+}
+
+.slide-stacked .visual-area {
+  height: auto;
+}
+
+.slide-copy-centered {
+  max-width: 720px;
+  text-align: center;
+}
+
+.slide-copy-centered .lead {
+  max-width: 52ch;
+  margin-right: auto;
+  margin-left: auto;
+  margin-bottom: 0;
+}
+
+.slide-reverse {
+  grid-template-columns: minmax(380px, 1.1fr) minmax(280px, 0.9fr);
+}
+
+.slide-reverse .slide-copy {
+  order: 2;
+}
+
+.slide-reverse .visual-area {
+  order: 1;
+}
+
 /* Copy column */
 .slide-copy {
   position: relative;
@@ -243,6 +279,10 @@
   align-items: center;
   gap: 14px;
   margin-top: clamp(18px, 2.5vh, 28px);
+}
+
+.hero-actions-centered {
+  justify-content: center;
 }
 
 .button {
@@ -410,9 +450,9 @@ kbd {
 .overview-grid {
   display: grid;
   width: 100%;
-  max-width: 1040px;
+  max-width: 1080px;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 14px;
+  gap: 12px;
   margin: 0 auto;
 }
 
@@ -705,6 +745,15 @@ body.is-fullscreen .topbar:focus-within {
     display: grid;
   }
 
+  .slide-stacked.is-active {
+    display: flex;
+  }
+
+  .slide-reverse .slide-copy,
+  .slide-reverse .visual-area {
+    order: 0;
+  }
+
   .slide.is-before {
     transform: none;
   }
@@ -823,6 +872,11 @@ body.is-fullscreen .topbar:focus-within {
     transition: none !important;
     break-after: page;
     page-break-after: always;
+  }
+
+  .slide-stacked,
+  .slide-stacked.is-active {
+    display: flex !important;
   }
 
   .slide:last-of-type {

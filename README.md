@@ -133,6 +133,7 @@ Subsystem specifications live in [docs/](./docs/):
 - [Core Coordinators](./docs/core.md)
 - [Prioritization Engine](./docs/prioritization-engine.md)
 - [GitHub API](./docs/github-api.md)
+- [GitHub App vs. OAuth App Auth](./docs/github-auth.md)
 - [Storage](./docs/storage.md)
 - [AI Runtime](./docs/ai.md)
 - [UI](./docs/ui.md)

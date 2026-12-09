@@ -165,6 +165,127 @@
   font-weight: 600;
 }
 
+/* Slide 1: Problem -> Focus funnel visual */
+.funnel-visual {
+  display: flex;
+  width: 100%;
+  max-width: 520px;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.noise-cluster {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 16px;
+  background: var(--surface-raised);
+}
+
+.noise-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 550;
+  box-shadow: 0 2px 6px rgb(20 20 40 / 4%);
+}
+
+.funnel-arrow {
+  color: var(--accent);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.funnel-outcome {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 20px;
+  border: 1.5px solid var(--accent-border);
+  border-radius: 16px;
+  background: var(--accent-soft);
+  box-shadow: var(--shadow-window);
+}
+
+.cat-mark-inline {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.funnel-outcome strong {
+  display: block;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 720;
+}
+
+.funnel-outcome small {
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+/* Single focused popover (Slides 5 & 6) */
+.single-popover {
+  width: 100%;
+  max-width: 420px;
+  padding: 18px;
+}
+
+/* Standalone concurrency & privacy stacks (Slides 10 & 11) */
+.lanes-stack,
+.privacy-stack {
+  display: flex;
+  width: 100%;
+  max-width: 520px;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.privacy-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-raised);
+}
+
+.privacy-card.is-highlight {
+  border-color: color-mix(in srgb, var(--success) 38%, var(--line));
+  background: var(--success-soft);
+}
+
+.privacy-card strong {
+  display: block;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.privacy-card small {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 /* Slide 1: Hero window + /\_/\ cat mark */
 .hero-stack {
   position: relative;

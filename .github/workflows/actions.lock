@@ -13,7 +13,6 @@ workflows:
         - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/website.yml':
         - 'actions/checkout@v7.0.1'
-        - 'actions/configure-pages@v5.0.0'
         - 'actions/deploy-pages@v4.0.5'
         - 'actions/upload-pages-artifact@v4.0.0'
 dependencies:
@@ -27,11 +26,6 @@ dependencies:
         commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
         owner_id: 44036562
         repo_id: 197814629
-    'actions/configure-pages@v5.0.0':
-        ref: 'v5.0.0'
-        commit: 'sha1-983d7736d9b0ae728b81ab479565c72886d7745b'
-        owner_id: 44036562
-        repo_id: 513659658
     'actions/deploy-pages@v4.0.5':
         ref: 'v4.0.5'
         commit: 'sha1-d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e'

@@ -1374,4 +1374,114 @@ struct WorkspaceAndSchedulerTests {
 
         await prefs.resetToDefaults()
     }
+
+    @Test(
+        "SAML SSO partial warnings persist authorizationURL, update workspace.ssoStatus, clear on recovery, and non-SSO fatal errors use localizedDescription"
+    )
+    func ssoStatusAndPartialActionURLAndLocalizedFatalError() async throws {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let clock = TestClock(start)
+        let orgScope = WorkspaceScope.organization(login: "corp")
+        let ssoURL = URL(string: "https://github.com/orgs/corp/sso?authorization_request=xyz")!
+        let cache = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.sso-ux.\(UUID().uuidString)")
+        await prefs.resetToDefaults()
+
+        let initialWorkspaces = [
+            WorkspaceSummary(scope: .personal(ownerLogin: "abraham")),
+            WorkspaceSummary(scope: orgScope, displayName: "corp", ssoStatus: .ok),
+        ]
+        try await cache.saveWorkspaces(initialWorkspaces, syncedAt: start)
+
+        let issue = makeTask(owner: "corp", repo: "api", number: 12, title: "Visible issue", now: start)
+
+        actor ModeBox {
+            var ssoPartial = true
+            var fatalNetwork = false
+            func set(ssoPartial: Bool, fatalNetwork: Bool) {
+                self.ssoPartial = ssoPartial
+                self.fatalNetwork = fatalNetwork
+            }
+        }
+        let mode = ModeBox()
+
+        let syncClient = StubGitHubSyncClient(
+            workHandler: { _, _ in
+                if await mode.fatalNetwork {
+                    throw GitHubAPIError.network(code: -1009, message: "The Internet connection appears to be offline.")
+                }
+                if await mode.ssoPartial {
+                    return WorkspaceWorkBatch(
+                        assignedIssues: [issue],
+                        partialErrors: [.ssoRequired(organization: nil, authorizationURL: ssoURL)]
+                    )
+                }
+                return WorkspaceWorkBatch(assignedIssues: [issue])
+            },
+            notificationsHandler: { _ in
+                if await mode.fatalNetwork {
+                    throw GitHubAPIError.network(code: -1009, message: "The Internet connection appears to be offline.")
+                }
+                return .modified(PaginatedItems(items: []), validator: nil)
+            },
+            copilotHandler: { _, _ in
+                if await mode.fatalNetwork {
+                    throw GitHubAPIError.network(code: -1009, message: "The Internet connection appears to be offline.")
+                }
+                return .modified(PaginatedItems(items: []), validator: nil)
+            }
+        )
+
+        let coordinator = WorkspaceCoordinator(
+            syncClient: syncClient,
+            cacheStore: cache,
+            validatorStore: cache,
+            userStateStore: userDB,
+            preferencesStore: prefs,
+            now: { clock.now() }
+        )
+
+        // 1. SSO partial failure carries authorizationURL on PartialWarning, resolves org from scope, and sets ssoStatus.
+        await coordinator.selectWorkspace(orgScope, currentUserLogin: "abraham", workspaces: initialWorkspaces)
+        await coordinator.waitForActiveSync()
+        let ssoState = await coordinator.currentState()
+        #expect(ssoState.workspaces.first { $0.scope == orgScope }?.ssoStatus == .ssoRequired)
+        #expect(try await cache.loadWorkspaces().first { $0.scope == orgScope }?.ssoStatus == .ssoRequired)
+        if case .success(_, let meta) = ssoState.loadState {
+            let warning = try #require(meta.partialWarnings.first { $0.source == SourceKind.graphQLPartial.rawValue })
+            #expect(warning.message.contains("corp"))
+            #expect(warning.actionURL == ssoURL)
+        } else {
+            Issue.record("Expected degraded .success with SSO partial warning")
+        }
+
+        // 2. After SSO is authorized and sync succeeds cleanly, ssoStatus resets to .ok and warning clears.
+        await mode.set(ssoPartial: false, fatalNetwork: false)
+        clock.advance(by: 60)
+        await coordinator.refresh(trigger: .manual)
+        await coordinator.waitForActiveSync()
+        let recoveredState = await coordinator.currentState()
+        #expect(recoveredState.workspaces.first { $0.scope == orgScope }?.ssoStatus == .ok)
+        #expect(try await cache.loadWorkspaces().first { $0.scope == orgScope }?.ssoStatus == .ok)
+        if case .success(_, let meta) = recoveredState.loadState {
+            #expect(meta.partialWarnings.isEmpty)
+        } else {
+            Issue.record("Expected healthy .success after SSO recovery")
+        }
+
+        // 3. Cold fatal non-SSO failure uses error.localizedDescription (not raw Swift enum syntax).
+        try await cache.purgeAllCachedData()
+        await mode.set(ssoPartial: false, fatalNetwork: true)
+        await coordinator.selectWorkspace(orgScope, currentUserLogin: "abraham", workspaces: initialWorkspaces)
+        await coordinator.waitForActiveSync()
+        if case .failure(let display, _, _) = await coordinator.currentState().loadState {
+            #expect(display.message == "The Internet connection appears to be offline.")
+            #expect(!display.message.contains("network(code:"))
+        } else {
+            Issue.record("Expected cold fatal .failure with localizedDescription")
+        }
+
+        await prefs.resetToDefaults()
+    }
 }

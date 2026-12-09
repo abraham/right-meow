@@ -47,7 +47,14 @@ extension GitHubSyncClient {
         let responseResetAt =
             decoded.data?.rateLimit.flatMap { SyncMappers.parseISO8601($0.resetAt) }
             ?? GitHubRequestExecutor.parseRateLimitReset(headers: response.headers, now: now())
-        let mappedErrors = SyncMappers.mapGraphQLErrors(decoded.errors ?? [], rateLimitResetAt: responseResetAt)
+        let headerSSO = GitHubRequestExecutor.headerValue("X-GitHub-SSO", in: response.headers)
+            .map(GitHubRequestExecutor.parseSSOHeader)
+        let mappedErrors = SyncMappers.mapGraphQLErrors(
+            decoded.errors ?? [],
+            rateLimitResetAt: responseResetAt,
+            ssoOrganization: headerSSO?.organization ?? owner,
+            ssoAuthorizationURL: headerSSO?.authorizationURL
+        )
         for error in mappedErrors {
             if case .rateLimited(let resource, let resetAt, let isSecondary) = error {
                 await executor.recordRateLimited(

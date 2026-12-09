@@ -1,3 +1,5 @@
+package import Foundation
+
 package struct ConfirmationDescriptor: Equatable, Sendable {
     package let title: String
     package let message: String
@@ -25,10 +27,19 @@ package struct SuccessFeedback: Equatable, Sendable {
 package struct ActionErrorDisplay: Equatable, Sendable {
     package let message: String
     package let isRetryable: Bool
+    package let actionLabel: String?
+    package let actionURL: URL?
 
-    package init(message: String, isRetryable: Bool = true) {
+    package init(
+        message: String,
+        isRetryable: Bool = true,
+        actionLabel: String? = nil,
+        actionURL: URL? = nil
+    ) {
         self.message = message
         self.isRetryable = isRetryable
+        self.actionLabel = actionLabel
+        self.actionURL = actionURL
     }
 }
 

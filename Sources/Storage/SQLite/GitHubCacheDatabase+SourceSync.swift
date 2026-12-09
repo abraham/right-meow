@@ -27,7 +27,7 @@ extension GitHubCacheDatabase {
             let syncRows = try Row.fetchAll(
                 db,
                 sql: """
-                        SELECT source_kind, status, last_success_at, error_message
+                        SELECT source_kind, status, last_success_at, error_message, action_url
                         FROM source_sync_state
                         WHERE scope_key = ?
                     """,
@@ -43,7 +43,9 @@ extension GitHubCacheDatabase {
                 if statusRaw != SourceSyncStatus.ok.rawValue {
                     let source: String = row["source_kind"]
                     let msg: String = row["error_message"] ?? "Source degraded (\(statusRaw))"
-                    warnings.append(PartialWarning(id: "\(scopeKey):\(source)", source: source, message: msg))
+                    let actionURL = (row["action_url"] as String?).flatMap(URL.init(string:))
+                    warnings.append(
+                        PartialWarning(id: "\(scopeKey):\(source)", source: source, message: msg, actionURL: actionURL))
                 }
             }
             return WorkspaceCacheSnapshot(
@@ -96,9 +98,9 @@ extension GitHubCacheDatabase {
                 sql: """
                         INSERT INTO source_sync_state (
                             scope_key, source_kind, status, last_attempt_at, last_success_at,
-                            next_retry_at, http_status, error_message, pages_fetched, is_truncated
+                            next_retry_at, http_status, error_message, action_url, pages_fetched, is_truncated
                         )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
                         ON CONFLICT(scope_key, source_kind) DO UPDATE SET
                             status = excluded.status,
                             last_attempt_at = excluded.last_attempt_at,
@@ -106,6 +108,7 @@ extension GitHubCacheDatabase {
                             next_retry_at = excluded.next_retry_at,
                             http_status = excluded.http_status,
                             error_message = excluded.error_message,
+                            action_url = NULL,
                             pages_fetched = excluded.pages_fetched,
                             is_truncated = excluded.is_truncated
                     """,
@@ -500,16 +503,17 @@ extension GitHubCacheDatabase {
                 sql: """
                         INSERT INTO source_sync_state (
                             scope_key, source_kind, status, last_attempt_at, last_success_at,
-                            next_retry_at, http_status, error_message, pages_fetched, is_truncated
+                            next_retry_at, http_status, error_message, action_url, pages_fetched, is_truncated
                         )
-                        VALUES (?, ?, 'ok', ?, ?, NULL, 304, NULL, 0, 0)
+                        VALUES (?, ?, 'ok', ?, ?, NULL, 304, NULL, NULL, 0, 0)
                         ON CONFLICT(scope_key, source_kind) DO UPDATE SET
                             status = 'ok',
                             last_attempt_at = excluded.last_attempt_at,
                             last_success_at = excluded.last_success_at,
                             next_retry_at = NULL,
                             http_status = 304,
-                            error_message = NULL
+                            error_message = NULL,
+                            action_url = NULL
                     """,
                 arguments: [scope.scopeKey, sourceKind.rawValue, epoch, epoch]
             )
@@ -523,6 +527,7 @@ extension GitHubCacheDatabase {
         httpStatus: Int?,
         message: String,
         nextRetryAt: Date?,
+        actionURL: URL?,
         at: Date
     ) async throws {
         assertNotMainThread()
@@ -532,15 +537,16 @@ extension GitHubCacheDatabase {
                 sql: """
                         INSERT INTO source_sync_state (
                             scope_key, source_kind, status, last_attempt_at, last_success_at,
-                            next_retry_at, http_status, error_message, pages_fetched, is_truncated
+                            next_retry_at, http_status, error_message, action_url, pages_fetched, is_truncated
                         )
-                        VALUES (?, ?, ?, ?, NULL, ?, ?, ?, 0, 0)
+                        VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, 0, 0)
                         ON CONFLICT(scope_key, source_kind) DO UPDATE SET
                             status = excluded.status,
                             last_attempt_at = excluded.last_attempt_at,
                             next_retry_at = excluded.next_retry_at,
                             http_status = excluded.http_status,
-                            error_message = excluded.error_message
+                            error_message = excluded.error_message,
+                            action_url = excluded.action_url
                     """,
                 arguments: [
                     scope.scopeKey,
@@ -550,6 +556,7 @@ extension GitHubCacheDatabase {
                     nextRetryAt?.timeIntervalSince1970,
                     httpStatus,
                     redacted,
+                    actionURL?.absoluteString,
                 ]
             )
         }
@@ -568,7 +575,8 @@ extension GitHubCacheDatabase {
                                 last_success_at = ?,
                                 next_retry_at = NULL,
                                 http_status = 200,
-                                error_message = NULL
+                                error_message = NULL,
+                                action_url = NULL
                             WHERE scope_key = ? AND source_kind = ?
                         """,
                     arguments: [epoch, epoch, scope.scopeKey, sourceKind.rawValue]
@@ -579,7 +587,8 @@ extension GitHubCacheDatabase {
                             UPDATE source_sync_state
                             SET status = 'ok',
                                 next_retry_at = NULL,
-                                error_message = NULL
+                                error_message = NULL,
+                                action_url = NULL
                             WHERE scope_key = ? AND source_kind = ?
                         """,
                     arguments: [scope.scopeKey, sourceKind.rawValue]

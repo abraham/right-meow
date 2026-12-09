@@ -259,7 +259,7 @@ struct GitHubSyncClientTests {
             scope: .organization(login: "acme-org"), currentUserLogin: "abraham")
         #expect(batch.assignedIssues.map(\.number) == [1, 2])
         #expect(batch.isTruncatedBySource[.assignedIssue] == true)
-        #expect(batch.partialErrors == [.ssoRequired(organization: nil, authorizationURL: nil)])
+        #expect(batch.partialErrors == [.ssoRequired(organization: "acme-org", authorizationURL: nil)])
     }
 
     @Test("A null GraphQL alias is marked truncated so its cached slice is not pruned")
@@ -1647,5 +1647,28 @@ struct GitHubSyncClientTests {
         #expect(config.httpShouldSetCookies == false)
         #expect(config.httpCookieStorage == nil)
         #expect(config.urlCache == nil)
+    }
+
+    @Test("GitHubRequestExecutor parses organization name and authorizationURL from X-GitHub-SSO")
+    func parsesSSOOrganizationFromHeader() async {
+        let ssoURL = URL(string: "https://github.com/orgs/acme-corp/sso?authorization_request=req-42")!
+        let transport = FakeHTTPTransport(
+            response: HTTPResponse(
+                statusCode: 403,
+                headers: ["X-GitHub-SSO": "required; url=\(ssoURL.absoluteString)"],
+                body: Data(#"{"message":"Resource protected by organization SAML enforcement."}"#.utf8)
+            )
+        )
+        let executor = makeExecutor(transport: transport)
+        await #expect(
+            throws: GitHubAPIError.ssoRequired(organization: "acme-corp", authorizationURL: ssoURL)
+        ) {
+            _ = try await executor.execute(
+                method: "GET",
+                url: URL(string: "https://api.github.com/notifications")!,
+                operation: "GET /notifications",
+                isIdempotentRead: true
+            )
+        }
     }
 }

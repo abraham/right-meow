@@ -128,6 +128,37 @@ package actor WorkspaceCoordinator {
         await observer(state)
     }
 
+    /// Updates a workspace's persisted and in-memory `ssoStatus` (e.g. when a sync or mutation hits `403 X-GitHub-SSO`).
+    package func updateWorkspaceSSOStatus(_ status: WorkspaceSSOStatus, for scope: WorkspaceScope) async {
+        assertNotMainThread()
+        try? await cacheStore.updateWorkspaceSSOStatus(scope: scope, status: status)
+        let updatedWorkspaces = Self.workspacesWithSSOStatus(state.workspaces, status: status, for: scope)
+        guard updatedWorkspaces != state.workspaces else { return }
+        state = WorkspaceCoreState(
+            activeScope: state.activeScope,
+            workspaces: updatedWorkspaces,
+            loadState: state.loadState,
+            focusedDetail: currentFocusedDetail(for: state.loadState)
+        )
+        await observer(state)
+    }
+
+    static func workspacesWithSSOStatus(
+        _ workspaces: [WorkspaceSummary],
+        status: WorkspaceSSOStatus,
+        for scope: WorkspaceScope
+    ) -> [WorkspaceSummary] {
+        workspaces.map { ws in
+            guard ws.scope == scope, ws.ssoStatus != status else { return ws }
+            return WorkspaceSummary(
+                scope: ws.scope,
+                displayName: ws.displayName,
+                queuedCount: ws.queuedCount,
+                ssoStatus: status
+            )
+        }
+    }
+
     package func selectWorkspace(
         _ scope: WorkspaceScope,
         currentUserLogin: String,

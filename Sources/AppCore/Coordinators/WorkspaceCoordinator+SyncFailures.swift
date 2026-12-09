@@ -49,40 +49,45 @@ extension WorkspaceCoordinator {
 
     static func describeFailure(
         _ error: GitHubAPIError,
-        sourceName: String
-    ) -> (SourceSyncStatus, Int?, String, Date?) {
+        sourceName: String,
+        scope: WorkspaceScope
+    ) -> (SourceSyncStatus, Int?, String, Date?, URL?) {
         switch error {
         case .rateLimited(_, let resetAt, _):
-            return (.rateLimited, 403, "\(sourceName) rate-limited", resetAt)
-        case .ssoRequired(let org, _):
-            let suffix = org.map { " for \($0)" } ?? ""
-            return (.ssoRequired, 403, "\(sourceName) requires SAML SSO authorization\(suffix)", nil)
+            return (.rateLimited, 403, "\(sourceName) rate-limited", resetAt, nil)
+        case .ssoRequired(let org, let url):
+            let resolvedOrg = org ?? Self.organizationLogin(for: scope)
+            let suffix = resolvedOrg.map { " for \($0)" } ?? ""
+            return (.ssoRequired, 403, "\(sourceName) requires SAML SSO authorization\(suffix)", nil, url)
         case .forbidden(let message, _):
-            return (.permissionDenied, 403, "\(sourceName) unavailable: \(message)", nil)
+            return (.permissionDenied, 403, "\(sourceName) unavailable: \(message)", nil, nil)
         case .notFound:
-            return (.permissionDenied, 404, "\(sourceName) unavailable on this account/repo", nil)
+            return (.permissionDenied, 404, "\(sourceName) unavailable on this account/repo", nil, nil)
         case .unauthorized(let message):
-            return (.error, 401, "\(sourceName) unauthorized: \(message)", nil)
+            return (.error, 401, "\(sourceName) unauthorized: \(message)", nil, nil)
         case .decoding(_, let message):
-            return (.error, nil, "\(sourceName) failed to decode: \(message)", nil)
+            return (.error, nil, "\(sourceName) failed to decode: \(message)", nil, nil)
         case .serverError(let statusCode, let message):
             let suffix = message.map { ": \($0)" } ?? ""
-            return (.error, statusCode, "\(sourceName) server error (HTTP \(statusCode))\(suffix)", nil)
+            return (.error, statusCode, "\(sourceName) server error (HTTP \(statusCode))\(suffix)", nil, nil)
         case .graphQLErrors(let items):
             let detail = items.map(\.message).joined(separator: "; ")
             let suffix = detail.isEmpty ? "" : ": \(detail)"
-            return (.error, nil, "\(sourceName) GraphQL error\(suffix)", nil)
+            return (.error, nil, "\(sourceName) GraphQL error\(suffix)", nil, nil)
         case .network(_, let message):
-            return (.error, nil, "\(sourceName) network error: \(message)", nil)
+            return (.error, nil, "\(sourceName) network error: \(message)", nil, nil)
         case .validationFailed(let message, let details):
             let extra = details.isEmpty ? "" : " (\(details.joined(separator: "; ")))"
-            return (.error, 422, "\(sourceName) validation failed: \(message)\(extra)", nil)
+            return (.error, 422, "\(sourceName) validation failed: \(message)\(extra)", nil, nil)
         case .notImplemented(let detail):
-            return (.error, nil, "\(sourceName) failed to sync: \(detail)", nil)
+            return (.error, nil, "\(sourceName) failed to sync: \(detail)", nil, nil)
         }
     }
 
-    static func mapFatalFailure(_ error: GitHubAPIError) -> (WorkspaceErrorDisplay, RetryDescriptor) {
+    static func mapFatalFailure(
+        _ error: GitHubAPIError,
+        scope: WorkspaceScope
+    ) -> (WorkspaceErrorDisplay, RetryDescriptor) {
         switch error {
         case .unauthorized(let message):
             return (
@@ -90,13 +95,14 @@ extension WorkspaceCoordinator {
                 RetryDescriptor(label: "Re-authenticate", kind: .reauthenticate)
             )
         case .ssoRequired(let org, let url):
+            let resolvedOrg = org ?? Self.organizationLogin(for: scope)
             let retry: RetryDescriptor =
                 url.map { RetryDescriptor(label: "Authorize SSO", kind: .openSSO($0)) }
                 ?? RetryDescriptor(label: "Try Again", kind: .refresh)
             return (
                 WorkspaceErrorDisplay(
                     title: "SAML SSO authorization required",
-                    message: "Authorize your GitHub token\(org.map { " for \($0)" } ?? "") and try again."
+                    message: "Authorize your GitHub token\(resolvedOrg.map { " for \($0)" } ?? "") and try again."
                 ),
                 retry
             )
@@ -110,9 +116,16 @@ extension WorkspaceCoordinator {
             )
         default:
             return (
-                WorkspaceErrorDisplay(title: "Couldn't load tasks from GitHub", message: "\(error)"),
+                WorkspaceErrorDisplay(title: "Couldn't load tasks from GitHub", message: error.localizedDescription),
                 RetryDescriptor(label: "Try Again", kind: .refresh)
             )
         }
+    }
+
+    private static func organizationLogin(for scope: WorkspaceScope) -> String? {
+        if case .organization(let login) = scope {
+            return login
+        }
+        return nil
     }
 }

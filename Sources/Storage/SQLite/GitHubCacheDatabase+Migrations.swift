@@ -170,6 +170,9 @@ extension GitHubCacheDatabase {
                         WHERE source_kind NOT IN ('workspace_repos', 'repo_branches');
                     """)
         }
+        migrator.registerMigration("v6_source_sync_action_url") { db in
+            try db.execute(sql: "ALTER TABLE source_sync_state ADD COLUMN action_url TEXT;")
+        }
         return migrator
     }
 }

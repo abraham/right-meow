@@ -30,7 +30,9 @@ enum SyncMappers {
 
     static func mapGraphQLErrors(
         _ errors: [GraphQLResponseErrorDTO],
-        rateLimitResetAt: Date? = nil
+        rateLimitResetAt: Date? = nil,
+        ssoOrganization: String? = nil,
+        ssoAuthorizationURL: URL? = nil
     ) -> [GitHubAPIError] {
         guard !errors.isEmpty else { return [] }
         var mapped: [GitHubAPIError] = []
@@ -39,7 +41,8 @@ enum SyncMappers {
         for err in errors {
             let lower = err.message.lowercased()
             if err.type == "FORBIDDEN" && (lower.contains("saml") || lower.contains("sso")) {
-                mapped.append(.ssoRequired(organization: nil, authorizationURL: nil))
+                mapped.append(
+                    .ssoRequired(organization: ssoOrganization, authorizationURL: ssoAuthorizationURL))
             } else if err.type == "RATE_LIMITED" || lower.contains("rate limit") {
                 mapped.append(
                     .rateLimited(

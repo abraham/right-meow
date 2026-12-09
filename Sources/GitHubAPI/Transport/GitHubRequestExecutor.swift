@@ -524,7 +524,11 @@ package actor GitHubRequestExecutor {
             if let sso = headerValue("X-GitHub-SSO", in: response.headers),
                 sso.lowercased().contains("required")
             {
-                throw GitHubAPIError.ssoRequired(organization: nil, authorizationURL: parseSSOURL(from: sso))
+                let parsed = parseSSOHeader(sso)
+                throw GitHubAPIError.ssoRequired(
+                    organization: parsed.organization,
+                    authorizationURL: parsed.authorizationURL
+                )
             }
             let isZeroRemaining = headerValue("X-RateLimit-Remaining", in: response.headers) == "0"
             let hasRetryAfter = headerValue("Retry-After", in: response.headers) != nil
@@ -572,6 +576,27 @@ package actor GitHubRequestExecutor {
         formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
         if let date = formatter.date(from: raw) {
             return max(date.timeIntervalSince(now), 0)
+        }
+        return nil
+    }
+
+    static func parseSSOHeader(_ header: String) -> (organization: String?, authorizationURL: URL?) {
+        let url = parseSSOURL(from: header)
+        return (parseSSOOrganization(from: url), url)
+    }
+
+    static func parseSSOOrganization(from url: URL?) -> String? {
+        guard let url else { return nil }
+        let components = url.pathComponents
+        for (index, segment) in components.enumerated()
+        where segment.caseInsensitiveCompare("orgs") == .orderedSame {
+            let nextIndex = index + 1
+            if nextIndex < components.count {
+                let org = components[nextIndex].trimmingCharacters(in: .whitespacesAndNewlines)
+                if !org.isEmpty && org != "/" {
+                    return org
+                }
+            }
         }
         return nil
     }

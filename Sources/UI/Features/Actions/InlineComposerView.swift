@@ -9,6 +9,7 @@ package struct InlineComposerView: View {
     private let onDraftChange: @MainActor (String) -> Void
     private let onSubmit: @MainActor () -> Void
     private let onCancel: @MainActor () -> Void
+    private let onOpenActionURL: ((URL) -> Void)?
 
     package init(
         state: InlineComposerState,
@@ -16,7 +17,8 @@ package struct InlineComposerView: View {
         onModeChange: @escaping @MainActor (InlineComposerMode) -> Void,
         onDraftChange: @escaping @MainActor (String) -> Void,
         onSubmit: @escaping @MainActor () -> Void,
-        onCancel: @escaping @MainActor () -> Void
+        onCancel: @escaping @MainActor () -> Void,
+        onOpenActionURL: ((URL) -> Void)? = nil
     ) {
         self.state = state
         self.actionState = actionState
@@ -24,6 +26,7 @@ package struct InlineComposerView: View {
         self.onDraftChange = onDraftChange
         self.onSubmit = onSubmit
         self.onCancel = onCancel
+        self.onOpenActionURL = onOpenActionURL
     }
 
     private var failureError: ActionErrorDisplay? {
@@ -80,6 +83,13 @@ package struct InlineComposerView: View {
                         .font(.caption)
                         .foregroundStyle(Theme.blocker)
                     Spacer()
+                    if let actionURL = error.actionURL, let onOpenActionURL {
+                        Button(error.actionLabel ?? "Open") {
+                            onOpenActionURL(actionURL)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)

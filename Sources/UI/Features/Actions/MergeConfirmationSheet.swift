@@ -10,6 +10,7 @@ package struct MergeConfirmationSheet: View {
     private let onRetryOptions: @MainActor () -> Void
     private let onConfirm: @MainActor () -> Void
     private let onCancel: @MainActor () -> Void
+    private let onOpenActionURL: (@MainActor (URL) -> Void)?
 
     package init(
         state: MergeConfirmationState,
@@ -17,7 +18,8 @@ package struct MergeConfirmationSheet: View {
         onMethodChange: @escaping @MainActor (MergeMethod) -> Void,
         onRetryOptions: @escaping @MainActor () -> Void,
         onConfirm: @escaping @MainActor () -> Void,
-        onCancel: @escaping @MainActor () -> Void
+        onCancel: @escaping @MainActor () -> Void,
+        onOpenActionURL: (@MainActor (URL) -> Void)? = nil
     ) {
         self.state = state
         self.actionState = actionState
@@ -25,6 +27,7 @@ package struct MergeConfirmationSheet: View {
         self.onRetryOptions = onRetryOptions
         self.onConfirm = onConfirm
         self.onCancel = onCancel
+        self.onOpenActionURL = onOpenActionURL
     }
 
     private var buttonPhase: ActionButtonPhase {
@@ -56,10 +59,20 @@ package struct MergeConfirmationSheet: View {
                 .foregroundStyle(.secondary)
 
             if case .failed(let error, _) = actionState {
-                Text(error.message)
-                    .font(.caption)
-                    .foregroundStyle(Theme.blocker)
-                    .textSelection(.enabled)
+                HStack(spacing: 8) {
+                    Text(error.message)
+                        .font(.caption)
+                        .foregroundStyle(Theme.blocker)
+                        .textSelection(.enabled)
+                    if let actionURL = error.actionURL, let onOpenActionURL {
+                        Spacer(minLength: 4)
+                        Button(error.actionLabel ?? "Open") {
+                            onOpenActionURL(actionURL)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                }
             }
 
             HStack {

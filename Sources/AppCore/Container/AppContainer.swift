@@ -105,6 +105,9 @@ package actor AppContainer: AppCoreDriving {
             onUnauthorized: { reason in
                 await authCoord.handleUnauthorized(reason: reason)
             },
+            onSSORequired: { scope in
+                await workspaceCoord.updateWorkspaceSSOStatus(.ssoRequired, for: scope)
+            },
             now: now
         )
 

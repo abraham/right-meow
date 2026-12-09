@@ -782,4 +782,59 @@ struct ActionCoordinatorTests {
         }
         #expect(await advances.count == 2)
     }
+
+    @Test(
+        "ActionCoordinator handles .ssoRequired with Authorize SSO actionURL, org name, and onSSORequired callback, and uses localizedDescription for other errors"
+    )
+    func ssoRequiredAndLocalizedDescriptionOnMutations() async throws {
+        let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let actionClient = StubActionClient()
+
+        actor SSOScopeRecorder {
+            private(set) var scopes: [WorkspaceScope] = []
+            func record(_ scope: WorkspaceScope) { scopes.append(scope) }
+        }
+        let ssoRecorder = SSOScopeRecorder()
+
+        let coordinator = ActionCoordinator(
+            actionClient: actionClient,
+            syncClient: StubGitHubSyncClient(),
+            cacheStore: cacheDB,
+            validatorStore: cacheDB,
+            userStateStore: userDB,
+            activityLogStore: userDB,
+            onSSORequired: { await ssoRecorder.record($0) },
+            now: { self.now }
+        )
+
+        let ssoURL = URL(string: "https://github.com/orgs/acme-org/sso?authorization_request=req-1")!
+        await actionClient.setError(GitHubAPIError.ssoRequired(organization: nil, authorizationURL: ssoURL))
+
+        let issue = makeIssue(number: 88)
+        await coordinator.postComment(task: issue, scope: scope, body: "Preserve my draft")
+
+        guard case .failed(let ssoError, let draft) = await coordinator.currentState() else {
+            Issue.record("Expected .failed on SSO error")
+            return
+        }
+        #expect(draft == "Preserve my draft")
+        #expect(ssoError.message.contains("acme-org"))
+        #expect(ssoError.actionLabel == "Authorize SSO")
+        #expect(ssoError.actionURL == ssoURL)
+        #expect(await ssoRecorder.scopes == [scope])
+
+        // Non-explicitly-matched API error uses localizedDescription instead of raw Swift enum syntax.
+        await coordinator.resetToIdle()
+        await actionClient.setError(GitHubAPIError.network(code: -1001, message: "The request timed out."))
+        await coordinator.postComment(task: issue, scope: scope, body: "Retry draft")
+        guard case .failed(let netError, let netDraft) = await coordinator.currentState() else {
+            Issue.record("Expected .failed on network error")
+            return
+        }
+        #expect(netDraft == "Retry draft")
+        #expect(netError.message == "The request timed out.")
+        #expect(!netError.message.contains("network(code:"))
+        #expect(netError.actionURL == nil)
+    }
 }

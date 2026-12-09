@@ -12,7 +12,7 @@ extension WorkspaceCoordinator {
     static let maxSourceBackoffSeconds: TimeInterval = 600
 
     private enum SourceSyncOutcome: Sendable {
-        case succeeded
+        case succeeded(hasSSOPartial: Bool = false)
         case notModified
         case skippedFresh
         case skippedCooldown
@@ -133,15 +133,22 @@ extension WorkspaceCoordinator {
 
         guard capturedEpoch == epoch, !Task.isCancelled else { return }
 
-        // Check if any source signaled 401 unauthorized and update workspace-level sync failure streak.
+        // Check if any source signaled 401 unauthorized or SAML SSO, and update workspace-level failure streak.
         var fatalFailures: [GitHubAPIError] = []
         var anyHealthy = false
         var anyNetworkSuccess = false
         var anySkippedCooldown = false
         var anyRetryableFailure = false
+        var anySSORequired = false
         for outcome in outcomes {
             switch outcome {
-            case .succeeded, .notModified:
+            case .succeeded(let hasSSOPartial):
+                anyHealthy = true
+                anyNetworkSuccess = true
+                if hasSSOPartial {
+                    anySSORequired = true
+                }
+            case .notModified:
                 anyHealthy = true
                 anyNetworkSuccess = true
             case .skippedFresh:
@@ -152,11 +159,23 @@ extension WorkspaceCoordinator {
                 if case .unauthorized = error {
                     await onUnauthorized(.tokenExpiredOrRevoked)
                 }
+                if case .ssoRequired = error {
+                    anySSORequired = true
+                }
                 if Self.isRetryableSyncFailure(error) {
                     anyRetryableFailure = true
                 }
                 fatalFailures.append(error)
             }
+        }
+
+        var resolvedWorkspaces = state.workspaces
+        if anySSORequired {
+            try? await cacheStore.updateWorkspaceSSOStatus(scope: scope, status: .ssoRequired)
+            resolvedWorkspaces = Self.workspacesWithSSOStatus(resolvedWorkspaces, status: .ssoRequired, for: scope)
+        } else if anyNetworkSuccess {
+            try? await cacheStore.updateWorkspaceSSOStatus(scope: scope, status: .ok)
+            resolvedWorkspaces = Self.workspacesWithSSOStatus(resolvedWorkspaces, status: .ok, for: scope)
         }
 
         if anyNetworkSuccess {
@@ -172,11 +191,11 @@ extension WorkspaceCoordinator {
         let hasCachedItems = !(preloadedSnapshot?.items.isEmpty ?? true)
         if !anyHealthy && !hasCachedItems {
             if let primaryError = fatalFailures.first {
-                let (display, retry) = Self.mapFatalFailure(primaryError)
+                let (display, retry) = Self.mapFatalFailure(primaryError, scope: scope)
                 hasActiveCopilotSessionInScope = false
                 state = WorkspaceCoreState(
                     activeScope: scope,
-                    workspaces: state.workspaces,
+                    workspaces: resolvedWorkspaces,
                     loadState: .failure(display, previous: nil, retry: retry)
                 )
                 await observer(state)
@@ -200,7 +219,7 @@ extension WorkspaceCoordinator {
         hasActiveCopilotSessionInScope = updated.hasActiveCopilotSession
         state = WorkspaceCoreState(
             activeScope: scope,
-            workspaces: state.workspaces,
+            workspaces: resolvedWorkspaces,
             loadState: updated.loadState,
             focusedDetail: currentFocusedDetail(for: updated.loadState)
         )
@@ -249,8 +268,13 @@ extension WorkspaceCoordinator {
             }
             resetSourceFailureCount(scope: scope, sourceKind: .graphQLWork)
             try? await cacheStore.clearSourceFailure(scope: scope, sourceKind: .graphQLWork, at: timestamp)
+            let hasSSOPartial = batch.partialErrors.contains {
+                if case .ssoRequired = $0 { return true }
+                return false
+            }
             if let partial = batch.partialErrors.first {
-                let (status, httpCode, msg, retryAt) = Self.describeFailure(partial, sourceName: "GraphQL work")
+                let (status, httpCode, msg, retryAt, actionURL) = Self.describeFailure(
+                    partial, sourceName: "GraphQL work", scope: scope)
                 try? await cacheStore.recordSourceFailure(
                     scope: scope,
                     sourceKind: .graphQLPartial,
@@ -258,6 +282,7 @@ extension WorkspaceCoordinator {
                     httpStatus: httpCode,
                     message: msg,
                     nextRetryAt: retryAt,
+                    actionURL: actionURL,
                     at: timestamp
                 )
                 await recordSyncFailureActivity(
@@ -271,7 +296,7 @@ extension WorkspaceCoordinator {
             } else {
                 try? await cacheStore.clearSourceFailure(scope: scope, sourceKind: .graphQLPartial, at: timestamp)
             }
-            return .succeeded
+            return .succeeded(hasSSOPartial: hasSSOPartial)
         } catch is CancellationError {
             return .skippedFresh
         } catch {
@@ -406,7 +431,7 @@ extension WorkspaceCoordinator {
                         )
                     )
                 }
-                return .succeeded
+                return .succeeded()
             }
         } catch is CancellationError {
             return .skippedFresh
@@ -459,7 +484,8 @@ extension WorkspaceCoordinator {
             return .failed(.network(code: -1, message: error.localizedDescription))
         }
 
-        let (status, httpCode, msg, serverRetryAt) = Self.describeFailure(apiError, sourceName: sourceName)
+        let (status, httpCode, msg, serverRetryAt, actionURL) = Self.describeFailure(
+            apiError, sourceName: sourceName, scope: scope)
         let retryAt = computeNextRetryDate(
             for: apiError,
             serverRetryAt: serverRetryAt,
@@ -474,6 +500,7 @@ extension WorkspaceCoordinator {
             httpStatus: httpCode,
             message: msg,
             nextRetryAt: retryAt,
+            actionURL: actionURL,
             at: timestamp
         )
         if Self.requiresExplicitSyncActivityEntry(apiError) {

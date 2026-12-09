@@ -1,6 +1,7 @@
 .PHONY: build test features ui-smoke check-fixtures format format-check lint run clean ci-local \
         macos-build macos-test macos-features macos-ui-smoke macos-check-fixtures \
-        macos-format macos-format-check macos-lint macos-run macos-clean
+        macos-format macos-format-check macos-lint macos-run macos-clean \
+        website-dev website-lint
 
 # Convenience aliases (defaulting to the macOS app)
 build: macos-build
@@ -43,8 +44,15 @@ macos-run:
 macos-clean:
 	swift package --package-path macos clean
 
+# Static website targets
+website-dev:
+	python3 -m http.server 8000 --directory website
+
+website-lint:
+	./website/scripts/lint.sh
+
 # Repository-wide gates
-lint: macos-lint
+lint: macos-lint website-lint
 	gh actions-lock --verify
 
 ci-local: lint macos-build macos-test macos-ui-smoke

@@ -1,7 +1,7 @@
 # Static Website & Lightning-Talk Slideshow — Living Specification
 
-> **Status:** Living Spec · v2
-> **Scope:** Static HTML/CSS/JS slideshow website in `website/`, with Node-based tooling and Prettier, showcasing Right Meow's features in a 5-minute lightning-talk format (10 slides × 30 seconds), plus monorepo CI/CD and GitHub Pages deployment contracts
+> **Status:** Living Spec · v3
+> **Scope:** Zero-dependency static HTML/CSS/JS slideshow website in `website/` showcasing Right Meow's features in a 5-minute lightning-talk format (10 slides × 30 seconds), plus monorepo CI/CD and GitHub Pages deployment contracts
 > **Related:** [monorepo.md](./monorepo.md) · [design.md](./design.md) · [ui.md](./ui.md) · [ci-cd.md](./ci-cd.md)
 
 ---
@@ -11,7 +11,7 @@
 The Right Meow website serves dual duty as both the **project landing page** and a **5-minute lightning-talk slide deck** (strictly capped at **10 slides**, paced at **30 seconds per slide**).
 
 ### Non-Negotiable Principles
-1. **Static output, lightweight tooling:** Ships static HTML, CSS, and vanilla ES-module JavaScript with no server runtime or external CDN requests (no third-party fonts, scripts, or trackers). Node dependencies and build tools are allowed inside `website/`; use a lightweight static site generator (SSG) if it meaningfully simplifies authoring or reuse, without introducing an unnecessary client-side framework. Prettier is required for source formatting. The built site works online or offline from a static host or local file server.
+1. **Pure static HTML, CSS, and vanilla ES-module JavaScript:** Zero frameworks, zero bundlers, zero npm packages / `node_modules`, and zero external CDN requests (no third-party fonts, scripts, or trackers). Opens instantaneously online or offline from a static host or local file server.
 2. **Strict 10-slide / 5-minute budget:** The deck contains **at most 10 slides**, each designed to be read and spoken in **30 seconds** (~60–75 spoken words, scannable from the back of a room).
 3. **Faithful to Right Meow's macOS craft:** Mirrors the native macOS aesthetic from [design.md](./design.md) and [ui.md](./ui.md) — system typography (`SF Pro` / `SF Mono`), crisp window chrome mockups built in pure HTML/CSS, light and dark mode support, snappy transitions, and `prefers-reduced-motion` compliance.
 4. **Monorepo isolation:** Lives entirely inside `website/` per [monorepo.md](./monorepo.md), validates on `ubuntu-latest` in CI, and deploys to GitHub Pages without touching macOS builds or GitHub Releases.
@@ -22,29 +22,19 @@ The Right Meow website serves dual duty as both the **project landing page** and
 
 ```text
 website/
-├── package.json            # Project-local tooling; dev, build, lint, format, format:check scripts
-├── package-lock.json       # Committed dependency lockfile; reproducible installs with npm ci
-├── .prettierrc.json        # Prettier formatting rules
-├── .prettierignore         # Excludes generated output, dependencies, and lockfile
-├── .gitignore             # node_modules/, dist/, and any tool-specific caches
-├── src/
-│   ├── index.html          # Semantic deck source (or equivalent lightweight SSG templates)
-│   ├── styles/
-│   │   ├── tokens.css      # Light/dark macOS color tokens, typography scale, spacing & motion vars
-│   │   ├── deck.css        # Viewport stage, transitions, progress bar, HUD, responsive & print rules
-│   │   └── visuals.css     # Pure HTML/CSS Right Meow window mockups
-│   ├── scripts/
-│   │   ├── deck.js         # Navigation, hash routing, overview, fullscreen, notes, clipboard
-│   │   └── timer.js        # 30 s/slide + 5:00 pacing timer & optional Ignite auto-advance
-│   └── assets/
-│       ├── favicon.svg     # `/\_/\` cat mark icon
-│       └── og-card.svg     # Social preview / metadata graphic
+├── index.html              # Semantic 10-slide deck, navigation chrome, timer HUD, overview modal
+├── styles/
+│   ├── tokens.css          # Light/dark macOS color tokens, typography scale, spacing & motion vars
+│   ├── deck.css            # Viewport slide stage, transitions, progress bar, HUD, responsive & print rules
+│   └── visuals.css         # Pure HTML/CSS Right Meow window mockups (Focus Card, Streams, Activity Log, keycaps)
 ├── scripts/
-│   └── lint.sh             # Self-resolving entry point for formatting, build, and output validation
-└── dist/                   # Generated deployable static site; ignored by Git
+│   ├── deck.js             # Keyboard/touch/button navigation, hash routing, overview grid, fullscreen, notes, copy-to-clipboard
+│   ├── timer.js            # 30 s/slide + 5:00 talk pacing timer & optional Ignite-style auto-advance
+│   └── lint.sh             # Self-resolving CI & local validator (slide count <= 10, ARIA, asset/link checks, zero CDN URLs, JS syntax)
+└── assets/
+    ├── favicon.svg         # `/\_/\` cat mark icon
+    └── og-card.svg         # Social preview / metadata graphic
 ```
-
-Source layout may adapt to the selected SSG, if any; `website/dist/` remains the deployment contract. Keep all manifests, dependencies (`node_modules/`), and tool configuration inside `website/`, not at the repository root.
 
 ---
 
@@ -68,11 +58,11 @@ Every slide occupies one full viewport (`16:9` centered stage with fluid scaling
 ### Slide Content Guardrails
 - **Word budget:** Target `≤ 45` visible body words per slide (excluding code/UI mockup labels) so slides support a 30-second spoken track instead of becoming a wall of text.
 - **One primary focal visual per slide:** Avoid multi-column text grids; pair concise headline + ≤ 3 short points with a single crisp CSS visual.
-- **No screenshots required:** All UI illustrations are semantic HTML/CSS components in `src/styles/visuals.css` so they stay razor-sharp at 4K projector resolution, adapt automatically to light/dark mode, and weigh a few kilobytes.
+- **No screenshots required:** All UI illustrations are semantic HTML/CSS components in `styles/visuals.css` so they stay razor-sharp at 4K projector resolution, adapt automatically to light/dark mode, and weigh a few kilobytes.
 
 ---
 
-## 4. Interactive Presentation & Pacing Engine (`src/scripts/`)
+## 4. Interactive Presentation & Pacing Engine (`scripts/`)
 
 ### 4.1 Slide Navigation (`deck.js`)
 | Input | Action |
@@ -110,7 +100,7 @@ Designed specifically for a **5-minute (300 s) lightning talk at 30 s/slide**:
 
 ## 5. Visual Design, Responsive Layout & Accessibility
 
-### 5.1 Design Tokens (`src/styles/tokens.css`)
+### 5.1 Design Tokens (`styles/tokens.css`)
 - **Typography:**
   - Display & body: `-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif`
   - Monospace (shortcuts, CLI, timers, badges): `"SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace`
@@ -138,48 +128,36 @@ Per [monorepo.md](./monorepo.md):
 ### 6.1 Root `Makefile` Targets
 ```makefile
 website-dev:
-	npm --prefix website run dev
-
-website-build:
-	npm --prefix website run build
+	python3 -m http.server 8000 --directory website
 
 website-lint:
 	./website/scripts/lint.sh
-
-website-format:
-	npm --prefix website run format
 ```
-Install website dependencies with `npm --prefix website ci` before running these targets. Root `lint` appends `website-lint`; macOS-only targets do not require Node or website dependencies.
+Root `lint` appends `website-lint` (zero-install bash/python/node check).
 
-### 6.2 Tooling & Validation (`website/package.json`, `website/scripts/lint.sh`)
-- **Package scripts:** `dev` serves the site locally; `build` generates a complete static site in `dist/`; `format` runs `prettier --write .`; `format:check` runs `prettier --check .`; `lint` runs the validation entry point below.
-- **Formatting:** Pin Prettier through the manifest and lockfile. Check authored HTML/templates, CSS, JavaScript, JSON, and any project documentation; ignore `dist/`, `node_modules/`, tool caches, and the generated lockfile. If an SSG uses a template syntax Prettier does not support natively, include its compatible formatter plugin.
-- **Dependencies:** Commit `package-lock.json`, ignore `node_modules/` and generated output, and register the npm ecosystem at `/website` in `.github/dependabot.yml`.
-
-Self-resolving script (`WEBSITE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"`) running on both macOS and `ubuntu-latest` after `npm ci`:
-1. **Formatting & build:** Runs `format:check` and `build` from the website root, failing on formatting or build errors before validating the generated site.
-2. **Slide count guard:** Asserts `1 <= slide_count <= 10` (`data-slide` sections in `website/dist/index.html`) and sequential IDs `slide-1` … `slide-N`.
-3. **HTML & ARIA sanity:** Verifies `<!DOCTYPE html>`, `<title>`, `<main>`, every slide has `aria-roledescription="slide"` and an `aria-label`, and every local `href`/`src` asset reference resolves within `website/dist/`, including the configured GitHub Pages base path.
-4. **Zero external runtime dependencies:** Checks generated HTML, CSS, and JavaScript for external scripts, stylesheets, fonts, imports, and trackers (external `<a href="https://github.com/...">` links are allowed). Build-time npm dependencies are permitted but must not require a runtime CDN.
-5. **JavaScript syntax check:** Runs `node --check` on each generated JavaScript file; Node is a required website development and CI tool.
+### 6.2 Validation Script (`website/scripts/lint.sh`)
+Self-resolving script (`WEBSITE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"`) running on both macOS and `ubuntu-latest` with zero npm installs:
+1. **Slide count guard:** Asserts `1 <= slide_count <= 10` (`data-slide` sections in `website/index.html`) and sequential IDs `slide-1` … `slide-N`.
+2. **HTML & ARIA sanity:** Verifies `<!DOCTYPE html>`, `<title>`, `<main>`, every slide has `aria-roledescription="slide"` and an `aria-label`, and every local `href`/`src` asset reference resolves to an existing file under `website/`.
+3. **Zero external runtime dependencies:** Fails if `index.html`, `styles/*.css`, or `scripts/*.js` reference external scripts, stylesheets, fonts, imports, or CDN trackers (external `<a href="https://github.com/...">` links are allowed).
+4. **JavaScript syntax check:** Runs `node --check website/scripts/*.js` when `node` is available (always available on `ubuntu-latest` CI runners).
 
 ### 6.3 CI Integration (`.github/workflows/ci.yml`)
 - Extend the existing `changes` job to also emit `website` (`true` on `push`/`merge_group`, or on `pull_request` when any changed file matches `^(website/|\.github/workflows/(ci|website)\.yml$)`).
-- Add a `website-ci` job on `ubuntu-latest` (`permissions: { contents: read }`, `if: ${{ needs.changes.outputs.website == 'true' }}`) that sets up a supported Node LTS version, installs dependencies with `npm --prefix website ci`, and runs `./website/scripts/lint.sh`. Key npm caching on `website/package-lock.json`.
+- Add a `website-ci` job on `ubuntu-latest` (`permissions: { contents: read }`, `if: ${{ needs.changes.outputs.website == 'true' }}`) running `./website/scripts/lint.sh`.
 - Add `website-ci` to `ci-required.needs`.
 
 ### 6.4 Deployment (`.github/workflows/website.yml`)
 - Triggered on `push` to `main` with `paths: ['website/**', '.github/workflows/website.yml']` and `workflow_dispatch`.
 - Top-level `permissions: { contents: read }`; deploy job declares only `pages: write` and `id-token: write` with `concurrency: { group: deploy-website, cancel-in-progress: false }`.
-- Sets up the same Node LTS version as CI, runs `npm --prefix website ci`, and validates/builds via `./website/scripts/lint.sh` with asset URLs configured for the GitHub Pages base path.
-- Uses locked `actions/setup-node`, `actions/configure-pages`, `actions/upload-pages-artifact` (`path: website/dist`), and `actions/deploy-pages` (all pinned in `.github/workflows/actions.lock`).
+- Validates via `./website/scripts/lint.sh`, stages only the deployable static assets (`index.html`, `styles/`, `scripts/*.js`, `assets/`), and publishes via locked `actions/configure-pages`, `actions/upload-pages-artifact`, and `actions/deploy-pages` (all pinned in `.github/workflows/actions.lock`).
 - Never creates GitHub Releases or tags so macOS Homebrew Cask `livecheck` remains unaffected.
 
 ---
 
 ## 7. Verification Standards
 
-1. **Automated (`./website/scripts/lint.sh`, after `npm --prefix website ci`):** Prettier check, successful static build, slide count `≤ 10`, valid HTML/ARIA landmarks, all generated asset paths resolve under the configured Pages base path, zero external runtime CDNs, valid JS syntax. Only `website/dist/` is deployed.
+1. **Automated (`./website/scripts/lint.sh`):** Slide count `≤ 10`, valid HTML/ARIA landmarks, all relative asset paths resolve, zero external runtime CDNs, valid JS syntax.
 2. **Interactive & timing verification:**
    - All 10 slides render cleanly at `1280×720` (projector), `1440×900` (laptop), and `390×844` (mobile) in both light and dark modes.
    - Keyboard navigation (`←`/`→`, `Space`, `1`–`0`, `G`, `N`, `T`, `P`, `Shift+A`, `L`, `Esc`) and `#slide-N` URL deep-linking work without console errors.
@@ -191,5 +169,6 @@ Self-resolving script (`WEBSITE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." &
 
 ## 8. Change Log
 
+- **v3 (2026-12-09):** Remove all npm/Node package dependencies (registry blocked in local environment); implement zero-dependency static HTML/CSS/vanilla ES-module JS directly in `website/` with pure-Python/bash validation and staged GitHub Pages deployment.
 - **v2 (2026-12-09):** Allow project-local Node dependencies and an optional lightweight SSG, require Prettier formatting, and define reproducible npm installs, generated-output validation, and deployment from `website/dist/`.
 - **v1 (2026-12-09):** Initial living specification defining the zero-dependency static HTML/CSS/JS slideshow website in `website/` (10-slide × 30 s lightning-talk deck, pacing timer & Ignite auto-advance, accessibility/print contracts, validation script, and GitHub Pages CI/CD integration).

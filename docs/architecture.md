@@ -22,6 +22,7 @@ This document is the architectural backbone of **Right Meow**. Every subsystem h
 | **[design.md](./design.md)** | `UI` (Product & UX) | Window geometry, keyboard shortcuts, 14 screens (ASCII wireframes), interaction rules, accessibility & microcopy |
 | **[testing.md](./testing.md)** | `Tests` & `Features` | Offline 3-tier test pyramid (`Swift Testing`, headless Cucumber `.feature` specs, lean `XCUITest` smoke) |
 | **[ci-cd.md](./ci-cd.md)** | `.github/workflows` | Least-privilege Actions, `gh-actions-lock`, `ci-required` gate, macOS `.app` packaging, Homebrew Cask distribution |
+| **[monorepo.md](./monorepo.md)** | Repository-wide | Monorepo topology (`macos/` & `website/` isolation, root `Casks/` invariant, path-aware CI, release/deploy boundaries) |
 
 ---
 

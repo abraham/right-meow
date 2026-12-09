@@ -1,34 +1,50 @@
-.PHONY: build test features ui-smoke check-fixtures format format-check lint run clean ci-local
+.PHONY: build test features ui-smoke check-fixtures format format-check lint run clean ci-local \
+        macos-build macos-test macos-features macos-ui-smoke macos-check-fixtures \
+        macos-format macos-format-check macos-lint macos-run macos-clean
 
-build:
-	swift build
+# Convenience aliases (defaulting to the macOS app)
+build: macos-build
+test: macos-test
+features: macos-features
+ui-smoke: macos-ui-smoke
+check-fixtures: macos-check-fixtures
+format: macos-format
+format-check: macos-format-check
+run: macos-run
+clean: macos-clean
 
-test:
-	./scripts/run-tests.sh
+# macOS app targets
+macos-build:
+	swift build --package-path macos
 
-features:
-	./scripts/run-tests.sh --filter FeatureTests
+macos-test:
+	./macos/scripts/run-tests.sh
 
-ui-smoke:
-	./scripts/run-ui-smoke.sh
+macos-features:
+	./macos/scripts/run-tests.sh --filter FeatureTests
 
-check-fixtures:
-	./scripts/check-fixtures-redacted.sh
+macos-ui-smoke:
+	./macos/scripts/run-ui-smoke.sh
 
-format:
-	./scripts/swift-lint.sh --fix
+macos-check-fixtures:
+	./macos/scripts/check-fixtures-redacted.sh
 
-format-check:
-	./scripts/swift-lint.sh
+macos-format:
+	./macos/scripts/swift-lint.sh --fix
 
-lint: format-check
+macos-format-check:
+	./macos/scripts/swift-lint.sh
+
+macos-lint: macos-format-check macos-check-fixtures
+
+macos-run:
+	swift run --package-path macos RightMeow
+
+macos-clean:
+	swift package --package-path macos clean
+
+# Repository-wide gates
+lint: macos-lint
 	gh actions-lock --verify
-	./scripts/check-fixtures-redacted.sh
 
-run:
-	swift run RightMeow
-
-clean:
-	swift package clean
-
-ci-local: lint build test ui-smoke
+ci-local: lint macos-build macos-test macos-ui-smoke

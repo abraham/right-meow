@@ -158,7 +158,8 @@ jobs:
   1. Merge `ci.yml` to `main` so the `ci-required` check registers.
   2. Configure the `main` branch ruleset to require **only** `ci-required` (source: GitHub Actions).
 - **Local workflow checks:** Run `actionlint`, `zizmor` (if installed), and `gh actions-lock --verify` before pushing workflow changes.
-- **Swift formatting:** `swift-lint` runs `./scripts/swift-lint.sh`, which calls the toolchain's bundled `swift format lint --strict` on `Sources`, `Tests`, and `Package.swift` using the repo's `.swift-format` (4-space indent, 120 columns). It runs on `macos-26` so CI uses the same swift-format as local Xcode builds. Fix violations locally with `make format` (`./scripts/swift-lint.sh --fix`).
+- **Swift formatting:** `swift-lint` runs `./macos/scripts/swift-lint.sh`, which calls the toolchain's bundled `swift format lint --strict` on `Sources`, `Tests`, and `Package.swift` under `macos/` using `macos/.swift-format` (4-space indent, 120 columns). It runs on `macos-26` so CI uses the same swift-format as local Xcode builds. Fix violations locally with `make format` (`./macos/scripts/swift-lint.sh --fix`).
+- **Path-aware monorepo gating:** `ci.yml` runs a lightweight `changes` job first (`git diff --name-only`) so macOS jobs (`swift-lint`, `build-and-test`) skip cleanly on non-macOS PRs while `ci-required` still reports on every PR (see [monorepo.md](./monorepo.md)).
 
 ---
 

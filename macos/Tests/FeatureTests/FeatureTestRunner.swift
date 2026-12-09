@@ -1,11 +1,11 @@
 import Foundation
 import Testing
 
-/// Discovers and executes all `.feature` files under `<repoRoot>/Features/`, exporting `build/cucumber-report.json`.
+/// Discovers and executes all `.feature` files under `<macosRoot>/Features/`, exporting `macos/build/cucumber-report.json`.
 @Suite("Cucumber Feature Specifications")
 struct FeatureTestRunner {
-    static func repositoryRootURL(from filePath: String = #filePath) -> URL {
-        // Tests/FeatureTests/FeatureTestRunner.swift -> 3 levels up = repo root
+    static func packageRootURL(from filePath: String = #filePath) -> URL {
+        // macos/Tests/FeatureTests/FeatureTestRunner.swift -> 3 levels up = macos/ package root
         URL(fileURLWithPath: filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -14,7 +14,7 @@ struct FeatureTestRunner {
 
     @Test("All Gherkin features in Features/ execute cleanly")
     func runAllFeatureFiles() async throws {
-        let rootURL = Self.repositoryRootURL()
+        let rootURL = Self.packageRootURL()
         let featuresDir = rootURL.appendingPathComponent("Features", isDirectory: true)
         let reportURL = rootURL.appendingPathComponent("build/cucumber-report.json")
 

@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+MACOS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$MACOS_ROOT"
+
 # 1. Fail if any real GitHub token, private key, or unredacted Bearer secret appears in Tests/ or Features/.
 TARGETS=()
 [[ -d Tests ]] && TARGETS+=(Tests)

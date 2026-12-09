@@ -20,6 +20,7 @@ jobs:
       contents: read
     outputs:
       macos: ${{ steps.filter.outputs.macos }}
+      website: ${{ steps.filter.outputs.website }}
     steps:
       - name: Check out repository
         if: ${{ github.event_name == 'pull_request' }}
@@ -36,6 +37,7 @@ jobs:
         run: |
           if [[ "$EVENT_NAME" != "pull_request" ]]; then
             echo "macos=true" >> "$GITHUB_OUTPUT"
+            echo "website=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -45,8 +47,14 @@ jobs:
             else
               echo "macos=false" >> "$GITHUB_OUTPUT"
             fi
+            if printf '%s\n' "$CHANGED" | grep -Eq '^(website/|\.github/workflows/(ci|website)\.yml$)'; then
+              echo "website=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "website=false" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "macos=true" >> "$GITHUB_OUTPUT"
+            echo "website=true" >> "$GITHUB_OUTPUT"
           fi
 
   lint:
@@ -118,9 +126,22 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  website-ci:
+    needs: [changes]
+    if: ${{ needs.changes.outputs.website == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate static website
+        run: ./website/scripts/lint.sh
+
   ci-required:
     if: ${{ always() && !cancelled() }}
-    needs: [changes, lint, swift-lint, build-and-test]
+    needs: [changes, lint, swift-lint, build-and-test, website-ci]
     runs-on: ubuntu-latest
     permissions: {}
     steps:

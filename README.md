@@ -51,6 +51,7 @@ Right Meow fetches your issues, pull requests, review requests, mentions, notifi
 Right Meow is structured as a monorepo (see [Monorepo Architecture](./docs/monorepo.md)):
 
 - `macos/` — Native macOS SwiftPM app (`Package.swift`, `Sources/`, `Tests/`, `Features/`, `scripts/`). Open `macos/Package.swift` directly in Xcode.
+- `website/` — Zero-dependency static HTML/CSS/JS lightning-talk slideshow website (`index.html`, `styles/`, `scripts/`, `assets/`).
 - `Casks/` — Homebrew Cask formula (kept at repository root for `brew tap`).
 - `docs/` — Living engineering and product specifications.
 
@@ -69,8 +70,10 @@ Common commands (from the repository root):
 make build      # Build all macOS SwiftPM targets
 make test       # Run unit and Cucumber feature tests
 make ui-smoke   # Run the macOS UI smoke suite
-make format     # Format Swift sources with swift-format
-make lint       # Run formatting, actions lockfile, and fixture checks
+make format       # Format Swift sources with swift-format
+make website-dev  # Serve the static website locally at http://127.0.0.1:8000
+make website-lint # Validate the static website HTML/ARIA/assets/JS
+make lint         # Run formatting, website lint, actions lockfile, and fixture checks
 ```
 
 ## Documentation

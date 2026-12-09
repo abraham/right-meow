@@ -1,0 +1,1068 @@
+/* Shared macOS window chrome */
+.mac-window {
+  width: 100%;
+  max-width: 540px;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-window);
+  background: var(--surface);
+  box-shadow: var(--shadow-window);
+}
+
+.mac-toolbar {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-raised);
+}
+
+.toolbar-left,
+.toolbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.traffic-lights {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 4px;
+}
+
+.traffic-lights i {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ff5f57;
+}
+
+.traffic-lights i:nth-child(2) {
+  background: #febc2e;
+}
+
+.traffic-lights i:nth-child(3) {
+  background: #28c840;
+}
+
+.toolbar-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.toolbar-pill-muted {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.toolbar-icon {
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.toolbar-icon.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.mac-title {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.status-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.dot-success {
+  background: var(--success);
+}
+
+.dot-warning {
+  background: var(--warning);
+}
+
+.dot-blocker {
+  background: var(--blocker);
+}
+
+.dot-accent {
+  background: var(--accent);
+}
+
+/* Shared badges */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: var(--radius-badge);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.badge-accent {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.badge-success {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.badge-warning {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.badge-blocker {
+  background: var(--blocker-soft);
+  color: var(--blocker);
+}
+
+.badge-neutral {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text-secondary);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.diff-add {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.diff-del {
+  color: var(--blocker);
+  font-weight: 600;
+}
+
+/* Slide 1: Hero window + /\_/\ cat mark */
+.hero-stack {
+  position: relative;
+  display: flex;
+  width: 100%;
+  max-width: 540px;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.cat-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.cat-mark-label {
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hero-stage-body {
+  padding: 20px;
+  background: var(--canvas);
+}
+
+.focus-card-mock {
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgb(20 20 40 / 5%);
+}
+
+.card-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.focus-card-mock h3 {
+  margin-bottom: 6px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+}
+
+.card-subline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.card-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.card-action-bar span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.next-up-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.next-up-strip strong {
+  color: var(--text);
+}
+
+/* Slide 2: Focus stage */
+.stage-column-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Slide 3: 3-step Prioritization Pipeline */
+.pipeline-wrap {
+  display: flex;
+  width: 100%;
+  max-width: 560px;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pipeline-row {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: 8px;
+}
+
+.pipeline-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 12px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-raised);
+}
+
+.pipeline-card .badge {
+  align-self: flex-start;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.pipeline-card.is-featured {
+  border-color: var(--accent-border);
+  background: color-mix(in srgb, var(--accent-soft) 50%, var(--surface));
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.pipeline-step-num {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.pipeline-card h3 {
+  margin-bottom: 4px;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.pipeline-card p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.pipeline-arrow {
+  display: grid;
+  place-items: center;
+  color: var(--text-tertiary);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.signal-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface-raised);
+  font-size: 12px;
+}
+
+.signal-bar-title {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.signal-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Slide 4: Interactive keycap row & action preview */
+.action-body {
+  padding: 18px;
+  background: var(--surface);
+}
+
+.action-pr-header {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.action-pr-header h3 {
+  margin: 6px 0 4px;
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.action-pr-header p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.keycap-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.keycap-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 550;
+  text-align: left;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+
+.keycap-btn:hover,
+.keycap-btn[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.action-preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  font-size: 12.5px;
+}
+
+.action-preview-text {
+  color: var(--text);
+  font-weight: 550;
+}
+
+.submit-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.submit-chip kbd {
+  min-width: 0;
+  height: auto;
+  padding: 2px 4px;
+  border: 0;
+  background: rgb(255 255 255 / 20%);
+  box-shadow: none;
+  color: #ffffff;
+  font-size: 10.5px;
+}
+
+/* Slide 5: Workspaces + Snooze side-by-side popovers */
+.popover-pair {
+  display: grid;
+  width: 100%;
+  max-width: 550px;
+  grid-template-columns: 1fr 1.05fr;
+  align-items: start;
+  gap: 16px;
+}
+
+.mac-popover {
+  padding: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 13px;
+  background: var(--surface);
+  box-shadow: var(--shadow-popover);
+}
+
+.popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 9px;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+
+.menu-row.is-selected {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.menu-row small {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 450;
+}
+
+.menu-avatar {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--surface-muted);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.menu-avatar.is-accent {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.menu-row-end {
+  margin-left: auto;
+  font-size: 11.5px;
+}
+
+.menu-divider {
+  height: 1px;
+  margin: 8px 0;
+  background: var(--line);
+}
+
+.popover-footnote {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.snooze-offset {
+  margin-top: 24px;
+}
+
+/* Slide 6: Copilot Cloud Agent sheet + badge */
+.copilot-stack {
+  display: flex;
+  width: 100%;
+  max-width: 500px;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sheet-body {
+  padding: 18px;
+  background: var(--surface);
+}
+
+.sheet-body h3 {
+  margin: 4px 0 14px;
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.picker-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.picker-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.picker-field.is-full {
+  grid-column: 1 / -1;
+}
+
+.picker-label {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.picker-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.sheet-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.copilot-waiting-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--accent-border);
+  border-radius: 12px;
+  background: var(--accent-soft);
+  box-shadow: var(--shadow-window);
+}
+
+.copilot-waiting-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 15px;
+}
+
+.copilot-waiting-card strong {
+  display: block;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.copilot-waiting-card small {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+/* Slide 7: Event Streams SSE */
+.stream-list {
+  padding: 14px 16px;
+  background: var(--surface);
+}
+
+.stream-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.stream-item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.stream-badge {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  place-items: center;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.stream-item strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.stream-item small {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+.stream-item time {
+  margin-left: auto;
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.stream-lifecycle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+/* Slide 8: Partial outages + Activity Log drawer */
+.split-window-body {
+  display: grid;
+  grid-template-columns: 1.25fr 0.95fr;
+  background: var(--canvas);
+}
+
+.split-focus-pane {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.warning-strip {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 11px;
+  border: 1px solid color-mix(in srgb, var(--warning) 35%, var(--line));
+  border-radius: 10px;
+  background: var(--warning-soft);
+}
+
+.warning-strip strong {
+  display: block;
+  color: var(--warning);
+  font-size: 12px;
+}
+
+.warning-strip small {
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.cached-mini-card {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.cached-mini-card h4 {
+  margin: 6px 0 4px;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.cached-mini-card p {
+  margin: 0 0 8px;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+.split-log-drawer {
+  padding: 12px;
+  border-left: 1px solid var(--line);
+  background: var(--surface-raised);
+}
+
+.log-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.log-row {
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+
+.log-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-tertiary);
+}
+
+.log-row strong {
+  display: block;
+  margin: 2px 0;
+  font-size: 11.5px;
+}
+
+.log-row small {
+  color: var(--text-secondary);
+  font-size: 10.5px;
+}
+
+/* Slide 9: Two-lane Swift 6 Concurrency + Keychain */
+.lanes-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  background: var(--surface);
+}
+
+.lane-card {
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface-raised);
+}
+
+.lane-card.is-main {
+  border-color: var(--accent-border);
+  background: color-mix(in srgb, var(--accent-soft) 40%, var(--surface));
+}
+
+.lane-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lane-top strong {
+  font-size: 13.5px;
+}
+
+.lane-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.keychain-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--success) 32%, var(--line));
+  border-radius: 11px;
+  background: var(--success-soft);
+}
+
+.keychain-bar strong {
+  display: block;
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.keychain-bar small {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+/* Slide 10: Terminal Homebrew Cask Install */
+.install-stack {
+  display: flex;
+  width: 100%;
+  max-width: 520px;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.terminal-body {
+  padding: 20px;
+  background: var(--surface-raised);
+}
+
+.terminal-code {
+  margin: 0 0 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: clamp(12px, 1.15vw, 13.5px);
+  line-height: 1.7;
+  overflow-x: auto;
+}
+
+.terminal-code .prompt {
+  color: var(--success);
+  user-select: none;
+}
+
+.terminal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.copy-button {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.copy-button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.copy-button.is-copied {
+  border-color: var(--success);
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.terminal-note {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.final-footer-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.final-cat-ascii {
+  margin: 0;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.restart-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.restart-button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.cta-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* Responsive adjustments for visual mockups */
+@media (max-width: 899px) {
+  .pipeline-row {
+    grid-template-columns: 1fr;
+  }
+
+  .pipeline-arrow {
+    transform: rotate(90deg);
+  }
+
+  .keycap-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .popover-pair {
+    grid-template-columns: 1fr;
+  }
+
+  .snooze-offset {
+    margin-top: 0;
+  }
+
+  .split-window-body {
+    grid-template-columns: 1fr;
+  }
+
+  .split-log-drawer {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .picker-grid {
+    grid-template-columns: 1fr;
+  }
+}

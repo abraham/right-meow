@@ -88,6 +88,7 @@ Subsystem specifications live in [docs/](./docs/):
 - [Testing](./docs/testing.md)
 - [CI/CD & Releases](./docs/ci-cd.md)
 - [Monorepo Architecture](./docs/monorepo.md)
+- [Static Website & Slideshow](./docs/website.md)
 
 ## License
 

@@ -19,6 +19,18 @@
       "target": "RightMeow",
       "configuration": "release",
       "preLaunchTask": "swift: Build Release RightMeow"
+    },
+    {
+      "type": "node-terminal",
+      "request": "launch",
+      "name": "Website Dev Server",
+      "command": "make website-dev",
+      "cwd": "${workspaceFolder}",
+      "serverReadyAction": {
+        "pattern": "Serving HTTP on .+ port ([0-9]+)",
+        "uriFormat": "http://127.0.0.1:%s",
+        "action": "openExternally"
+      }
     }
   ]
 }

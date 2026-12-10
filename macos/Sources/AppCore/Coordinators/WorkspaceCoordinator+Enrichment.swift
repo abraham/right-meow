@@ -141,6 +141,7 @@ extension WorkspaceCoordinator {
             headRefName: prDetails?.headRefName,
             baseRefName: prDetails?.baseRefName,
             failingCheckNames: prDetails?.failingChecks.map(\.name) ?? [],
+            mergeableState: prDetails?.mergeableState,
             latestCommentAuthor: latestComment?.authorLogin,
             latestCommentBody: latestComment?.body,
             latestCommentUpdatedAt: latestComment?.updatedAt,

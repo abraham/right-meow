@@ -95,6 +95,7 @@ package struct DisplaySnapshotMapper: Sendable {
             headRefName: detail.headRefName,
             baseRefName: detail.baseRefName,
             failingCheckNames: detail.failingCheckNames,
+            mergeableState: detail.mergeableState,
             latestCommentAuthor: detail.latestCommentAuthor,
             latestCommentBody: detail.latestCommentBody,
             latestCommentUpdatedAt: detail.latestCommentUpdatedAt,

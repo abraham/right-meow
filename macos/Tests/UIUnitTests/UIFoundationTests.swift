@@ -432,4 +432,46 @@ struct UIFoundationTests {
         }.value
         #expect(queue.focusedCard?.canMerge == expected)
     }
+
+    @Test(
+        "Focused PR's REST merge state decides Merge when the work search left it unresolved or stale",
+        arguments: [
+            (SignalAvailability<MergeableState>.unknown(reason: "merge_state_unresolved"), MergeableState.clean, true),
+            (SignalAvailability<MergeableState>.known(.clean), MergeableState.blocked, false),
+        ]
+    )
+    func canMergePrefersFocusedRESTMergeState(
+        searchState: SignalAvailability<MergeableState>, restState: MergeableState, expected: Bool
+    ) async {
+        let item = TaskItem(
+            canonicalID: TaskCanonicalID("pr:acme-org/payments#418"),
+            repoOwner: "acme-org",
+            repoName: "payments",
+            kind: .pullRequest,
+            number: 418,
+            title: "Fix race",
+            url: URL(string: "https://github.com/acme-org/payments/pull/418")!,
+            authorLogin: "sara",
+            sources: [.reviewRequestedDirectly],
+            isOpen: true,
+            updatedAt: now,
+            prHealth: PRHealth(
+                isDraft: false,
+                mergeableState: searchState,
+                checksState: .known(.passing),
+                reviewDecision: .known(.approved),
+                hasUnresolvedReviewThreads: .known(false)
+            )
+        )
+        let queue = await Task.detached {
+            self.builder.buildFocusQueue(
+                scope: .organization(login: "acme-org"),
+                rankedTasks: [RankedTask(item: item, deterministicScore: 100)],
+                snoozedCount: 0,
+                focusedDetail: FocusedTaskDetailInput(mergeableState: .known(restState)),
+                now: self.now
+            )
+        }.value
+        #expect(queue.focusedCard?.canMerge == expected)
+    }
 }

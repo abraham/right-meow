@@ -17,6 +17,8 @@ package struct FocusedTaskDetailCore: Equatable, Sendable {
     package let headRefName: String?
     package let baseRefName: String?
     package let failingCheckNames: [String]
+    /// Fresh REST merge state for the focused PR (work searches leave most PRs unresolved).
+    package let mergeableState: SignalAvailability<MergeableState>?
     package let latestCommentAuthor: String?
     package let latestCommentBody: String?
     package let latestCommentUpdatedAt: Date?
@@ -32,6 +34,7 @@ package struct FocusedTaskDetailCore: Equatable, Sendable {
         headRefName: String? = nil,
         baseRefName: String? = nil,
         failingCheckNames: [String] = [],
+        mergeableState: SignalAvailability<MergeableState>? = nil,
         latestCommentAuthor: String? = nil,
         latestCommentBody: String? = nil,
         latestCommentUpdatedAt: Date? = nil,
@@ -46,6 +49,7 @@ package struct FocusedTaskDetailCore: Equatable, Sendable {
         self.headRefName = headRefName
         self.baseRefName = baseRefName
         self.failingCheckNames = failingCheckNames
+        self.mergeableState = mergeableState
         self.latestCommentAuthor = latestCommentAuthor
         self.latestCommentBody = latestCommentBody
         self.latestCommentUpdatedAt = latestCommentUpdatedAt

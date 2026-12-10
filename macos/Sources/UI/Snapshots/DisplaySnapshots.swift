@@ -57,6 +57,7 @@ package struct FocusedTaskDetailInput: Equatable, Sendable {
     package let headRefName: String?
     package let baseRefName: String?
     package let failingCheckNames: [String]
+    package let mergeableState: SignalAvailability<MergeableState>?
     package let latestCommentAuthor: String?
     package let latestCommentBody: String?
     package let latestCommentUpdatedAt: Date?
@@ -71,6 +72,7 @@ package struct FocusedTaskDetailInput: Equatable, Sendable {
         headRefName: String? = nil,
         baseRefName: String? = nil,
         failingCheckNames: [String] = [],
+        mergeableState: SignalAvailability<MergeableState>? = nil,
         latestCommentAuthor: String? = nil,
         latestCommentBody: String? = nil,
         latestCommentUpdatedAt: Date? = nil,
@@ -84,6 +86,7 @@ package struct FocusedTaskDetailInput: Equatable, Sendable {
         self.headRefName = headRefName
         self.baseRefName = baseRefName
         self.failingCheckNames = failingCheckNames
+        self.mergeableState = mergeableState
         self.latestCommentAuthor = latestCommentAuthor
         self.latestCommentBody = latestCommentBody
         self.latestCommentUpdatedAt = latestCommentUpdatedAt
@@ -610,6 +613,16 @@ package struct DisplaySnapshotBuilder: Sendable {
         return AttributedString(clipped)
     }
 
+    /// Prefers the focused PR's fresh REST merge state: work searches leave `mergeStateStatus` unresolved for most PRs.
+    static func effectiveMergeableState(item: TaskItem, detail: FocusedTaskDetailInput?)
+        -> SignalAvailability<MergeableState>?
+    {
+        if let detailState = detail?.mergeableState, case .known = detailState {
+            return detailState
+        }
+        return item.prHealth?.mergeableState
+    }
+
     private func buildCard(
         from ranked: RankedTask,
         detail: FocusedTaskDetailInput?,
@@ -748,7 +761,7 @@ package struct DisplaySnapshotBuilder: Sendable {
             isOpen: item.isOpen,
             isDraft: item.prHealth?.isDraft ?? false,
             canMerge: item.kind == .pullRequest && item.isOpen && item.prHealth?.isDraft == false
-                && item.prHealth?.mergeableState == .known(.clean),
+                && Self.effectiveMergeableState(item: item, detail: detail) == .known(.clean),
             workflowsAwaitingApprovalCount: item.kind == .pullRequest && item.isOpen
                 ? (item.prHealth?.workflowsAwaitingApprovalCount ?? 0) : 0,
             relativeUpdatedText: relativeTime,

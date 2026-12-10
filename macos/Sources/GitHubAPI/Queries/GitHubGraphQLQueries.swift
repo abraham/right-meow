@@ -25,8 +25,11 @@ enum GitHubGraphQLQueries {
             """
     }
 
-    private static func pullRequestWorkSelection(includeProjectStatus: Bool) -> String {
+    /// `mergeStateStatus` makes GitHub evaluate branch protection per PR (~0.4 s each on large repos), so work searches
+    /// omit it and resolve it afterwards only for merge-ready candidates (`pullRequestMergeStates`).
+    private static func pullRequestWorkSelection(includeProjectStatus: Bool, includeMergeStateStatus: Bool) -> String {
         """
+            id
             number
             title
             url
@@ -37,8 +40,7 @@ enum GitHubGraphQLQueries {
             deletions
             repository { name isArchived owner { login } viewerPermission }
             author { login __typename avatarUrl(size: 64) }
-            mergeable
-            mergeStateStatus
+            mergeable\(includeMergeStateStatus ? "\n    mergeStateStatus" : "")
             reviewDecision
             reviewRequests(first: 20) {
               nodes {
@@ -95,7 +97,7 @@ enum GitHubGraphQLQueries {
         fragment WorkNodeFields on SearchResultItem {
           __typename
           ... on PullRequest {
-        \(pullRequestWorkSelection(includeProjectStatus: includeProjectStatus))
+        \(pullRequestWorkSelection(includeProjectStatus: includeProjectStatus, includeMergeStateStatus: false))
           }
           ... on Issue {
             number
@@ -128,16 +130,34 @@ enum GitHubGraphQLQueries {
           repository(owner: $owner, name: $name) {
             pullRequest(number: \(number)) {
               __typename
-        \(pullRequestWorkSelection(includeProjectStatus: includeProjectStatus))
+        \(pullRequestWorkSelection(includeProjectStatus: includeProjectStatus, includeMergeStateStatus: true))
             }
           }
         }
         """
     }
 
-    /// Nodes per work-search page. Cost grows with nodes × fragment size; 25 keeps each request a few seconds under
-    /// GitHub's 10 s GraphQL timeout.
-    static let workSearchPageSize = 25
+    /// Nodes per work-search page. PR nodes are expensive on large repos (checks, reviews, mergeability): 25 PRs in a
+    /// large org measured 10–11 s (HTTP 502/504 past GitHub's 10 s GraphQL timeout); 10 measured 4–6 s.
+    static let workSearchPageSize = 10
+
+    /// PR IDs per `pullRequestMergeStates` request; `mergeStateStatus` costs ~0.5 s per PR on large repos (10 measured
+    /// 5.3 s). Few PRs qualify (2 of 21 in a large org), so small batches cost little.
+    static let mergeStateBatchSize = 5
+
+    /// Resolves `mergeStateStatus` for specific PRs. IDs are interpolated because request variables are string-typed;
+    /// callers must pass only GitHub node IDs (`[A-Za-z0-9_-]`).
+    static func pullRequestMergeStates(ids: [String]) -> String {
+        let idList = ids.map { "\"\($0)\"" }.joined(separator: ", ")
+        return """
+            query PullRequestMergeStates {
+              rateLimit { cost remaining resetAt }
+              nodes(ids: [\(idList)]) {
+                ... on PullRequest { id mergeStateStatus }
+              }
+            }
+            """
+    }
 
     /// One page of one work search, under the given alias so a single response DTO decodes every search.
     static func workSearchPage(alias: String, includeProjectStatus: Bool) -> String {

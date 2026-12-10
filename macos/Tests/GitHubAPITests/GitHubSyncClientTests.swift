@@ -1671,4 +1671,55 @@ struct GitHubSyncClientTests {
             )
         }
     }
+
+    @Test("Work searches omit mergeStateStatus and resolve it only for merge-ready PRs in a follow-up query")
+    func mergeStateResolvedOnlyForMergeReadyCandidates() async throws {
+        func pullRequest(id: String, number: Int, reviewDecision: String) -> String {
+            """
+            {
+              "__typename": "PullRequest", "id": "\(id)", "number": \(number), "title": "PR \(number)",
+              "url": "https://github.com/acme/api/pull/\(number)", "state": "OPEN", "isDraft": false,
+              "updatedAt": "2026-12-06T14:00:00Z",
+              "repository": { "name": "api", "owner": { "login": "acme" } },
+              "author": { "login": "abraham", "__typename": "User" },
+              "mergeable": "MERGEABLE", "reviewDecision": "\(reviewDecision)",
+              "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS" } } }] }
+            }
+            """
+        }
+        let authoredNodes = [
+            pullRequest(id: "PR_ready", number: 501, reviewDecision: "APPROVED"),
+            pullRequest(id: "PR_unreviewed", number: 502, reviewDecision: "REVIEW_REQUIRED"),
+        ].joined(separator: ",")
+        let transport = FakeHTTPTransport { request in
+            let query = String(decoding: request.body ?? Data(), as: UTF8.self)
+            if query.contains("PullRequestMergeStates") {
+                let body = #"{"data": {"nodes": [{"id": "PR_ready", "mergeStateStatus": "CLEAN"}]}}"#
+                return HTTPResponse(statusCode: 200, body: Data(body.utf8))
+            }
+            let nodes = query.contains("authoredPRs: search") ? authoredNodes : ""
+            let alias =
+                ["authoredPRs", "assignedPRs", "reviewRequestedPRs", "assignedIssues", "mentionedItems"]
+                .first { query.contains("\($0): search") } ?? "authoredPRs"
+            let body = """
+                {"data": {"\(alias)": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": [\(nodes)]}}}
+                """
+            return HTTPResponse(statusCode: 200, body: Data(body.utf8))
+        }
+        let client = GitHubSyncClient(executor: makeExecutor(transport: transport))
+
+        let batch = try await client.fetchWorkspaceWork(
+            scope: .organization(login: "acme"), currentUserLogin: "abraham")
+
+        let states = Dictionary(
+            uniqueKeysWithValues: batch.authoredPRs.map { ($0.number, $0.prHealth?.mergeableState) })
+        #expect(states[501] == .known(.clean))
+        #expect(states[502] == .unknown(reason: "merge_state_unresolved"))
+
+        let queries = await transport.requests.map { String(decoding: $0.body ?? Data(), as: UTF8.self) }
+        let mergeStateQueries = queries.filter { $0.contains("PullRequestMergeStates") }
+        #expect(mergeStateQueries.count == 1)
+        #expect(mergeStateQueries.allSatisfy { $0.contains("PR_ready") && !$0.contains("PR_unreviewed") })
+        #expect(queries.filter { $0.contains("WorkspaceWorkSearch") }.allSatisfy { !$0.contains("mergeStateStatus") })
+    }
 }

@@ -64,9 +64,11 @@ Every field in the [inventory](./github-data-inventory.md) is assigned to exactl
 | Tier | Refetch when | Fields |
 | :--- | :--- | :--- |
 | **T0 Identity** (discovery) | Every sync, in search results | `__typename`, `id`, `number`, `repository { owner { login } name isArchived }`, `state`, `isDraft`, `updatedAt` |
-| **T1 Content** | Node is new, or `updatedAt` advanced | `title`, `url`, `author { login __typename }`, `labels`, `reviewDecision`, `reviewRequests`, latest `comments` / `reviews` / commit activity, `additions` / `deletions`, `issueType`, `issueDependenciesSummary`, `parent { id }` (1 level) |
-| **T2 Volatile health** | TTL or Event Streams invalidation (changes **don't** bump `updatedAt`) | `statusCheckRollup { state }` + failing count, `checkSuites` (`ACTION_REQUIRED`), `mergeable`, `mergeStateStatus` (candidates only), `reviewThreads { isResolved }` |
-| **T3 Slow metadata** | Long TTL (30 min) or manual refresh | `projectItems` Status (`read:project`), `repository.viewerPermission`, epic ancestor chain beyond 1 level |
+| **T1 Content** | Node is new, or `updatedAt` advanced | `title`, `url`, `author { login __typename }`, `labels`, `reviewDecision`, `reviewRequests`, latest `comments` / `reviews` / commit activity, `additions` / `deletions`, `issueType` |
+| **T2 Volatile health** | TTL or Event Streams invalidation (changes **don't** bump `updatedAt`) | `statusCheckRollup { state }` + failing count, `checkSuites` (`ACTION_REQUIRED`), `mergeable`, `mergeStateStatus` (candidates only), `reviewThreads { isResolved }`, `issueDependenciesSummary { blockedBy }` |
+| **T3 Slow metadata** | Long TTL (30 min) or manual refresh | `projectItems` Status (`read:project`), `repository.viewerPermission`, `parent` / epic ancestor chain |
+
+Tier placement follows the measured [`updatedAt` behavior](./github-api.md#updatedat-behavior): dependency edits, blocker closes, sub-issue links, commit statuses, review-thread resolution, and base-branch moves do **not** advance `updatedAt`, so those fields can't live in T1.
 | **T4 Focused only** | When the card becomes focused | `body`, `headRefName`/`baseRefName`, failing check **names**, last 10 comments with bodies, actors/timeline, avatars |
 
 ### 4.1 Per-Slice Field Needs
@@ -79,15 +81,15 @@ Hydration fetches the **union** of needs across a node's slices (from [inventory
 | Review-requested PR | Core, `reviewRequests`, `additions`/`deletions` | Checks state only (`mod.review_ci_failing`); check suites if `viewerPermission ≥ WRITE` | Projects, `viewerPermission` |
 | Mentioned PR | Core | Check suites if `viewerPermission ≥ WRITE` | Projects, `viewerPermission` |
 | Owned-repo PR (Personal) | Core | Same as authored (draft-ready + workflow approval apply) | Projects |
-| Assigned issue | Core, `issueType`, `issueDependenciesSummary`, `parent` | — | Projects, ancestor chain |
-| Mentioned / owned-repo issue | Core, `issueDependenciesSummary` | — | Projects |
+| Assigned issue | Core, `issueType` | `issueDependenciesSummary` | Projects, `parent` chain |
+| Mentioned / owned-repo issue | Core | `issueDependenciesSummary` | Projects |
 
 ### 4.2 Cheaper Selections
 
 | Today | Replace with | Why |
 | :--- | :--- | :--- |
 | `contexts(first: 50) { nodes { … } }` | `contexts { checkRunCountsByState { state count } statusContextCountsByState { state count } }` | Failing count without 50 nodes per PR |
-| `parent { … }` × 7 levels inline | `parent { id }` in T1; resolve unknown ancestors with `nodes(ids:)`, cached (parents rarely change) | Removes a 7-deep nested selection from every issue |
+| `parent { … }` × 7 levels inline on every issue, every sync | Keep the inline chain, but only in T3 (30 min TTL) | Measured cheap (~35 ms per issue at 25), but sub-issue links don't advance `updatedAt`, so it needs a TTL rather than T1 |
 | `author { avatarUrl }` on every node | Focused card only (T4) | Only the focused card shows avatars |
 | `reviewThreads(first: 20)` on all PRs | Only on authored/assigned/owned PRs (T2) | Only `pr.authored.*` and draft-ready signals read it |
 | `reviewRequests(first: 20)` on all PRs | Only on review-requested PRs | Only review signals and the initiator use it |
@@ -97,7 +99,7 @@ Hydration fetches the **union** of needs across a node's slices (from [inventory
 
 ## 5. Discovery Layer
 
-1. **Cheap membership searches.** Keep one concurrent request per search (never alias-batched), but select **T0 only** with `first: 100`. Bare 25-node searches measured ~2 s; T0 at 100 nodes is expected to stay ≤ 3 s (validate in Phase 0). One page covers almost every user; follow cursors only when `hasNextPage`.
+1. **Cheap membership searches.** Keep one concurrent request per search (never alias-batched), but select **T0 only** with `first: 100`. T0 at `first: 100` measured 1.8–2.9 s warm (up to 4.6 s cold), flat in page size. One page covers almost every user; follow cursors only when `hasNextPage`.
 2. **One membership index per sync.** Merge all search results into `NodeRef`s keyed by node `id`, each with `Set<TaskSource>`. Duplicates across searches are collapsed **before** hydration.
 3. **Review-request type from discovery.** Direct vs. team review needs `reviewRequests`; run it as T1 only for nodes in the `reviewRequestedPRs` slice.
 4. **Cross-workspace discovery (optional, Phase 6).** Run the viewer-centric searches (`author:@me`, `assignee:@me`, `review-requested:@me`, `mentions:@me`) **without** an `org:` qualifier once, then partition locally by `repository.owner.login`. All workspaces come from one discovery pass, so switching workspaces is instant from cache. Keep per-org searches as a fallback when SSO filtering hides results (see §10).
@@ -109,7 +111,20 @@ Hydration fetches the **union** of needs across a node's slices (from [inventory
 
 1. **Diff.** For each `NodeRef`: hydrate T1 if new or `updatedAt` > cached `updatedAt`; schedule T2/T3 by TTL (§7).
 2. **Group by profile.** Nodes with the same field set share a query document (e.g. `PRAuthoredHealth`, `PRReviewRequest`, `IssueAssigned`). Documents are generated from tier + slice needs, never hand-written per call.
-3. **Cost model.** Each profile has an estimated per-node cost (ms) seeded from Phase 0 measurements and updated from observed latency (EWMA). Batch size = `floor(targetMs / perNodeMs)`, clamped `[3, 50]`, with `targetMs = 3,000`.
+3. **Cost model.** A request costs about `500 ms + perNodeMs × n` (fixed overhead measured in Phase 0). Each profile starts from the seed below and updates `perNodeMs` from observed latency (EWMA). Batch size = `floor((targetMs − 500) / perNodeMs)`, clamped `[3, 50]`, with `targetMs = 3,000`.
+
+   | Profile | Seed `perNodeMs` (cold) | Initial batch |
+   | :--- | ---: | ---: |
+   | PR T1 content (text, `reviewDecision`, diff stats, latest activity) | 200 | 12 |
+   | PR T1 `reviewRequests` | 25 | 50 |
+   | PR T2 owner health | 80 | 31 |
+   | PR T2 reviewer health | 55 | 45 |
+   | PR T2 `mergeStateStatus` | 450 | 5 |
+   | PR T3 (`viewerPermission`, Projects Status) | 15 | 50 |
+   | Issue T1 content | 15 | 50 |
+   | Issue T2/T3 (blockers, Projects Status, parent chain) | 30 | 50 |
+
+   Seeds come from [github-api.md §5.4](./github-api.md#54-measured-graphql-costs-baseline). Points are not the constraint (every measured request cost 1–2 points); latency is.
 4. **Adaptive sizing (AIMD).** A batch finishing in < 1.5 s grows the profile's size by 2; > 5 s halves it. A `502`/`504` **splits the batch in half and retries each half once** instead of repeating the same size.
 5. **Bounded concurrency.** At most 3 GraphQL requests in flight per account (discovery + hydration combined) to stay clear of secondary rate limits; `RateLimitTracker` cooldowns still short-circuit.
 6. **Priority order.** Rank `NodeRef`s with membership-only signals first (review requested, assigned, authored, mention), then hydrate in that order so the likely #1 task is fully hydrated in the first batch. Publish ranked results progressively after each batch (SWR), not only at the end.
@@ -128,6 +143,7 @@ T2 fields change without bumping `updatedAt` (a CI run finishing or the base bra
 | Viewer's PRs with `checksState == .pending` | 2 min | Catches CI finishing |
 | Other viewer PRs | 10 min | |
 | Review-requested / mentioned PRs | 15 min | Only checks state + check suites |
+| Assigned issues' blockers (`issueDependenciesSummary`) | 10 min | Closing a blocker doesn't advance the blocked issue's `updatedAt` |
 | T3 (projects, permissions, ancestors) | 30 min | Manual refresh (`⌘R`) forces T2 + T3 for the active workspace |
 
 T2 refreshes for many nodes are batched like hydration (§6). `mergeStateStatus` stays limited to ready-to-merge candidates (open, not draft, `MERGEABLE`, `APPROVED`, checks `SUCCESS`).
@@ -166,7 +182,7 @@ Today `cached_source_entities` stores a **full copy of each item per `(scope_key
 
 | Risk | Mitigation / validation |
 | :--- | :--- |
-| `updatedAt` may not advance for some T1 changes (review-thread resolution, project column moves, dependency edits) | Phase 0 test matrix against a sandbox repo; move any non-bumping field to T2/T3 with a TTL |
+| `updatedAt` may not advance for some T1 changes | **Measured in Phase 0**: dependency, sub-issue, commit status, thread resolution, and base-branch changes don't advance it, and are now in T2/T3. Still untested: Projects Status moves, issue type changes, review requests, and approvals (`reviewDecision` stays in T1 on the assumption that submitting a review advances `updatedAt`, as review comments do) |
 | `nodes(ids:)` per-node cost equals search per-node cost | Expected: savings come from fetching fewer nodes and fewer fields, not cheaper nodes. Measure in Phase 0 |
 | Unscoped search silently omits SSO-protected orgs | Detect `FORBIDDEN`/SSO errors and `X-GitHub-SSO`; fall back to per-org discovery for affected orgs; keep the SSO banner |
 | More, smaller requests could trip secondary limits | Concurrency cap 3, adaptive batches, and steady-state request count drops overall |
@@ -179,7 +195,7 @@ Today `cached_source_entities` stores a **full copy of each item per `(scope_key
 
 | Phase | Deliverable | Exit criteria |
 | :--- | :--- | :--- |
-| **0. Measure** | `macos/scripts/bench-graphql.sh` (read-only, uses `gh auth token`): times T0 discovery at 25/50/100 nodes, each T1/T2 profile via `nodes(ids:)` at 5/10/25, and the `updatedAt` bump matrix. Per-request duration, node count, and profile recorded in the Activity Log. | Baseline table committed to [github-api.md](./github-api.md); per-profile cost seeds chosen |
+| **0. Measure** ✅ | `macos/scripts/bench-graphql.sh` (read-only) times T0 discovery and each profile via `nodes(ids:)`, cold and warm; `macos/scripts/bench-updated-at.sh` (sandbox writes) records which changes advance `updatedAt`. GraphQL requests log node count and cost in the Activity Log. | Done: baseline in [github-api.md §5.4](./github-api.md#54-measured-graphql-costs-baseline); tiers and cost seeds updated above |
 | **1. Field model** | `FieldTier`, slice→needs table, generated query documents per profile; DTO cleanup (remove unused fields); cheaper selections (§4.2) | Unit tests assert each profile's document and that every inventory field maps to one tier |
 | **2. Storage** | `nodes`, `node_memberships`, `node_ancestors`; migration drops `cached_source_entities` | Storage tests: atomic membership replacement, ghost pruning, truncation preservation, dedup with notifications/Copilot |
 | **3. Discovery + hydration** | T0 discovery, planner, batched fetcher with cost model, AIMD, split-on-timeout, concurrency cap, progressive publish | Same golden rankings as today; steady-state sync ≤ 6 requests in tests (`FakeHTTPTransport` request counts) |

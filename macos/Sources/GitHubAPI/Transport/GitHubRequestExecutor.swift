@@ -248,12 +248,17 @@ package actor GitHubRequestExecutor {
                     response.statusCode >= 400
                     ? Self.httpErrorSummary(for: response)
                     : nil
+                let detail: String? =
+                    response.statusCode == 200 && url.lastPathComponent == "graphql"
+                    ? GraphQLTraceMetrics.summary(of: response.body)
+                    : nil
                 await emitTrace(
                     method: method,
                     operation: operation,
                     statusCode: response.statusCode,
                     elapsedMs: elapsedMs,
-                    errorSummary: httpErrorSummary
+                    errorSummary: httpErrorSummary,
+                    detail: detail
                 )
 
                 if response.statusCode == 304 {
@@ -474,7 +479,8 @@ package actor GitHubRequestExecutor {
         operation: String,
         statusCode: Int?,
         elapsedMs: Int,
-        errorSummary: String?
+        errorSummary: String?,
+        detail: String? = nil
     ) async {
         await traceHandler(
             APITraceEvent(
@@ -484,7 +490,8 @@ package actor GitHubRequestExecutor {
                 statusCode: statusCode,
                 wasNotModified: statusCode == 304,
                 durationMilliseconds: max(elapsedMs, 0),
-                errorSummary: errorSummary
+                errorSummary: errorSummary,
+                detail: detail
             )
         )
     }

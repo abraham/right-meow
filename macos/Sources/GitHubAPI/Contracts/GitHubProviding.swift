@@ -39,6 +39,8 @@ package struct APITraceEvent: Equatable, Sendable {
     package let wasNotModified: Bool
     package let durationMilliseconds: Int
     package let errorSummary: String?
+    /// Successful GraphQL responses: returned node count and query cost (e.g. `10 nodes, cost 1`).
+    package let detail: String?
 
     package init(
         timestamp: Date = Date(),
@@ -47,7 +49,8 @@ package struct APITraceEvent: Equatable, Sendable {
         statusCode: Int? = nil,
         wasNotModified: Bool = false,
         durationMilliseconds: Int,
-        errorSummary: String? = nil
+        errorSummary: String? = nil,
+        detail: String? = nil
     ) {
         self.timestamp = timestamp
         self.method = method
@@ -56,6 +59,7 @@ package struct APITraceEvent: Equatable, Sendable {
         self.wasNotModified = wasNotModified
         self.durationMilliseconds = durationMilliseconds
         self.errorSummary = errorSummary
+        self.detail = detail
     }
 }
 

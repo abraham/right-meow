@@ -208,6 +208,48 @@ Every write action requires explicit user invocation (with UI confirmation for c
 - **Write requests (`POST`/`PATCH` mutations):** **0 automatic retries.** Surface the error cleanly so the user can retry explicitly with preserved input.
 - **Structured Concurrency Cancellation:** Switching workspaces cancels the previous workspace's `Task` immediately; `GitHubRequestExecutor` propagates Swift task cancellation straight to `URLSession` and maps cancellation (including `URLError.cancelled`) to `CancellationError` (never logged as an API error in the sidebar).
 
+### 5.4 Measured GraphQL Costs (Baseline)
+
+Measured with `macos/scripts/bench-graphql.sh` (read-only; uses the GitHub CLI's token) against a large organization: 116 open PRs and 61 issues discovered for the viewer, 3 runs per row, one request at a time. **Cold** is the first request for a set of nodes; **warm** is the median of the repeats (GitHub caches computed fields for a while). Rerun with `./macos/scripts/bench-graphql.sh --scope org:<name> --runs 3`.
+
+| Selection | Nodes | Cold ms | Warm ms | Notes |
+| :--- | ---: | ---: | ---: | :--- |
+| Discovery search, identity fields only (T0) | ≤ 100 | 1,750–4,650 | 1,800–2,900 | Flat in page size; returned 33–78 nodes per search |
+| Today's work search (full PR selection) | 10 | 4,100–5,500 | 4,800–6,500 | One request hung for over an hour (the app's 20 s request timeout covers this) |
+| Today's work search (issues / mentions) | 10 | 3,100–3,250 | 2,000–2,100 | |
+| Today's full PR selection via `nodes(ids:)` | 25 | 11,315 | 9,260 | HTTP `504` on one run |
+| PR `reviewDecision` | 25 | 2,976 | 2,183 | Most expensive content field (~80–120 ms/PR) |
+| PR latest activity (`comments` / `reviews` / `commits(last: 1)`) | 25 | 2,001 | 1,780 | |
+| PR title, URL, author, labels | 25 | 704 | 640 | |
+| PR `additions` / `deletions` | 25 | 540 | 547 | |
+| PR `reviewRequests` | 25 | 915–1,077 | 1,017–1,172 | |
+| PR owner health (rollup state + `checkRunCountsByState`, check suites, `mergeable`, `reviewThreads`) | 25 | 2,522 | 1,982 | Aggregate counts replace `contexts(first: 50)` |
+| PR reviewer health (rollup state + check suites) | 25 | 1,864 | 2,236 | |
+| PR `mergeStateStatus` | 5 / 10 / 25 | 797 / 4,156 / 10,644 | 2,845 / 4,918 / 9,538 | ~430 ms per PR; HTTP `502` at 25 |
+| PR `viewerPermission` + Projects Status | 25 | 827 | 822 | |
+| Issue content (title, labels, type, blockers, parent, latest comment) | 25 | 781 | 768 | Issues are cheap at any batch size |
+| Today's full Issue selection (7-level parent chain) | 25 | 1,252 | 1,165 | The inline parent chain is not expensive |
+
+Every request costs 1–2 GraphQL points, so **latency, not the points budget, is the constraint**. A request has roughly 500 ms of fixed overhead plus a per-node cost (`ms ≈ 500 + perNode × n`), so batching small selections is cheap and batching expensive ones is not.
+
+#### `updatedAt` Behavior
+
+Measured with `macos/scripts/bench-updated-at.sh` (writes to a sandbox repository you own; cleans up afterwards). Bumps can arrive more than 4 s after the change, so the script waits 15 s before re-reading.
+
+| Change | `updatedAt` advances? |
+| :--- | :---: |
+| Label added (issue or PR) | Yes |
+| Comment added | Yes |
+| PR review comment added (new review thread) | Yes |
+| New commit on the PR's head branch | Yes |
+| Blocked-by dependency added, or the blocking issue closed | **No** |
+| Parent / sub-issue link added (child or parent) | **No** |
+| Commit status posted on the head commit (CI result) | **No** |
+| Review thread resolved | **No** |
+| Base branch advanced (mergeability may change) | **No** |
+
+Not yet covered (needs extra setup): Projects (v2) Status moves, issue type changes, review requests, and review approvals.
+
 ---
 
 ## 6. Error Taxonomy (`GitHubAPIError`)
@@ -281,7 +323,7 @@ package protocol GitHubActionProviding: Sendable {
 `ReviewEvent`, `IssueStateReason`, `CopilotIssueAssignment`, and `StartCopilotTaskRequest` are `Domain` types, so `UI`, `AppCore`, and `GitHubAPI` share one definition and UI intents pass them straight through to AppCore. Only `GitHubActionClient` knows their wire encodings (`apiValue`, e.g. `"REQUEST_CHANGES"`, `"not_planned"`).
 
 ### Activity Log Trace Hook
-`GitHubRequestExecutor` accepts a lightweight `traceHandler: @Sendable (APITraceEvent) async -> Void` so `AppCore` forwards every request to `ActivityLogStore` without `GitHubAPI` depending on `Storage`. Tokens are never included in `APITraceEvent`.
+`GitHubRequestExecutor` accepts a lightweight `traceHandler: @Sendable (APITraceEvent) async -> Void` so `AppCore` forwards every request to `ActivityLogStore` without `GitHubAPI` depending on `Storage`. Tokens are never included in `APITraceEvent`. Successful GraphQL responses also carry `detail` (returned node count and query cost, e.g. `10 nodes, cost 1`), which the Activity Log appends to the operation name next to its duration, so each request profile's size and latency can be compared in the app.
 
 ---
 

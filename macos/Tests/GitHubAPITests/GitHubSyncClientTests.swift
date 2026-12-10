@@ -1722,4 +1722,40 @@ struct GitHubSyncClientTests {
         #expect(mergeStateQueries.allSatisfy { $0.contains("PR_ready") && !$0.contains("PR_unreviewed") })
         #expect(queries.filter { $0.contains("WorkspaceWorkSearch") }.allSatisfy { !$0.contains("mergeStateStatus") })
     }
+
+    @Test("GraphQL traces report returned node count and query cost for the Activity Log")
+    func graphQLTraceReportsNodeCountAndCost() async throws {
+        actor Traces {
+            var events: [APITraceEvent] = []
+            func record(_ event: APITraceEvent) { events.append(event) }
+        }
+        let traces = Traces()
+        let body = """
+            {"data": {"rateLimit": {"cost": 2, "remaining": 4990, "resetAt": "2026-12-06T15:00:00Z"},
+              "authoredPRs": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []},
+              "nodes": [{"id": "PR_1"}, null, {"id": "PR_2"}]}}
+            """
+        let executor = GitHubRequestExecutor(
+            transport: FakeHTTPTransport(response: HTTPResponse(statusCode: 200, body: Data(body.utf8))),
+            tokenProvider: { "test-oauth-token" },
+            traceHandler: { await traces.record($0) },
+            sleep: { _ in }
+        )
+
+        _ = try await executor.execute(
+            method: "POST",
+            url: URL(string: "https://api.github.com/graphql")!,
+            operation: "GraphQL Example",
+            body: Data("{}".utf8),
+            isIdempotentRead: true
+        )
+        _ = try await executor.execute(
+            method: "GET",
+            url: URL(string: "https://api.github.com/notifications")!,
+            operation: "GET /notifications",
+            isIdempotentRead: true
+        )
+
+        #expect(await traces.events.map(\.detail) == ["2 nodes, cost 2", nil])
+    }
 }

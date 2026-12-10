@@ -274,7 +274,8 @@ package actor AppContainer: AppCoreDriving {
     package func handle(_ intent: AppIntent) async {
         assertNotMainThread()
         switch intent {
-        case .startDeviceSignIn, .cancelSignIn, .copyDeviceCode, .openDeviceVerificationPage, .signOut:
+        case .startDeviceSignIn, .signInWithToken, .cancelSignIn, .copyDeviceCode, .openDeviceVerificationPage,
+            .signOut:
             await handleAuthIntent(intent)
         case .toggleSidebar, .selectActivityFilter, .copyActivityLog, .clearActivityLog:
             await handleActivityIntent(intent)

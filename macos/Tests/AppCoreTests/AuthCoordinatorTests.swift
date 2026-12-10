@@ -45,6 +45,13 @@ private actor MockAuthClient: GitHubAuthProviding {
         self.orgsResult = result
     }
 
+    var userFetchError: (any Error)?
+    private(set) var fetchedUserTokens: [String] = []
+
+    func setUserFetchError(_ error: (any Error)?) {
+        self.userFetchError = error
+    }
+
     func requestDeviceCode(scopes: [String]) async throws -> DeviceCodeChallenge {
         challenge
     }
@@ -55,7 +62,11 @@ private actor MockAuthClient: GitHubAuthProviding {
     }
 
     func fetchAuthenticatedUser(token: String) async throws -> AuthenticatedUserResult {
-        userToReturn
+        fetchedUserTokens.append(token)
+        if let userFetchError {
+            throw userFetchError
+        }
+        return userToReturn
     }
 
     func fetchOrganizations(token: String) async throws -> [WorkspaceSummary] {
@@ -495,5 +506,74 @@ struct AuthCoordinatorTests {
         }
         #expect(message.contains("incorrect_client_credentials"))
         #expect(clock3.now() == start.addingTimeInterval(5))
+    }
+
+    @Test(
+        "Bring-your-own-token sign-in verifies the trimmed token, saves it with GitHub's scopes, and warns on missing scopes"
+    )
+    func customTokenSignIn() async throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let user = AuthenticatedUser(login: "abraham")
+        let authClient = MockAuthClient(
+            challenge: DeviceCodeChallenge(
+                deviceCode: "unused",
+                userCode: "UNUSED",
+                verificationURI: URL(string: "https://github.com/login/device")!,
+                expiresAt: now,
+                pollIntervalSeconds: 5
+            ),
+            pollQueue: [],
+            userToReturn: AuthenticatedUserResult(user: user, grantedScopes: ["repo", "read:org", "gist"]),
+            orgsToReturn: [WorkspaceSummary(scope: .organization(login: "acme-org"))]
+        )
+        await authClient.setUserFetchError(GitHubAPIError.unauthorized(message: "Bad credentials"))
+        let tokenStore = InMemoryTokenStore()
+        let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
+        let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
+        let sysIO = RecordingSystemIO()
+        let coordinator = AuthCoordinator(
+            authClient: authClient,
+            tokenStore: tokenStore,
+            cacheStore: cacheDB,
+            validatorStore: cacheDB,
+            blobStore: InMemoryArtifactBlobStore(),
+            activityLogStore: userDB,
+            urlOpener: sysIO,
+            clipboardCopier: sysIO,
+            sleep: { _ in },
+            now: { now }
+        )
+        _ = await coordinator.bootstrap()
+
+        // A rejected token is never saved and leaves the user signed out.
+        do {
+            try await coordinator.signInWithToken("gho_revoked")
+            Issue.record("Expected a rejected token to throw")
+        } catch {
+            #expect(error.message.contains("rejected"))
+        }
+        #expect(await coordinator.currentState() == .signedOut)
+        #expect(try await tokenStore.loadSession() == nil)
+
+        await authClient.setUserFetchError(nil)
+        try await coordinator.signInWithToken("  gho_valid\n")
+
+        #expect(await authClient.fetchedUserTokens.last == "gho_valid")
+        #expect(await coordinator.currentState() == .signedIn(user))
+        let session = try #require(try await tokenStore.loadSession())
+        #expect(session.accessToken == "gho_valid")
+        #expect(session.scopes == ["repo", "read:org", "gist"])
+        #expect(try await cacheDB.loadWorkspaces().map(\.scope.ownerLogin) == ["abraham", "acme-org"])
+        let entries = try await userDB.recentEntries(filter: .all, limit: 10)
+        #expect(entries.contains { $0.summary == "Token is missing scopes: notifications, read:project" })
+    }
+
+    @Test("Missing-scope check accepts broader scopes that imply the requested ones")
+    func missingRequestedScopesHonorsImpliedScopes() {
+        #expect(
+            AuthCoordinator.missingRequestedScopes(granted: ["repo", "notifications", "admin:org", "project"]).isEmpty)
+        #expect(
+            AuthCoordinator.missingRequestedScopes(granted: [])
+                == ["repo", "notifications", "read:org", "read:project"])
     }
 }

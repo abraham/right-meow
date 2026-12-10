@@ -40,9 +40,17 @@ package struct RootView: View {
             ProgressView("Starting Right Meow...")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .signedOut:
-            OnboardingView {
-                store.send(.startDeviceSignIn)
-            }
+            OnboardingView(
+                tokenSignIn: store.tokenSignIn,
+                didCopyCommand: store.didRecentlyCopyText,
+                tokenSignInError: store.unhandledActionFailure?.message,
+                onSignIn: { store.send(.startDeviceSignIn) },
+                onToggleAdvanced: { store.toggleTokenSignInPanel() },
+                onTokenDraftChange: { store.updateTokenDraft($0) },
+                onSignInWithToken: { store.send(.signInWithToken($0)) },
+                onCopyText: { store.send(.copyText($0)) },
+                onOpenURL: { store.send(.openExternalURL($0)) }
+            )
         case .verifyingDevice(let challenge, let pollStatus):
             DeviceVerificationView(
                 challenge: challenge,

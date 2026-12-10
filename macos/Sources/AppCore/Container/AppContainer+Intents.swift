@@ -6,11 +6,27 @@ import Storage
 // MARK: - AppIntent handling, grouped by area (routed from `handle(_:)`)
 
 extension AppContainer {
-    /// Device Flow sign-in and sign-out.
+    /// Device Flow / bring-your-own-token sign-in and sign-out.
     func handleAuthIntent(_ intent: AppIntent) async {
         switch intent {
         case .startDeviceSignIn:
             await authCoordinator.startDeviceSignIn()
+
+        case .signInWithToken(let token):
+            if case .failed = currentState.action {
+                await actionCoordinator.resetToIdle()
+            }
+            do {
+                try await authCoordinator.signInWithToken(token)
+            } catch {
+                await actionCoordinator.reportLocalFailure(
+                    summary: "Token sign-in failed",
+                    message: error.message,
+                    action: "AuthCoordinator.signInWithToken",
+                    category: .auth,
+                    isRetryable: false
+                )
+            }
 
         case .cancelSignIn:
             await authCoordinator.cancelSignIn()

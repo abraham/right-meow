@@ -11,6 +11,12 @@ package enum UIAccessibilityID {
 
     package static let onboardingRoot = "onboarding.root"
     package static let onboardingSignInButton = "onboarding.signInButton"
+    package static let onboardingAdvancedToggle = "onboarding.advancedToggle"
+    package static let onboardingTokenPanel = "onboarding.tokenPanel"
+    package static let onboardingTokenCommand = "onboarding.tokenCommand"
+    package static let onboardingTokenCommandCopyButton = "onboarding.tokenCommandCopyButton"
+    package static let onboardingTokenField = "onboarding.tokenField"
+    package static let onboardingTokenSignInButton = "onboarding.tokenSignInButton"
 
     package static let deviceVerificationRoot = "deviceVerification.root"
     package static let deviceVerificationUserCode = "deviceVerification.userCode"

@@ -27,6 +27,7 @@ package enum IntentTranslator {
         case .retryStartup:
             .retryStartup
         case .startDeviceSignIn: .core(.startDeviceSignIn)
+        case .signInWithToken(let token): .core(.signInWithToken(token))
         case .cancelSignIn: .core(.cancelSignIn)
         case .copyDeviceCode: .core(.copyDeviceCode)
         case .openDeviceVerificationPage: .core(.openDeviceVerificationPage)
@@ -44,6 +45,7 @@ package enum IntentTranslator {
         case .skipFocusedTask: .core(.skipFocusedTask)
         case .unskipAllTasks: .core(.unskipAllTasks)
         case .openExternalURL(let url): .core(.openExternalURL(url))
+        case .copyText(let text): .core(.copyText(text))
         case .submitComment(let taskID, let body):
             .core(.submitComment(taskID: taskID, body: body))
         case .submitPRReview(let taskID, let event, let body):

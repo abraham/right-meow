@@ -34,6 +34,8 @@ package enum AppLifecycleEvent: Equatable, Sendable {
 
 package enum AppIntent: Equatable, Sendable {
     case startDeviceSignIn
+    /// Signs in with a user-supplied token (`gh auth token` or a classic personal access token).
+    case signInWithToken(String)
     case cancelSignIn
     case copyDeviceCode
     case openDeviceVerificationPage

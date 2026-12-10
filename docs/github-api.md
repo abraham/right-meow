@@ -37,7 +37,7 @@ GitHubAPI/
 │   └── GitHubActionClient.swift       // All v1 in-app write actions
 ├── Queries/
 │   ├── WorkFields.swift               // FieldTier-tagged fields + per-search/discovery/hydration profiles
-│   └── GitHubGraphQLQueries.swift     // WorkspaceDiscovery / WorkspaceWorkSearch pages, nodes(ids:) batches,
+│   └── GitHubGraphQLQueries.swift     // WorkspaceDiscovery pages, nodes(ids:) batches, focused-card queries,
 │                                      // RepoCopilotCapability (suggestedActors(capabilities: [CAN_BE_ASSIGNED]))
 ├── DTOs/                              // Decodable wire structs (internal only; never leaked)
 ├── Mappers/                           // Pure DTO -> Domain / NormalizedSourceItem mappers
@@ -90,8 +90,12 @@ Each workspace refresh runs **3 independent concurrent source groups** (`async l
   - GraphQL search returns open work items *and* inline `PRHealth` together (typically 1–3 GraphQL points per request out of 5,000/hr).
   - **One request per search, sent concurrently.** GitHub runs the aliased searches of a single query one after another and aborts any query past **10 s** with HTTP `502`. The old single 5–6-alias query did exactly that: about 4.6 s for Organization, and more than 10 s (502) once Personal added `namespaceItems`. Concurrent single-search requests finish in a few seconds (measured: Personal ~4.4 s wall). Each request keeps its alias name (`authoredPRs: search(...)`) so one response DTO decodes every search.
   - **PR nodes are expensive on large repos.** In large orgs, 25 full PRs per page took 10–11 s even without `mergeStateStatus` (HTTP `502`/`504`, and the timeouts tripped GitHub's secondary rate limit); `mergeStateStatus` alone on 25 PRs exceeded 10 s because GitHub evaluates branch protection per PR. So searches select identity fields only, state is fetched per node in latency-sized batches, and `mergeStateStatus` is never searched (see below).
-  - **Discover, then hydrate** ([github-fetch-redesign.md §5–§7](./github-fetch-redesign.md#5-discovery-layer)). Each sync runs the searches below as `WorkspaceDiscovery` with identity fields only (`WorkFieldProfile.discovery(_:)`: `id`, `number`, `state`, `isDraft`, `updatedAt`, repository; plus `reviewRequests` for `reviewRequestedPRs`) at `first: 100` (`first: 50` for `reviewRequestedPRs`). `HydrationPlanner` (AppCore) compares each node's `updatedAt` and per-tier fetch times in the node cache and requests only the tiers that are new, changed, or past their TTL. `GitHubSyncClient.hydrateWork` fetches them as `WorkHydration` `nodes(ids:)` batches: sized from a per-profile latency estimate (target ~3 s, 3–50 nodes), at most 3 in flight, split in half on a timeout, likely-top tasks first. A sync where nothing changed sends only the discovery requests.
-  - A node's hydration selection is the union of its searches' fields below, restricted to the tiers being fetched (`WorkFieldProfile.hydration(kind:slices:tiers:includeProjectStatus:)`). The full-field `WorkspaceWorkSearch` (10 nodes per page) is kept only as the golden reference for tests until the redesign's cutover phase.
+  - **Discover, then hydrate** ([github-fetch-redesign.md §5–§7](./github-fetch-redesign.md#5-discovery-layer)). Each sync runs the searches below concurrently as `WorkspaceDiscovery`, selecting identity fields only (`WorkFieldProfile.discovery(_:)`: `id`, `number`, `state`, `isDraft`, `updatedAt`, `repository`) at `first: 100`.
+    - **Review sources:** whether a review request went to the viewer directly or to which teams comes from a separate `ReviewRequestSources` `nodes(ids:)` lookup of `reviewRequests(first: 20)`, in concurrent batches of 25. It covers only review-requested PRs that are new to the slice or whose `updatedAt` moved; the rest reuse sources cached per account, and a failed lookup keeps them too. Selecting `reviewRequests` in the search itself measured 5.2–5.7 s for 79 PRs, versus 2.2–2.7 s identity-only.
+    - **Planning:** `HydrationPlanner` (AppCore) compares each node's `updatedAt` and per-tier fetch times in the node cache, and requests only the tiers that are new, changed, or past their TTL.
+    - **Hydration:** `GitHubSyncClient.hydrateWork` fetches them as `WorkHydration` `nodes(ids:)` batches, likely-top tasks first. Batches are sized from a per-profile latency estimate (target ~2 s, 3–50 nodes), with the first batch of a sync capped at 4 so the top card lands quickly. At most 3 are in flight, and a batch that times out is split in half.
+    - A sync where nothing changed sends only the discovery requests.
+  - A node's hydration selection is the union of its slices' fields below, restricted to the tiers being fetched (`WorkFieldProfile.hydration(kind:slices:tiers:includeProjectStatus:)`).
   - A failed search (e.g. a `502` after retries) becomes a partial warning and its cached membership is kept. A failed hydration batch leaves those nodes' cached fields until the next sync. The sync only fails when every search fails, or on `401`.
 - **Scoped Search Aliases (`<scope>` = `user:<login>` for Personal, `org:<org>` for Organization):**
   1. `authoredPRs`: `is:pr is:open archived:false author:@me <scope> sort:updated-desc`
@@ -100,10 +104,10 @@ Each workspace refresh runs **3 independent concurrent source groups** (`async l
   4. `assignedIssues`: `is:issue is:open archived:false assignee:@me <scope> sort:updated-desc`
   5. `mentionedItems`: `is:open archived:false mentions:@me <scope> sort:updated-desc`
   6. `namespaceItems` *(Personal workspace only)*: `is:open archived:false user:<login> sort:updated-desc` — includes all open issues and pull requests opened on repositories in the user's personal namespace.
-- **Generated field selections.** Selections are not hand-written: `WorkFields.swift` defines every issue/PR field as a `WorkField` with a `FieldTier` (identity, content, volatile, slow metadata; see [github-fetch-redesign.md §4](./github-fetch-redesign.md#4-field-tiers)), and `WorkFieldProfile.search(_:includeProjectStatus:)` picks the fields each search's signals read. `GitHubGraphQLQueries.selection(for:)` turns a profile into `__typename` plus one inline fragment per node kind; overlapping parents (`repository { … }`, `commits(last: 1) { … }`) are merged by GraphQL.
+- **Generated field selections.** Selections are not hand-written: `WorkFields.swift` defines every issue/PR field as a `WorkField` with a `FieldTier` (identity, content, volatile, slow metadata; see [github-fetch-redesign.md §4](./github-fetch-redesign.md#4-field-tiers)), and `WorkFieldProfile.slice(_:includeProjectStatus:)` lists the fields each slice's signals read. `GitHubGraphQLQueries.selection(for:)` turns a profile into `__typename` plus one inline fragment per node kind; overlapping parents (`repository { … }`, `commits(last: 1) { … }`) are merged by GraphQL.
   - **Every PR:** `id`, `number`, `state`, `isDraft`, `updatedAt`, `repository { name isArchived owner { login } viewerPermission }`, `title`, `url`, `author { login __typename avatarUrl(size: 64) }` (bots via `__typename == "Bot"`), `labels(first: 20)`, latest activity (`comments(last: 1)`, `reviews(last: 1)`, `commits(last: 1) { commit { committedDate author } }`), `additions`/`deletions`, and `checkSuites(first: 20) { conclusion workflowRun { databaseId } }` (counts `ACTION_REQUIRED` runs when `viewerPermission` is `WRITE`/`MAINTAIN`/`ADMIN`).
   - **Authored, assigned, and Personal-namespace PRs** add `reviewDecision` (volatile tier: approvals aren't known to advance `updatedAt`), `mergeable` (`MERGEABLE` | `CONFLICTING` | `UNKNOWN`), `reviewThreads(first: 20) { isResolved }`, and the check rollup `statusCheckRollup { state contexts(first: 1) { checkRunCountsByState { state count } statusContextCountsByState { state count } } }` (aggregate counts give the failing count without 50 context nodes per PR).
-  - **Review-requested PRs** add `reviewRequests(first: 20)` (direct user request vs. team-only request) and the check rollup; they skip `reviewDecision`, `mergeable`, and `reviewThreads`, which only the viewer's own PRs use.
+  - **Review-requested PRs** add the check rollup, and their `reviewRequests(first: 20)` (direct user request vs. team-only request) comes from the `ReviewRequestSources` lookup above; they skip `reviewDecision`, `mergeable`, and `reviewThreads`, which only the viewer's own PRs use.
   - **Mentioned PRs** get only the every-PR fields.
   - **Every issue:** `id`, `number`, `state`, `updatedAt`, `repository`, `title`, `url`, `author`, `labels(first: 20)`, `comments(last: 1)`, `issueDependenciesSummary { blockedBy }`, and the nested `parent { number repository { name owner { login } } }` chain (up to 7 ancestors, for epic sub-issues). **Assigned issues** add `issueType { name }`.
   - **`mergeStateStatus`** (`CLEAN` | `DIRTY` | `BEHIND` | `BLOCKED` | `UNSTABLE`) is **never** searched. After each hydration batch that fetched PR volatile fields, `GitHubSyncClient` resolves it only for PRs where it changes an outcome (open, not draft, `MERGEABLE`, `APPROVED`, checks `SUCCESS`, i.e. "Ready to merge" candidates; 2 of 21 PRs in a large org) with `GitHubGraphQLQueries.nodes(ids:profile: .mergeStates)` in batches of 5 (`mergeStateBatchSize`). This lookup is best-effort; unresolved `MERGEABLE` PRs map to `.unknown(reason: "merge_state_unresolved")` and never look mergeable. The focused #1 card's Merge button uses the REST `mergeable_state` from focused enrichment instead. The targeted single-PR refetch (`WorkFieldProfile.singlePullRequest`) requests every PR field, including `mergeStateStatus`.
@@ -197,7 +201,7 @@ Every write action requires explicit user invocation (with UI confirmation for c
 
 ### 5.1 Pagination Guardrails
 - **REST (`Link` header):** Parse RFC 8288 `<url>; rel="next"`. Cap at **`maxPages = 5`** (up to 250–500 items per source) per sync cycle. If a `next` link still exists when the cap is hit, return `isTruncated = true` so `Storage` skips destructive orphan pruning.
-- **GraphQL (Cursors):** Discovery fetches `first: 100` per search (`discoveryPageSize`; `first: 50` for `reviewRequestedPRs`), since identity fields cost about the same at any page size. Follow `pageInfo.hasNextPage` cursors up to **`maxGraphQLPages = 5`** per search; `namespaceItems` is capped at **`maxNamespacePages = 2`** (its pages run sequentially, and those items are low-priority filler). If a search still has more pages, mark that slice `isTruncated = true` so its cached membership isn't pruned. The legacy full-field search uses `first: 10` (`workSearchPageSize`).
+- **GraphQL (Cursors):** Discovery fetches `first: 100` per search (`discoveryPageSize`), since identity fields cost about the same at any page size. Follow `pageInfo.hasNextPage` cursors up to **`maxGraphQLPages = 5`** per search; `namespaceItems` is capped at **`maxNamespacePages = 2`** (its pages run sequentially, and those items are low-priority filler). If a search still has more pages, mark that slice `isTruncated = true` so its cached membership isn't pruned.
 
 ### 5.2 Rate-Limit Tracking & Cooldown Gate (`RateLimitTracker` Actor)
 - Parse on every REST response: `X-RateLimit-Resource`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, and `Retry-After` (delta-seconds or HTTP-date).
@@ -256,6 +260,22 @@ Measured with `macos/scripts/bench-updated-at.sh` (writes to a sandbox repositor
 
 Not yet covered (needs extra setup): Projects (v2) Status moves, issue type changes, review requests, and review approvals.
 
+### 5.5 Measured Sync Budgets
+
+Measured with `macos/scripts/bench-sync.sh --scope org:<name> --runs 4` (read-only). It runs the app's real `WorkspaceCoordinator` and `GitHubSyncClient` over URLSession with in-memory caches: one cold start, then background syncs with nothing changed. `--verbose` lists every GraphQL request. The test it runs is skipped unless the script provides a token, so CI never calls GitHub.
+
+Results against a large organization (410 ranked tasks; searches returned 33–79 nodes each):
+
+| Metric | Measured | Budget ([fetch redesign §2](./github-fetch-redesign.md#2-goals--budgets)) |
+| :--- | ---: | :--- |
+| Cold start to first ranked card | 4.1–4.6 s | ≤ 4 s — just over |
+| Cold sync, everything hydrated | 18–22 s (37–42 GraphQL requests) | — |
+| Steady-state sync wall time | 3.6–3.9 s median | ≤ 2 s — not met: the floor is the slowest concurrent search (`mentions:@me`, 2.4–3.9 s) |
+| Steady-state work GraphQL requests per sync | 5 (organization) | ≤ 6 ✅ |
+| Largest single GraphQL request | 3.1–3.9 s; one of three runs had a 7.2 s discovery search | ≤ 4 s, ceiling 6 s — met except for that search |
+| `502`/`504` timeouts | 0 | 0 ✅ |
+| Focused card | 1 request (+ avatars) | 1 ✅ |
+
 ---
 
 ## 6. Error Taxonomy (`GitHubAPIError`)
@@ -305,7 +325,8 @@ package protocol GitHubAuthProviding: Sendable {
 }
 
 package protocol GitHubSyncProviding: Sendable {
-    func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
+    func discoverWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkDiscovery
+    func hydrateWork(_ requests: [WorkHydrationRequest], currentUserLogin: String, onBatch: @escaping @Sendable (WorkHydrationBatch) async -> Void) async throws -> WorkHydrationResult
     func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<[NormalizedNotification]>
     func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<[NormalizedCopilotTask]>
     func fetchFocusedTask(_ task: TaskItem, currentUserLogin: String, includeComments: Bool) async throws -> FocusedTaskEnrichment

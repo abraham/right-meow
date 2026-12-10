@@ -12,42 +12,23 @@ package enum GitHubGraphQLQueries {
         return parts.joined(separator: "\n")
     }
 
-    /// Nodes per work-search page. PR nodes are expensive on large repos (checks, reviews, mergeability): 25 PRs in a
-    /// large org measured 10–11 s (HTTP 502/504 past GitHub's 10 s GraphQL timeout); 10 measured 4–6 s.
-    static let workSearchPageSize = 10
-
     /// PR IDs per `pullRequestMergeStates` request; `mergeStateStatus` costs ~0.5 s per PR on large repos (10 measured
     /// 5.3 s). Few PRs qualify (2 of 21 in a large org), so small batches cost little.
     static let mergeStateBatchSize = 5
 
-    /// One page of one work search, under the slice's alias so a single response DTO decodes every search.
-    package static func workSearchPage(slice: WorkSearchSlice, includeProjectStatus: Bool) -> String {
-        let profile = WorkFieldProfile.search(slice, includeProjectStatus: includeProjectStatus)
-        return """
-            query WorkspaceWorkSearch($searchQuery: String!, $afterCursor: String) {
-              rateLimit { cost remaining resetAt }
-              \(slice.graphQLField): search(query: $searchQuery, type: ISSUE, first: \(workSearchPageSize), after: $afterCursor) {
-                pageInfo { hasNextPage endCursor }
-                nodes {
-            \(selection(for: profile))
-                }
-              }
-            }
-            """
-    }
+    /// Identity-only discovery pages are cheap (~2–3 s for up to 100 results in a large org), so one page covers most
+    /// users.
+    static let discoveryPageSize = 100
 
-    /// Identity-only discovery pages are cheap (~2 s for up to 100 results in a large org), so one page covers most
-    /// users. Review requests also select `reviewRequests`, so they use a smaller page.
-    static func discoveryPageSize(for slice: WorkSearchSlice) -> Int {
-        slice == .reviewRequested ? 50 : 100
-    }
+    /// PR IDs per `ReviewRequestSources` lookup (~40 ms per PR).
+    static let reviewSourcesBatchSize = 25
 
     /// One page of one discovery search (identity fields only), under the slice's alias.
     package static func discoverySearchPage(slice: WorkSearchSlice) -> String {
         """
         query WorkspaceDiscovery($searchQuery: String!, $afterCursor: String) {
           rateLimit { cost remaining resetAt }
-          \(slice.graphQLField): search(query: $searchQuery, type: ISSUE, first: \(discoveryPageSize(for: slice)), after: $afterCursor) {
+          \(slice.graphQLField): search(query: $searchQuery, type: ISSUE, first: \(discoveryPageSize), after: $afterCursor) {
             pageInfo { hasNextPage endCursor }
             nodes {
         \(selection(for: .discovery(slice)))

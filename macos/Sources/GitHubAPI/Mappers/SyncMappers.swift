@@ -280,7 +280,7 @@ enum SyncMappers {
         )
     }
 
-    private static func extractReviewRequestSources(
+    static func extractReviewRequestSources(
         from connection: ReviewRequestConnectionDTO?,
         currentUserLogin: String
     ) -> Set<TaskSource> {

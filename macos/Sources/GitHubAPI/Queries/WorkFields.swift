@@ -198,9 +198,9 @@ package struct WorkFieldProfile: Hashable, Sendable {
     private static let issueBase: Set<WorkField> =
         identity.union([.title, .url, .author, .labels, .latestActivity, .blockers, .parentChain])
 
-    /// Fields for one work search (docs/github-fetch-redesign.md §4.1). `mergeStateStatus` is never searched;
-    /// `GitHubSyncClient` resolves it afterwards for ready-to-merge candidates.
-    package static func search(_ slice: WorkSearchSlice, includeProjectStatus: Bool) -> Self {
+    /// Every field a slice's signals read (docs/github-fetch-redesign.md §4.1); hydration fetches the union across a
+    /// node's slices, restricted to the requested tiers. `mergeStateStatus` is left to the ready-to-merge follow-up.
+    package static func slice(_ slice: WorkSearchSlice, includeProjectStatus: Bool) -> Self {
         let projects: Set<WorkField> = includeProjectStatus ? [.projectStatus] : []
         switch slice {
         case .authoredPR, .assignedPR:
@@ -219,13 +219,12 @@ package struct WorkFieldProfile: Hashable, Sendable {
         }
     }
 
-    /// Discovery search for one slice: identity only, plus `reviewRequests` for review requests so membership can
-    /// tell a direct request from a team request.
+    /// Discovery search for one slice: identity only. (Selecting `reviewRequests` in the search doubled the review
+    /// search's latency on large orgs; `reviewRequestSources` resolves direct vs. team requests per changed PR.)
     package static func discovery(_ slice: WorkSearchSlice) -> Self {
-        let reviewRequests: Set<WorkField> = slice == .reviewRequested ? [.reviewRequests] : []
         switch slice {
         case .authoredPR, .assignedPR, .reviewRequested:
-            return Self(pullRequest: identity.union(reviewRequests))
+            return Self(pullRequest: identity)
         case .assignedIssue:
             return Self(issue: identity)
         case .mention, .ownedRepo:
@@ -244,7 +243,7 @@ package struct WorkFieldProfile: Hashable, Sendable {
     ) -> Self {
         var fields = identity
         for slice in slices {
-            let searched = search(slice, includeProjectStatus: includeProjectStatus).fields(for: kind)
+            let searched = Self.slice(slice, includeProjectStatus: includeProjectStatus).fields(for: kind)
             fields.formUnion(searched.filter { tiers.contains($0.tier) && $0 != .reviewRequests })
         }
         switch kind {
@@ -257,6 +256,10 @@ package struct WorkFieldProfile: Hashable, Sendable {
     package static func singlePullRequest(includeProjectStatus: Bool) -> Self {
         Self(pullRequest: Set(WorkField.allCases.filter { includeProjectStatus || !$0.requiresProjectScope }))
     }
+
+    /// Who a review request went to (the viewer directly, or which teams), for review-requested PRs that are new to the
+    /// slice or changed since their sources were last resolved.
+    package static let reviewRequestSources = Self(pullRequest: [.typeName, .nodeID, .reviewRequests])
 
     /// Follow-up lookup of `mergeStateStatus` for ready-to-merge candidates.
     package static let mergeStates = Self(pullRequest: [.typeName, .nodeID, .mergeStateStatus])

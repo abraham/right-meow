@@ -236,6 +236,7 @@ Keep `XCUITest` intentionally small (5–9 high-signal scenarios) so it validate
 | `make format-check` | `swift format lint --strict` against `macos/.swift-format` (same check as CI `swift-lint`) | `< 5 s` |
 | `make format` | Rewrite Swift sources in place with `swift format` | `< 5 s` |
 | `./macos/scripts/bench-graphql.sh --scope org:<name> --runs 3` | Live, read-only GraphQL latency per field profile (cold vs. warm) via the GitHub CLI's token; not run in CI | `~10 min` |
+| `./macos/scripts/bench-sync.sh --scope org:<name> [--runs 3] [--verbose]` | Live, read-only check of the sync budgets in [github-fetch-redesign.md §2](./github-fetch-redesign.md#2-goals--budgets), using the app's real `WorkspaceCoordinator` + `GitHubSyncClient` (cold start, then steady-state syncs). Runs the `LiveSyncBenchmarkTests` test, which is skipped unless this script supplies a token; not run in CI |
 | `./macos/scripts/bench-updated-at.sh --repo <owner>/<sandbox> --yes` | Live `updatedAt` bump matrix; **writes** to a sandbox repository you own, then cleans up; not run in CI | `~5 min` |
 
 ---

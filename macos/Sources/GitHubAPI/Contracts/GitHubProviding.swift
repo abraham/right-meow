@@ -119,47 +119,6 @@ package enum WorkSearchSlice: String, CaseIterable, Hashable, Sendable {
     case ownedRepo
 }
 
-package struct WorkspaceWorkBatch: Equatable, Sendable {
-    package let authoredPRs: [TaskItem]
-    package let assignedPRs: [TaskItem]
-    package let reviewRequestedPRs: [TaskItem]
-    package let assignedIssues: [TaskItem]
-    package let mentionedItems: [TaskItem]
-    package let namespaceItems: [TaskItem]
-    package let isTruncatedBySource: [WorkSearchSlice: Bool]
-    package let partialErrors: [GitHubAPIError]
-    package let rateLimitCost: Int?
-    package let rateLimitRemaining: Int?
-
-    package var allItems: [TaskItem] {
-        authoredPRs + assignedPRs + reviewRequestedPRs + assignedIssues + mentionedItems + namespaceItems
-    }
-
-    package init(
-        authoredPRs: [TaskItem] = [],
-        assignedPRs: [TaskItem] = [],
-        reviewRequestedPRs: [TaskItem] = [],
-        assignedIssues: [TaskItem] = [],
-        mentionedItems: [TaskItem] = [],
-        namespaceItems: [TaskItem] = [],
-        isTruncatedBySource: [WorkSearchSlice: Bool] = [:],
-        partialErrors: [GitHubAPIError] = [],
-        rateLimitCost: Int? = nil,
-        rateLimitRemaining: Int? = nil
-    ) {
-        self.authoredPRs = authoredPRs
-        self.assignedPRs = assignedPRs
-        self.reviewRequestedPRs = reviewRequestedPRs
-        self.assignedIssues = assignedIssues
-        self.mentionedItems = mentionedItems
-        self.namespaceItems = namespaceItems
-        self.isTruncatedBySource = isTruncatedBySource
-        self.partialErrors = partialErrors
-        self.rateLimitCost = rateLimitCost
-        self.rateLimitRemaining = rateLimitRemaining
-    }
-}
-
 package struct CheckRunDetail: Equatable, Sendable {
     package let name: String
     package let status: String
@@ -353,7 +312,6 @@ package protocol GitHubEventStreamProviding: Sendable {
 }
 
 package protocol GitHubSyncProviding: Sendable {
-    func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
     /// Identity-only work searches (one request per search). Throws only when every search fails or on `401`.
     func discoverWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkDiscovery
     /// Fetches the requested tiers for each node in `nodes(ids:)` batches, calling `onBatch` as each batch lands.

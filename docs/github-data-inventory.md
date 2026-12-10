@@ -34,7 +34,7 @@ All REST paths are relative to `https://api.github.com`. `{o}/{r}` is `{owner}/{
 | :--- | :--- | :--- | :--- |
 | GraphQL `WorkspaceDiscovery` (one per search alias) | `GitHubSyncClient.discoverWork` | Every workspace sync | Identity fields + slice membership ([fetch redesign §5](./github-fetch-redesign.md#5-discovery-layer)) |
 | GraphQL `WorkHydration` (`nodes(ids:)`) | `GitHubSyncClient.hydrateWork` | New/changed nodes and due tiers each sync; volatile-only scheduler ticks; Event Streams events | The fields below (§3, §4) for the tiers requested ([fetch redesign §6–§7](./github-fetch-redesign.md#6-hydration-planner--batched-fetcher)) |
-| GraphQL `WorkspaceWorkSearch` (one per search alias) | `GitHubSyncClient.fetchWorkspaceWork` | Tests only (golden reference until the redesign cutover) | PR + Issue work items with every field (§3, §4) |
+| GraphQL `ReviewRequestSources` (`nodes(ids:)`) | `GitHubSyncClient.discoverWork` | Review-requested PRs that are new to the slice or changed | `reviewRequests` → direct vs. team sources (§3.2) |
 | GraphQL `PullRequestMergeStates` | `GitHubSyncClient` (after each hydration batch with PR volatile fields) | Only for "Ready to merge" candidates | `mergeStateStatus` (§3) |
 | GraphQL `SinglePullRequestRefresh` | `GitHubSyncClient.fetchPullRequest` | Event Streams event for a PR the latest discovery didn't find | One PR, incl. `mergeStateStatus` (§3) |
 | REST `GET /notifications` | `fetchNotifications` | Every sync (conditional, `304` free) | Unread notifications (§5) |
@@ -49,9 +49,15 @@ All REST paths are relative to `https://api.github.com`. `{o}/{r}` is `{owner}/{
 
 ---
 
-## 3. Pull Request Fields (Work Searches & Single-PR Refresh)
+## 3. Pull Request Fields (Discovery, Hydration & Single-PR Refresh)
 
-Requested by `WorkspaceWorkSearch` (`search(type: ISSUE)` → `... on PullRequest`) for the `authoredPRs`, `assignedPRs`, `reviewRequestedPRs`, `mentionedItems`, and `namespaceItems` searches, and by `SinglePullRequestRefresh` (`repository.pullRequest(number:)`). Mapped by `SyncMappers.mapWorkNode` / `mapPRHealth`. Each search selects only the fields its slice needs (`WorkFieldProfile.search`, see [github-api.md §4.2](./github-api.md#42-workspace-data-collection-read-sources)): `reviewDecision`, `mergeable`, `reviewThreads`, and the check rollup are fetched for authored, assigned, and Personal-namespace PRs; `reviewRequests` and the check rollup for review requests; `issueType` for assigned issues.
+Identity fields come from the `WorkspaceDiscovery` searches for `authoredPRs`, `assignedPRs`, `reviewRequestedPRs`, `mentionedItems`, and `namespaceItems`. Everything else comes from `WorkHydration` `nodes(ids:)` (`... on PullRequest`), and `reviewRequests` from the `ReviewRequestSources` lookup. `SinglePullRequestRefresh` (`repository.pullRequest(number:)`) remains as a fallback for Event Streams events on PRs that discovery didn't find. Fields are mapped by `SyncMappers.mapWorkNode` / `mapPRHealth`.
+
+Each node hydrates only what its slices need (`WorkFieldProfile.slice`, see [github-api.md §4.2](./github-api.md#42-workspace-data-collection-read-sources)), refreshed per tier ([fetch redesign §4](./github-fetch-redesign.md#4-field-tiers)):
+
+- **Authored, assigned, and Personal-namespace PRs:** `reviewDecision`, `mergeable`, `reviewThreads`, and the check rollup.
+- **Review requests:** the check rollup (plus `reviewRequests` from the lookup).
+- **Assigned issues:** `issueType`.
 
 ### 3.1 Identity & Display
 
@@ -99,7 +105,7 @@ Requested by `WorkspaceWorkSearch` (`search(type: ISSUE)` → `... on PullReques
 
 ## 4. Issue Fields (Work Searches)
 
-Requested by `WorkspaceWorkSearch` (`... on Issue`) for `assignedIssues`, `mentionedItems`, and `namespaceItems`. Issues share `__typename`, `number`, `title`, `url`, `state`, `updatedAt`, `repository`, `author`, `labels`, `projectItems`, and `comments(last: 1)` with §3 (same mapping and signals). Issue-only fields:
+Hydrated by `WorkHydration` (`... on Issue`) for issues discovered by `assignedIssues`, `mentionedItems`, and `namespaceItems`. Issues share `__typename`, `number`, `title`, `url`, `state`, `updatedAt`, `repository`, `author`, `labels`, `projectItems`, and `comments(last: 1)` with §3 (same mapping and signals). Issue-only fields:
 
 | Used today (GraphQL) | Domain property | Drives | REST equivalent |
 | :--- | :--- | :--- | :--- |

@@ -36,7 +36,7 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
     private let mergeOptionsHandler: MergeOptionsHandler
     private let pendingWorkflowsHandler: PendingWorkflowsHandler
 
-    /// Counts work fetches through either path (`fetchWorkspaceWork` or `discoverWork`).
+    /// Counts `discoverWork` calls (one per sync).
     package private(set) var workCallCount = 0
     package private(set) var hydrationRequests: [WorkHydrationRequest] = []
     /// Latest work batch per scope, served back by `hydrateWork` (the stub's view of what GitHub has).
@@ -95,12 +95,6 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
     /// Makes every subsequent work fetch return `batch`.
     package func setWorkBatch(_ batch: WorkspaceWorkBatch) {
         workHandler = { _, _ in batch }
-    }
-
-    package func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
-    {
-        workCallCount += 1
-        return try await workHandler(scope, currentUserLogin)
     }
 
     /// Discovery derived from the work handler's batch: each slice's items become identity-only nodes.

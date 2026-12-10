@@ -5,11 +5,13 @@ import Foundation
 
 extension GitHubSyncClient {
     /// Target latency per hydration request; GitHub aborts GraphQL requests past 10 s.
-    static let hydrationTargetMs: Double = 3_000
+    static let hydrationTargetMs: Double = 2_000
     /// Fixed cost of any GraphQL request, measured in Phase 0.
     static let hydrationOverheadMs: Double = 500
     /// A batch slower than this halves the profile's next batch size.
-    static let hydrationSlowMs: Double = 5_000
+    static let hydrationSlowMs: Double = 3_500
+    /// The first batch of a sync stays small so the likely top card is hydrated (and shown) quickly.
+    static let firstHydrationBatchLimit = 4
     static let hydrationBatchSizeRange = 3...50
     /// Hydration requests in flight at once, to stay clear of GitHub's secondary rate limits.
     static let maxConcurrentHydrationRequests = 3
@@ -34,13 +36,20 @@ extension GitHubSyncClient {
                             graphqlURL: graphqlURL,
                             scopeOrganization: scopeOrganization
                         )
-                        let nodes = page.nodes.compactMap {
+                        var nodes = page.nodes.compactMap {
                             SyncMappers.mapDiscoveredNode($0, slice: search.slice, currentUserLogin: currentUserLogin)
+                        }
+                        var errors = page.errors
+                        if search.slice == .reviewRequested {
+                            let resolved = try await self.resolveReviewSources(
+                                for: nodes, currentUserLogin: currentUserLogin, graphqlURL: graphqlURL)
+                            nodes = resolved.nodes
+                            errors += resolved.errors
                         }
                         return (
                             search.slice,
                             .success(
-                                SearchNodesPageSummary(nodes: nodes, isTruncated: page.isTruncated, errors: page.errors)
+                                SearchNodesPageSummary(nodes: nodes, isTruncated: page.isTruncated, errors: errors)
                             )
                         )
                     } catch {
@@ -98,6 +107,13 @@ extension GitHubSyncClient {
         var queue = HydrationQueue(requests: requests, includeProjectStatus: includeProjectStatus)
         guard !queue.isEmpty else { return WorkHydrationResult() }
         let progress = HydrationProgress(remaining: queue.count)
+        var isFirstBatch = true
+        let batchSize = { (profile: HydrationProfile) -> Int in
+            let size = self.hydrationBatchSize(for: profile)
+            guard isFirstBatch else { return size }
+            isFirstBatch = false
+            return min(size, Self.firstHydrationBatchLimit)
+        }
 
         var hydratedCount = 0
         var requestCount = 0
@@ -105,7 +121,7 @@ extension GitHubSyncClient {
         try await withThrowingTaskGroup(of: HydrationBatchOutcome.self) { group in
             var inFlight = 0
             while inFlight < Self.maxConcurrentHydrationRequests,
-                let next = queue.nextBatch(batchSize: hydrationBatchSize(for:))
+                let next = queue.nextBatch(batchSize: batchSize)
             {
                 group.addTask {
                     try await self.fetchHydrationBatch(
@@ -119,7 +135,7 @@ extension GitHubSyncClient {
                 requestCount += outcome.requestCount
                 partialErrors.append(contentsOf: outcome.errors)
                 // Cut the next batch only now, so it uses the cost observed so far.
-                if let next = queue.nextBatch(batchSize: hydrationBatchSize(for:)) {
+                if let next = queue.nextBatch(batchSize: batchSize) {
                     group.addTask {
                         try await self.fetchHydrationBatch(
                             next, currentUserLogin: currentUserLogin, graphqlURL: graphqlURL, splitOnFailure: true,
@@ -134,6 +150,102 @@ extension GitHubSyncClient {
         }
         return WorkHydrationResult(
             hydratedCount: hydratedCount, requestCount: requestCount, partialErrors: uniqueErrors)
+    }
+
+    // MARK: - Review-request sources
+
+    /// Direct vs. team review requests for discovered review-requested PRs. Only PRs that are new or whose `updatedAt`
+    /// moved are looked up (`nodes(ids:)`, concurrently in batches); the rest reuse cached sources. A failed lookup
+    /// keeps the previously resolved sources, falling back to a direct request.
+    func resolveReviewSources(
+        for nodes: [DiscoveredWorkNode],
+        currentUserLogin: String,
+        graphqlURL: URL
+    ) async throws -> (nodes: [DiscoveredWorkNode], errors: [GitHubAPIError]) {
+        let cached = reviewSourceCache[currentUserLogin] ?? [:]
+        let stale = nodes.filter { cached[$0.nodeID]?.updatedAt != $0.updatedAt }.map(\.nodeID)
+            .filter(Self.isValidNodeID)
+        let batchSize = GitHubGraphQLQueries.reviewSourcesBatchSize
+        let batches = stride(from: 0, to: stale.count, by: batchSize).map {
+            Array(stale[$0..<min($0 + batchSize, stale.count)])
+        }
+        var fetched: [String: Set<TaskSource>] = [:]
+        var errors: [GitHubAPIError] = []
+        try await withThrowingTaskGroup(of: Result<[String: Set<TaskSource>], GitHubAPIError>.self) { group in
+            for ids in batches {
+                group.addTask {
+                    try await self.fetchReviewSources(
+                        ids: ids, currentUserLogin: currentUserLogin, graphqlURL: graphqlURL)
+                }
+            }
+            for try await result in group {
+                switch result {
+                case .success(let sources): fetched.merge(sources) { _, new in new }
+                case .failure(let error): errors.append(error)
+                }
+            }
+        }
+
+        var updatedCache: [String: ReviewSourcesEntry] = [:]
+        let resolved = nodes.map { node -> DiscoveredWorkNode in
+            let sources: Set<TaskSource>
+            if let fresh = fetched[node.nodeID] {
+                sources = fresh
+                updatedCache[node.nodeID] = ReviewSourcesEntry(updatedAt: node.updatedAt, sources: fresh)
+            } else if let previous = cached[node.nodeID] {
+                sources = previous.sources
+                updatedCache[node.nodeID] = previous
+            } else {
+                sources = node.sources
+            }
+            return DiscoveredWorkNode(
+                canonicalID: node.canonicalID,
+                nodeID: node.nodeID,
+                repoOwner: node.repoOwner,
+                repoName: node.repoName,
+                kind: node.kind,
+                number: node.number,
+                isOpen: node.isOpen,
+                isDraft: node.isDraft,
+                updatedAt: node.updatedAt,
+                sources: sources
+            )
+        }
+        reviewSourceCache[currentUserLogin] = updatedCache
+        return (resolved, errors)
+    }
+
+    private func fetchReviewSources(ids: [String], currentUserLogin: String, graphqlURL: URL) async throws
+        -> Result<[String: Set<TaskSource>], GitHubAPIError>
+    {
+        do {
+            let document = GitHubGraphQLQueries.nodes(
+                ids: ids, profile: .reviewRequestSources, operationName: "ReviewRequestSources")
+            let response = try await executor.execute(
+                method: "POST",
+                url: graphqlURL,
+                operation: "GraphQL ReviewRequestSources (\(ids.count))",
+                body: try JSONEncoder().encode(GraphQLRequestPayload(query: document, variables: [:])),
+                isIdempotentRead: true
+            )
+            let decoded = try JSONDecoder().decode(NodesGraphQLResponseDTO.self, from: response.body)
+            let errors = await recordGraphQLErrors(
+                decoded.errors ?? [], rateLimit: decoded.data?.rateLimit, response: response, scopeOrganization: nil)
+            var sources: [String: Set<TaskSource>] = [:]
+            for node in (decoded.data?.nodes ?? []).compactMap({ $0 }) {
+                guard let id = node.id, node.reviewRequests != nil else { continue }
+                sources[id] = SyncMappers.extractReviewRequestSources(
+                    from: node.reviewRequests, currentUserLogin: currentUserLogin)
+            }
+            if sources.isEmpty, let first = errors.first {
+                return .failure(first)
+            }
+            return .success(sources)
+        } catch let error as GitHubAPIError where !Self.isFatal(error) {
+            return .failure(error)
+        } catch is DecodingError {
+            return .failure(.decoding(endpoint: "POST /graphql", message: "ReviewRequestSources"))
+        }
     }
 
     // MARK: - Batching
@@ -259,6 +371,11 @@ extension GitHubSyncClient {
         if case .unauthorized = error { return true }
         return false
     }
+}
+
+struct ReviewSourcesEntry: Sendable {
+    let updatedAt: Date
+    let sources: Set<TaskSource>
 }
 
 /// Requests still waiting for a batch to finish, so callers can tell the last batch apart.

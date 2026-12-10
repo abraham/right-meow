@@ -138,8 +138,8 @@ struct WorkFetchPipelineTests {
             .map(Set.init)
     }
 
-    @Test("Discover + hydrate ranks exactly like the legacy full-field searches, then refetches only what changed")
-    func pipelineMatchesLegacyAndStaysIncremental() async throws {
+    @Test("Discover + hydrate keeps the pre-redesign golden ranking, then refetches only what changed")
+    func pipelineKeepsGoldenRankingAndStaysIncremental() async throws {
         let github = ScriptedGitHub()
         seed(github)
         let clock = TestClock()
@@ -148,29 +148,6 @@ struct WorkFetchPipelineTests {
             transport: transport, rateLimitTracker: RateLimitTracker(), tokenProvider: { "token" }, sleep: { _ in },
             now: { clock.now() })
         let syncClient = GitHubSyncClient(executor: executor, now: { clock.now() })
-
-        // Golden: the legacy searches applied per slice, read back, and ranked.
-        let legacyDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
-        let batch = try await syncClient.fetchWorkspaceWork(scope: scope, currentUserLogin: "abraham")
-        let legacySlices: [(SourceKind, [TaskItem])] = [
-            (.authoredPR, batch.authoredPRs), (.assignedPR, batch.assignedPRs),
-            (.reviewRequested, batch.reviewRequestedPRs), (.assignedIssue, batch.assignedIssues),
-            (.mention, batch.mentionedItems), (.ownedRepo, batch.namespaceItems),
-        ]
-        for (kind, items) in legacySlices {
-            try await legacyDB.applySourceSync(
-                accountLogin: "abraham", scope: scope, sourceKind: kind, items: items,
-                syncMeta: SourceSyncMetadata(
-                    status: .ok, attemptedAt: clock.now(), succeededAt: clock.now(), httpStatus: 200, pagesFetched: 1,
-                    isTruncated: false))
-        }
-        let legacyItems = TaskDeduplicator().deduplicate(try await legacyDB.loadWorkspaceSnapshot(scope: scope).items)
-        let golden = RuleBasedPrioritizer().rank(
-            items: legacyItems,
-            context: RankingContext(currentUserLogin: "abraham", scope: scope, now: clock.now()),
-            policy: .balanced
-        )
-        #expect(golden.count == 6)
 
         let cacheDB = try await Task.detached { try GitHubCacheDatabase(inMemory: true) }.value
         let userDB = try await Task.detached { try UserStateDatabase(inMemory: true) }.value
@@ -188,9 +165,19 @@ struct WorkFetchPipelineTests {
             Issue.record("Expected a ranked queue after the first sync")
             return
         }
-        #expect(queue.rankedTasks.map(\.item.canonicalID) == golden.map(\.item.canonicalID))
-        #expect(queue.rankedTasks.map(\.primarySignalID) == golden.map(\.primarySignalID))
-        #expect(queue.rankedTasks.map(\.finalScore) == golden.map(\.finalScore))
+        // Golden ranking: what the pre-redesign full-field searches produced for these fixtures (verified equal while
+        // both paths existed).
+        let golden: [(String, RankingSignalID, Double)] = [
+            ("pr:abraham/other#5", .prReviewRequestedDirect, 126.75),
+            ("pr:abraham/right-meow#1", .prAuthoredCIFailing, 100.0),
+            ("pr:abraham/right-meow#2", .prReviewRequestedDirect, 98.0),
+            ("pr:abraham/right-meow#3", .prAuthoredReadyToMerge, 77.0),
+            ("issue:abraham/right-meow#4", .issueAssigned, 65.0),
+            ("issue:abraham/right-meow#6", .repoOpenIssue, 45.0),
+        ]
+        #expect(queue.rankedTasks.map(\.item.canonicalID.rawValue) == golden.map(\.0))
+        #expect(queue.rankedTasks.map(\.primarySignalID) == golden.map(\.1))
+        #expect(queue.rankedTasks.map(\.finalScore) == golden.map(\.2))
         #expect(
             hydratedIDs(await graphQLQueries(transport, from: start)).reduce(into: Set()) { $0.formUnion($1) }
                 == ["PR_1", "PR_2", "PR_3", "I_4", "PR_5", "I_6"])

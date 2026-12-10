@@ -4,7 +4,7 @@ import Testing
 @Suite("Work field profiles & generated GraphQL documents")
 struct WorkFieldsTests {
     @Test(
-        "Each work search selects only the fields its slice's signals read",
+        "Each slice's profile selects only the fields its signals read",
         arguments: [
             (
                 WorkSearchSlice.authoredPR,
@@ -33,8 +33,8 @@ struct WorkFieldsTests {
             ),
         ]
     )
-    func searchDocumentsSelectPerSliceFields(slice: WorkSearchSlice, included: [String], excluded: [String]) {
-        let document = GitHubGraphQLQueries.workSearchPage(slice: slice, includeProjectStatus: true)
+    func sliceProfilesSelectPerSliceFields(slice: WorkSearchSlice, included: [String], excluded: [String]) {
+        let document = GitHubGraphQLQueries.selection(for: .slice(slice, includeProjectStatus: true))
 
         for field in included {
             #expect(document.contains(field), "\(slice) should select \(field)")
@@ -47,11 +47,18 @@ struct WorkFieldsTests {
     @Test("Projects (v2) Status is requested only when the token can read projects")
     func projectStatusRequiresScope() {
         for slice in WorkSearchSlice.allCases {
-            #expect(
-                GitHubGraphQLQueries.workSearchPage(slice: slice, includeProjectStatus: true).contains("projectItems"))
-            #expect(
-                !GitHubGraphQLQueries.workSearchPage(slice: slice, includeProjectStatus: false).contains("projectItems")
-            )
+            let hydration = { (include: Bool) in
+                GitHubGraphQLQueries.nodes(
+                    ids: ["N_1"],
+                    profile: .hydration(
+                        kind: slice == .assignedIssue ? .issue : .pullRequest, slices: [slice], tiers: [.slowMetadata],
+                        includeProjectStatus: include),
+                    operationName: "WorkHydration"
+                )
+            }
+            #expect(hydration(true).contains("projectItems"))
+            #expect(!hydration(false).contains("projectItems"))
+            #expect(!GitHubGraphQLQueries.discoverySearchPage(slice: slice).contains("projectItems"))
         }
         #expect(
             !GitHubGraphQLQueries.singlePullRequest(number: 1, includeProjectStatus: false).contains("projectItems"))
@@ -60,8 +67,8 @@ struct WorkFieldsTests {
     @Test("Every work field is fetched by some generated document for each node kind it applies to")
     func everyWorkFieldIsFetched() {
         let profiles =
-            WorkSearchSlice.allCases.map { WorkFieldProfile.search($0, includeProjectStatus: true) }
-            + [.singlePullRequest(includeProjectStatus: true), .mergeStates]
+            WorkSearchSlice.allCases.map { WorkFieldProfile.slice($0, includeProjectStatus: true) }
+            + [.singlePullRequest(includeProjectStatus: true), .mergeStates, .reviewRequestSources]
 
         for field in WorkField.allCases {
             for kind in field.kinds {

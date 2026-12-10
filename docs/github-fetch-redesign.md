@@ -1,6 +1,6 @@
 # GitHub Fetch Redesign — Plan
 
-> **Status:** In progress — Phases 0–5 implemented
+> **Status:** Implemented — Phases 0–5 and 7 (cutover) done; Phase 6 (cross-workspace discovery) is optional and not started
 > **Scope:** Rewrite how `GitHubAPI` groups, fetches, caches, and refreshes GitHub data for speed and efficiency: discovery vs. hydration, field tiers, query planning, incremental sync, and the storage/scheduler changes it needs
 > **Related:** [github-data-inventory.md](./github-data-inventory.md) · [github-api.md](./github-api.md) · [storage.md](./storage.md) · [core.md](./core.md) · [prioritization-engine.md](./prioritization-engine.md)
 
@@ -22,14 +22,16 @@ Today every sync (default every 60 s) runs up to 6 searches per workspace, and *
 
 ## 2. Goals & Budgets
 
-| Metric | Today (large org, measured or estimated) | Target |
-| :--- | :--- | :--- |
-| Steady-state sync wall time (nothing changed) | 7–25 s (sequential pages per search) | **≤ 2 s** |
-| Steady-state GraphQL requests per sync | 5–30 | **≤ 6** cheap discovery requests + hydration of changed nodes only |
-| Cold start to first ranked card | 10–25 s | **≤ 4 s** (top candidates hydrated first) |
-| Largest single GraphQL request | 7–11 s | **≤ 4 s** (hard ceiling 6 s) |
-| `502`/`504` timeouts | Frequent on large orgs | **0** in normal operation |
-| Focused card enrichment | 4 requests | **1 request** (+ avatars) |
+| Metric | Before (large org, measured or estimated) | Target | After (Phase 7, `bench-sync.sh`) |
+| :--- | :--- | :--- | :--- |
+| Steady-state sync wall time (nothing changed) | 7–25 s (sequential pages per search) | **≤ 2 s** | 3.6–3.9 s median — **not met**. It equals the slowest concurrent search (`mentions:@me`, 2.4–3.9 s warm), a floor no search-based discovery can beat |
+| Steady-state GraphQL requests per sync | 5–30 | **≤ 6** cheap discovery requests + hydration of changed nodes only | **5** ✅ (one per search) |
+| Cold start to first ranked card | 10–25 s | **≤ 4 s** (top candidates hydrated first) | 4.1–4.6 s — just over |
+| Largest single GraphQL request | 7–11 s | **≤ 4 s** (hard ceiling 6 s) | 3.1–3.9 s ✅, except one transient 7.2 s search in one of three runs |
+| `502`/`504` timeouts | Frequent on large orgs | **0** in normal operation | **0** ✅ |
+| Focused card enrichment | 4 requests | **1 request** (+ avatars) | **1** ✅ |
+
+Measured against a large organization with 410 ranked tasks; full results in [github-api.md §5.5](./github-api.md#55-measured-sync-budgets).
 
 ---
 
@@ -80,7 +82,7 @@ PR **core** is title, URL, author, labels, latest activity, and `additions`/`del
 | Slice | T1 | T2 | T3 |
 | :--- | :--- | :--- | :--- |
 | Authored / assigned PR | Core | Checks + failing count, `mergeable`, `reviewDecision`, `reviewThreads`, check suites; `mergeStateStatus` only for ready-to-merge candidates (follow-up query) | Projects, `viewerPermission` |
-| Review-requested PR | Core, `reviewRequests` | Checks + failing count (`mod.review_ci_failing`), check suites | Projects, `viewerPermission` |
+| Review-requested PR | Core (`reviewRequests` via the `ReviewRequestSources` lookup, §5) | Checks + failing count (`mod.review_ci_failing`), check suites | Projects, `viewerPermission` |
 | Mentioned PR | Core | Check suites | Projects, `viewerPermission` |
 | Owned-repo PR (Personal) | Core | Same as authored (draft-ready + workflow approval apply) | Projects, `viewerPermission` |
 | Assigned issue | Core, `issueType` | `issueDependenciesSummary` | Projects, `parent` chain |
@@ -106,11 +108,15 @@ Check suites (with `viewerPermission`) are fetched for every PR because workflow
 
 1. **Cheap membership searches.** Keep one concurrent request per search (never alias-batched), but select **T0 only** with `first: 100`. T0 at `first: 100` measured 1.8–2.9 s warm (up to 4.6 s cold), flat in page size. One page covers almost every user; follow cursors only when `hasNextPage`.
 2. **One membership index per sync.** Merge all search results into `NodeRef`s keyed by node `id`, each with `Set<TaskSource>`. Duplicates across searches are collapsed **before** hydration.
-3. **Review-request type from discovery.** Direct vs. team review needs `reviewRequests`; run it as T1 only for nodes in the `reviewRequestedPRs` slice.
+3. **Review-request type.** Direct vs. team review needs `reviewRequests`. Look it up only for review-requested PRs that are new to the slice or changed (see below).
 4. **Cross-workspace discovery (optional, Phase 6).** Run the viewer-centric searches (`author:@me`, `assignee:@me`, `review-requested:@me`, `mentions:@me`) **without** an `org:` qualifier once, then partition locally by `repository.owner.login`. All workspaces come from one discovery pass, so switching workspaces is instant from cache. Keep per-org searches as a fallback when SSO filtering hides results (see §10).
 5. **Search-index lag.** Search can lag writes by seconds to minutes. Discovery only decides *membership*; hydrated state always comes from `nodes(ids:)`, which is read-after-write consistent. After in-app actions, the write-through cache patch remains authoritative until discovery catches up.
 
-**Implemented (Phase 3):** `GitHubSyncClient.discoverWork` runs every search concurrently with `WorkFieldProfile.discovery(_:)` (T0, plus `reviewRequests` for `reviewRequestedPRs`) at `first: 100` (`first: 50` for review requests). A failed search leaves its cached membership untouched; the sync fails only if every search fails.
+**Implemented (Phases 3 and 7):**
+
+- `GitHubSyncClient.discoverWork` runs every search concurrently with `WorkFieldProfile.discovery(_:)`: T0 only, at `first: 100`.
+- A failed search leaves its cached membership untouched; the sync fails only if every search fails.
+- **Review sources (Phase 7):** these came from selecting `reviewRequests` in the review search at `first: 50`, but in a large org that took two sequential 3+ s pages for 79 PRs. A single 100-node page with `reviewRequests` measured 5.2–5.7 s, versus 2.2–2.7 s identity-only. So discovery is identity-only, and a `ReviewRequestSources` `nodes(ids:)` lookup (concurrent batches of 25, ~0.3–1 s each) resolves sources. It covers only PRs that are new to the slice or whose `updatedAt` moved, using a per-account cache. A steady-state sync makes no lookups.
 
 ---
 
@@ -139,7 +145,10 @@ Check suites (with `viewerPermission`) are fetched for every PR because workflow
 
 **Implemented (Phase 3)** in `HydrationPlanner` (`macos/Sources/AppCore/Support`) and `GitHubSyncClient.hydrateWork`, with these deviations:
 
-- **Cost model:** `perNodeMs` is an EWMA (weight 0.3) of observed latency; a batch slower than 5 s or a timeout at least doubles it, halving the next batch. There's no fixed "+2" growth step: fast batches lower the estimate, which grows the next batch.
+- **Cost model:** `perNodeMs` is an EWMA (weight 0.3) of observed latency. There's no fixed "+2" growth step: fast batches lower the estimate, which grows the next batch. Phase 7 tightened it after measuring a large org, where per-PR latency for all tiers varied from 150 to 600 ms:
+  - `targetMs` is 2,000 (was 3,000).
+  - A batch slower than 3.5 s (was 5 s), or a timeout, at least doubles `perNodeMs`, halving the next batch.
+  - The first batch of a sync is capped at 4 nodes so the top card hydrates in about 1 s.
 - **Concurrency:** the cap of 3 applies to hydration. Discovery's ≤ 6 identity-only searches all run at once.
 - **Split-on-timeout:** `502`/`503`/`504` or a client timeout splits the batch and retries each half once. Hydration requests aren't retried at the same size.
 - **Progressive publish:** only on a cold start (no cached items). The queue re-ranks after each batch except the last, which the normal post-sync read publishes. Warm syncs publish once.
@@ -223,11 +232,11 @@ Today `cached_source_entities` stores a **full copy of each item per `(scope_key
 | **0. Measure** ✅ | `macos/scripts/bench-graphql.sh` (read-only) times T0 discovery and each profile via `nodes(ids:)`, cold and warm; `macos/scripts/bench-updated-at.sh` (sandbox writes) records which changes advance `updatedAt`. GraphQL requests log node count and cost in the Activity Log. | Done: baseline in [github-api.md §5.4](./github-api.md#54-measured-graphql-costs-baseline); tiers and cost seeds updated above |
 | **1. Field model** ✅ | `FieldTier`, `WorkField`, and `WorkFieldProfile` (`WorkFields.swift`); generated documents for work searches, `nodes(ids:)` batches, and the single-PR refresh; DTO cleanup; cheaper selections (§4.2). Work searches use per-slice profiles now. | Done: `WorkFieldsTests` cover each slice's document, the `read:project` gate, and that every field is fetched; every generated document validated live against a large org and decoded by the app's mappers |
 | **2. Storage** ✅ | `nodes`, `node_memberships`, `node_ancestors` (migration `v7_normalized_nodes`); `NodeCacheStore` with tier-scoped writes and fetch state; snapshot reads merge nodes with notification/Copilot observations. Work-search rows leave `cached_source_entities` at the Phase 3 cutover (§8). | Done: `NodeCacheTests` cover atomic membership replacement, ghost pruning, truncation preservation, tier-scoped writes and stale-content detection, parent chains, and dedup with notifications/Copilot; migration verified on a copy of a real cache |
-| **3. Discovery + hydration** ✅ | T0 discovery, planner, batched fetcher with cost model, adaptive sizing, split-on-timeout, concurrency cap, progressive publish; cutover to the node cache (§5–§8 list deviations) | Done: `WorkFetchPipelineTests` rank the legacy search path and discover + hydrate identically, show a steady-state sync is discovery only (≤ 6 requests), and that changed or TTL-expired nodes alone re-hydrate; `WorkHydrationTests` and `HydrationPlannerTests` cover discovery mapping, split-on-timeout, TTLs, and priority. The old search path stays (golden reference) until Phase 7 |
+| **3. Discovery + hydration** ✅ | T0 discovery, planner, batched fetcher with cost model, adaptive sizing, split-on-timeout, concurrency cap, progressive publish; cutover to the node cache (§5–§8 list deviations) | Done: `WorkFetchPipelineTests` rank the legacy search path and discover + hydrate identically, show a steady-state sync is discovery only (≤ 6 requests), and that changed or TTL-expired nodes alone re-hydrate; `WorkHydrationTests` and `HydrationPlannerTests` cover discovery mapping, split-on-timeout, TTLs, and priority. The old search path was kept as the golden reference until Phase 7 |
 | **4. Volatile refresh** ✅ | T2/T3 TTL policy (§7) in `HydrationPlanner`; volatile-only ticks in `SyncScheduler`; Event Streams events re-hydrate only the tiers they change | Done: `HydrationPlannerTests` check each TTL just before and at its due time, slow metadata, manual refresh, and the next due date; `schedulerVolatileRefreshTicks` uses `TestClock` to show volatile ticks run between full syncs without delaying them; `WorkFetchPipelineTests` shows pending-checks and focused TTLs, a volatile-only refresh with no discovery, and a check-suite event as exactly one `nodes(ids:)` request with no content fields |
 | **5. Focused consolidation** ✅ | `FocusedPullRequest` / `FocusedIssue` GraphQL queries (`fetchFocusedTask`) replace the REST PR, check-runs, and comments reads and the actors query | Done: one request per card (`GitHubEnrichmentTests`, `focusedTaskCallCount`); merge state maps exactly like REST for every state; validated live against a public repository, where branches, head SHA, merge state, and failing check names and URLs matched REST. Two intended differences: comments are now the newest 10 (REST returned the oldest 10, so busy threads showed a stale "latest comment"), and bot comment logins keep REST's `[bot]` suffix |
 | **6. Cross-workspace discovery** *(optional)* | Unscoped viewer searches partitioned by owner; per-org SSO fallback | Workspace switch renders from cache with 0 discovery requests |
-| **7. Cutover** | Remove old search fragment path, update [github-api.md](./github-api.md), [storage.md](./storage.md), [core.md](./core.md), [github-data-inventory.md](./github-data-inventory.md) | Budgets in §2 met against a large org with the bench script |
+| **7. Cutover** ✅ | Remove the old search fragment path; update [github-api.md](./github-api.md), [storage.md](./storage.md), [core.md](./core.md), and [github-data-inventory.md](./github-data-inventory.md) | **Done:**<br>• Removed `fetchWorkspaceWork`, `WorkspaceWorkSearch`, and its page size. `WorkFieldProfile.search` is now `slice`. `WorkspaceWorkBatch` moved to `TestSupport` as fixture input.<br>• `GitHubSyncClientTests` run their search fixtures through discover → hydrate, and the pipeline test pins the golden ranking.<br>• `macos/scripts/bench-sync.sh` measures the §2 budgets with the app's real sync path. The first run missed four budgets and led to identity-only review discovery plus the source lookup, and to tighter batch sizing.<br>• **Final results:** requests, timeouts, and focused card met; the largest request met except one transient 7.2 s search; first card 4.1–4.6 s, just over. Steady-state wall time (3.6–3.9 s) can't reach 2 s while discovery is search-based (see §12) |
 
 Phases 1–2 can proceed in parallel; 3 depends on both; 4 and 5 depend on 3; 6 is independent after 3.
 
@@ -238,3 +247,5 @@ Phases 1–2 can proceed in parallel; 3 depends on both; 4 and 5 depend on 3; 6 
 1. **Cross-workspace discovery (Phase 6):** worth the SSO edge cases for instant workspace switching?
 2. **CI freshness:** is up to 10 minutes of staleness acceptable for non-focused PRs without an Event Stream, or should the pending-checks TTL apply more broadly? Phase 4 implements the table as written (2 min only for the viewer's PRs with pending checks).
 3. **Progressive rendering:** should the queue re-rank as each hydration batch lands (faster first card, possible reordering), or publish once per sync? Phase 3 re-ranks per batch only on a cold start.
+4. **Steady-state budget:** GitHub's search latency (1.6–3.9 s warm per search, measured) makes the ≤ 2 s target unreachable while discovery is search-based. Options: accept ≈ the slowest search (~3–4 s), or reduce how often the slowest searches run, e.g. checking `mentions:@me` on a longer interval since notifications already report new mentions.
+5. **Cold first card:** 4.1–4.6 s today. Reaching ≤ 4 s reliably needs hydration to start per search as each one returns, instead of after all discovery. That's a pipeline change in `syncGraphQLWork`.

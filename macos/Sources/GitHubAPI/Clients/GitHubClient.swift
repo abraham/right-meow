@@ -47,11 +47,6 @@ package actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActi
         try await authClient.fetchOrganizations(token: token)
     }
 
-    package func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
-    {
-        try await syncClient.fetchWorkspaceWork(scope: scope, currentUserLogin: currentUserLogin)
-    }
-
     package func discoverWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkDiscovery {
         try await syncClient.discoverWork(scope: scope, currentUserLogin: currentUserLogin)
     }

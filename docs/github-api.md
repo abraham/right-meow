@@ -96,19 +96,13 @@ Each workspace refresh runs **3 independent concurrent source groups** (`async l
   4. `assignedIssues`: `is:issue is:open archived:false assignee:@me <scope> sort:updated-desc`
   5. `mentionedItems`: `is:open archived:false mentions:@me <scope> sort:updated-desc`
   6. `namespaceItems` *(Personal workspace only)*: `is:open archived:false user:<login> sort:updated-desc` — includes all open issues and pull requests opened on repositories in the user's personal namespace.
-- **Inline `PullRequest` Fields Fetched:**
-  - `number`, `title`, `url`, `state`, `isDraft`, `updatedAt`, `additions`, `deletions`
-  - `repository { name isArchived owner { login } viewerPermission }`
-  - `author { login __typename avatarUrl(size: 64) }` (detects bots via `__typename == "Bot"`)
-  - `id`, `mergeable` (`MERGEABLE` | `CONFLICTING` | `UNKNOWN`). `mergeStateStatus` (`CLEAN` | `DIRTY` | `BEHIND` | `BLOCKED` | `UNSTABLE`) is **not** requested in searches. After a search's pages are collected, `GitHubSyncClient` resolves it only for PRs where it changes an outcome (open, not draft, `MERGEABLE`, `APPROVED`, checks `SUCCESS`, i.e. "Ready to merge" candidates; 2 of 21 PRs in a large org) with `query PullRequestMergeStates { nodes(ids: [...]) { ... on PullRequest { id mergeStateStatus } } }` in batches of 5 (`mergeStateBatchSize`). This lookup is best-effort; unresolved `MERGEABLE` PRs map to `.unknown(reason: "merge_state_unresolved")` and never look mergeable. The focused #1 card's Merge button uses the REST `mergeable_state` from focused enrichment instead. The targeted single-PR refetch still requests `mergeStateStatus` inline.
-  - `reviewDecision` (`APPROVED` | `CHANGES_REQUESTED` | `REVIEW_REQUIRED` | `null`)
-  - `reviewRequests(first: 20)` → distinguishes **direct** user review request (`requestedReviewer.User.login == @me`) from **team-only** request (`requestedReviewer.Team.slug`)
-  - `commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 50) { ... } } checkSuites(first: 20) { nodes { conclusion workflowRun { databaseId } } } } } }` (counts `ACTION_REQUIRED` workflow runs when `viewerPermission` is `WRITE`/`MAINTAIN`/`ADMIN`)
-  - `reviewThreads(first: 20) { nodes { isResolved } }`
-  - `comments(last: 1) { nodes { author { login __typename } updatedAt bodyText } }`
-  - `labels(first: 20) { nodes { name } }` and, with `read:project`, the Projects (v2) Status column (see below)
-- **Inline `Issue` Fields Fetched:**
-  - `number`, `title`, `url`, `state`, `updatedAt`, `repository { name owner { login } }`, `author { login __typename }`, `issueType { name }`, `issueDependenciesSummary { blockedBy }` (open "blocked by" count), `labels(first: 20) { nodes { name } }`, nested `parent { number repository { name owner { login } } }` chain (up to 7 ancestors), `comments(last: 1) { nodes { author { login __typename } updatedAt } }`, and with `read:project` the Projects (v2) Status column
+- **Generated, per-search field selections.** Selections are not hand-written: `WorkFields.swift` defines every issue/PR field as a `WorkField` with a `FieldTier` (identity, content, volatile, slow metadata; see [github-fetch-redesign.md §4](./github-fetch-redesign.md#4-field-tiers)), and `WorkFieldProfile.search(_:includeProjectStatus:)` picks the fields each search's signals read. `GitHubGraphQLQueries.selection(for:)` turns a profile into `__typename` plus one inline fragment per node kind; overlapping parents (`repository { … }`, `commits(last: 1) { … }`) are merged by GraphQL.
+  - **Every PR:** `id`, `number`, `state`, `isDraft`, `updatedAt`, `repository { name isArchived owner { login } viewerPermission }`, `title`, `url`, `author { login __typename avatarUrl(size: 64) }` (bots via `__typename == "Bot"`), `labels(first: 20)`, latest activity (`comments(last: 1)`, `reviews(last: 1)`, `commits(last: 1) { commit { committedDate author } }`), `additions`/`deletions`, and `checkSuites(first: 20) { conclusion workflowRun { databaseId } }` (counts `ACTION_REQUIRED` runs when `viewerPermission` is `WRITE`/`MAINTAIN`/`ADMIN`).
+  - **Authored, assigned, and Personal-namespace PRs** add `reviewDecision`, `mergeable` (`MERGEABLE` | `CONFLICTING` | `UNKNOWN`), `reviewThreads(first: 20) { isResolved }`, and the check rollup `statusCheckRollup { state contexts(first: 1) { checkRunCountsByState { state count } statusContextCountsByState { state count } } }` (aggregate counts give the failing count without 50 context nodes per PR).
+  - **Review-requested PRs** add `reviewRequests(first: 20)` (direct user request vs. team-only request) and the check rollup; they skip `reviewDecision`, `mergeable`, and `reviewThreads`, which only the viewer's own PRs use.
+  - **Mentioned PRs** get only the every-PR fields.
+  - **Every issue:** `id`, `number`, `state`, `updatedAt`, `repository`, `title`, `url`, `author`, `labels(first: 20)`, `comments(last: 1)`, `issueDependenciesSummary { blockedBy }`, and the nested `parent { number repository { name owner { login } } }` chain (up to 7 ancestors, for epic sub-issues). **Assigned issues** add `issueType { name }`.
+  - **`mergeStateStatus`** (`CLEAN` | `DIRTY` | `BEHIND` | `BLOCKED` | `UNSTABLE`) is **never** searched. After a search's pages are collected, `GitHubSyncClient` resolves it only for PRs where it changes an outcome (open, not draft, `MERGEABLE`, `APPROVED`, checks `SUCCESS`, i.e. "Ready to merge" candidates; 2 of 21 PRs in a large org) with `GitHubGraphQLQueries.nodes(ids:profile: .mergeStates)` in batches of 5 (`mergeStateBatchSize`). This lookup is best-effort; unresolved `MERGEABLE` PRs map to `.unknown(reason: "merge_state_unresolved")` and never look mergeable. The focused #1 card's Merge button uses the REST `mergeable_state` from focused enrichment instead. The targeted single-PR refetch (`WorkFieldProfile.singlePullRequest`) requests every PR field, including `mergeStateStatus`.
 - **Projects (v2) Status column:** `projectItems(first: 10, includeArchived: false) { nodes { status: fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } } } }`, mapped with labels into `TaskItem.workflow` for the `mod.parked` dampener. It is requested **only when the stored session's scopes include `read:project` (or `project`)**. `projectItems` is non-null, so querying it without the scope makes GitHub null the whole issue/PR node. Tokens granted before `read:project` was added keep syncing with labels only until the user signs in again.
 - **Rate Limit Introspection:** Include `rateLimit { cost remaining resetAt }` in every GraphQL query.
 - **Lazy `mergeable == UNKNOWN` Handling:** GitHub computes PR mergeability asynchronously on first read; map `UNKNOWN` to `SignalAvailability.unknown(reason: "computing")` (never treat as a merge conflict) and re-check once if the PR becomes the focused #1 task.
@@ -215,9 +209,9 @@ Measured with `macos/scripts/bench-graphql.sh` (read-only; uses the GitHub CLI's
 | Selection | Nodes | Cold ms | Warm ms | Notes |
 | :--- | ---: | ---: | ---: | :--- |
 | Discovery search, identity fields only (T0) | ≤ 100 | 1,750–4,650 | 1,800–2,900 | Flat in page size; returned 33–78 nodes per search |
-| Today's work search (full PR selection) | 10 | 4,100–5,500 | 4,800–6,500 | One request hung for over an hour (the app's 20 s request timeout covers this) |
-| Today's work search (issues / mentions) | 10 | 3,100–3,250 | 2,000–2,100 | |
-| Today's full PR selection via `nodes(ids:)` | 25 | 11,315 | 9,260 | HTTP `504` on one run |
+| Pre-redesign work search (full PR selection) | 10 | 4,100–5,500 | 4,800–6,500 | One request hung for over an hour (the app's 20 s request timeout covers this) |
+| Pre-redesign work search (issues / mentions) | 10 | 3,100–3,250 | 2,000–2,100 | |
+| Pre-redesign full PR selection via `nodes(ids:)` | 25 | 11,315 | 9,260 | HTTP `504` on one run |
 | PR `reviewDecision` | 25 | 2,976 | 2,183 | Most expensive content field (~80–120 ms/PR) |
 | PR latest activity (`comments` / `reviews` / `commits(last: 1)`) | 25 | 2,001 | 1,780 | |
 | PR title, URL, author, labels | 25 | 704 | 640 | |
@@ -228,7 +222,7 @@ Measured with `macos/scripts/bench-graphql.sh` (read-only; uses the GitHub CLI's
 | PR `mergeStateStatus` | 5 / 10 / 25 | 797 / 4,156 / 10,644 | 2,845 / 4,918 / 9,538 | ~430 ms per PR; HTTP `502` at 25 |
 | PR `viewerPermission` + Projects Status | 25 | 827 | 822 | |
 | Issue content (title, labels, type, blockers, parent, latest comment) | 25 | 781 | 768 | Issues are cheap at any batch size |
-| Today's full Issue selection (7-level parent chain) | 25 | 1,252 | 1,165 | The inline parent chain is not expensive |
+| Pre-redesign full Issue selection (7-level parent chain) | 25 | 1,252 | 1,165 | The inline parent chain is not expensive |
 
 Every request costs 1–2 GraphQL points, so **latency, not the points budget, is the constraint**. A request has roughly 500 ms of fixed overhead plus a per-node cost (`ms ≈ 500 + perNode × n`), so batching small selections is cheap and batching expensive ones is not.
 

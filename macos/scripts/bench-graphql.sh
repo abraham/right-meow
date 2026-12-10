@@ -2,7 +2,7 @@
 # Read-only GraphQL cost benchmark for the fetch redesign (docs/github-fetch-redesign.md, Phase 0).
 #
 # Times the planned discovery (T0) searches and each hydration profile (T1–T3 via `nodes(ids:)`) against a
-# real workspace using the GitHub CLI's token, alongside today's work-search selection for comparison.
+# real workspace using the GitHub CLI's token, alongside the pre-redesign work-search selection for comparison.
 # Only issues GraphQL queries; never mutates anything.
 set -euo pipefail
 
@@ -107,8 +107,8 @@ PR_T2_MERGE_STATE='mergeStateStatus'
 
 PR_T3_META="repository { viewerPermission } $PROJECT_STATUS"
 
-# Today's work-search PR selection (GitHubGraphQLQueries.pullRequestWorkSelection, without mergeStateStatus).
-PR_TODAY="id number title url state isDraft updatedAt additions deletions
+# Pre-redesign work-search PR selection (every field for every PR), kept as the comparison baseline.
+PR_LEGACY="id number title url state isDraft updatedAt additions deletions
   repository { name isArchived owner { login } viewerPermission }
   author { login __typename avatarUrl(size: 64) }
   mergeable reviewDecision
@@ -135,8 +135,8 @@ parent_chain() {
   printf 'parent { number repository { name owner { login } } %s }' "$(parent_chain $((depth - 1)))"
 }
 
-# Today's work-search Issue selection (7-level parent chain inline).
-ISSUE_TODAY="id number title url state updatedAt
+# Pre-redesign work-search Issue selection (7-level parent chain inline), kept as the comparison baseline.
+ISSUE_LEGACY="id number title url state updatedAt
   repository { name isArchived owner { login } }
   author { login __typename avatarUrl(size: 64) }
   issueType { name } issueDependenciesSummary { blockedBy }
@@ -261,13 +261,13 @@ for entry in "${SEARCHES[@]}"; do
   done
 done
 
-echo "==> Today's work-search selection (page size 10)" >&2
+echo "==> Pre-redesign work-search selection (page size 10)" >&2
 for entry in "${SEARCHES[@]}"; do
   alias="${entry%%|*}"
   search="${entry#*|}"
   vars="$(jq -n --arg q "$search" '{q: $q}')"
-  measure "today/search/$alias" 10 \
-    "$(search_query "$alias" 10 "__typename ... on PullRequest { $PR_TODAY } ... on Issue { $ISSUE_TODAY }")" "$vars"
+  measure "legacy/search/$alias" 10 \
+    "$(search_query "$alias" 10 "__typename ... on PullRequest { $PR_LEGACY } ... on Issue { $ISSUE_LEGACY }")" "$vars"
 done
 
 # Each measurement takes the next window of discovered IDs (wrapping), so requests mostly hit nodes that no earlier
@@ -309,12 +309,12 @@ hydrate_profiles PullRequest "$PR_IDS" \
   "pr/t2-reviewer-health|$PR_T2_REVIEWER" \
   "pr/t2-merge-state|$PR_T2_MERGE_STATE" \
   "pr/t3-meta|$PR_T3_META" \
-  "pr/today-full|$PR_TODAY"
+  "pr/legacy-full|$PR_LEGACY"
 
 hydrate_profiles Issue "$ISSUE_IDS" \
   "issue/t1-core|$ISSUE_T1_CORE" \
   "issue/t3-meta|$ISSUE_T3_META" \
-  "issue/today-full|$ISSUE_TODAY"
+  "issue/legacy-full|$ISSUE_LEGACY"
 
 # --- Report ------------------------------------------------------------------------------------------------------
 

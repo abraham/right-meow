@@ -163,20 +163,12 @@ struct CommitChecksConnectionDTO: Decodable {
         struct CommitDTO: Decodable {
             struct StatusCheckRollupDTO: Decodable {
                 struct ContextsDTO: Decodable {
-                    struct ContextNodeDTO: Decodable {
-                        let typeName: String?
-                        let conclusion: String?
-                        let status: String?
-                        let state: String?
-
-                        enum CodingKeys: String, CodingKey {
-                            case typeName = "__typename"
-                            case conclusion
-                            case status
-                            case state
-                        }
+                    struct StateCountDTO: Decodable {
+                        let state: String
+                        let count: Int
                     }
-                    let nodes: [ContextNodeDTO?]
+                    let checkRunCountsByState: [StateCountDTO]?
+                    let statusContextCountsByState: [StateCountDTO]?
                 }
                 let state: String?
                 let contexts: ContextsDTO?
@@ -277,14 +269,12 @@ struct NotificationDTO: Decodable {
             let login: String
         }
         let name: String
-        let fullName: String?
         let htmlURL: String?
         let archived: Bool?
         let owner: OwnerDTO
 
         enum CodingKeys: String, CodingKey {
             case name
-            case fullName = "full_name"
             case htmlURL = "html_url"
             case archived
             case owner
@@ -293,13 +283,12 @@ struct NotificationDTO: Decodable {
 
     let id: String
     let reason: String
-    let unread: Bool
     let updatedAt: String
     let subject: SubjectDTO
     let repository: RepoDTO
 
     enum CodingKeys: String, CodingKey {
-        case id, reason, unread
+        case id, reason
         case updatedAt = "updated_at"
         case subject, repository
     }
@@ -313,19 +302,17 @@ struct CopilotTasksEnvelopeDTO: Decodable {
 
 struct CopilotTaskDTO: Decodable {
     struct RepoInfoDTO: Decodable {
-        let id: Int?
         let name: String?
         let fullName: String?
         let archived: Bool?
         let owner: OwnerDTO?
 
         struct OwnerDTO: Decodable {
-            let id: Int?
             let login: String?
         }
 
         enum CodingKeys: String, CodingKey {
-            case id, name, archived, owner
+            case name, archived, owner
             case fullName = "full_name"
         }
     }
@@ -333,15 +320,7 @@ struct CopilotTaskDTO: Decodable {
     struct ArtifactDTO: Decodable {
         struct ArtifactDataDTO: Decodable {
             let id: Int?
-            let globalID: String?
             let number: Int?
-            let htmlURL: String?
-
-            enum CodingKeys: String, CodingKey {
-                case id, number
-                case globalID = "global_id"
-                case htmlURL = "html_url"
-            }
         }
         let provider: String?
         let type: String?

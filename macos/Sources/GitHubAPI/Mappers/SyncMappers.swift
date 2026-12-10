@@ -307,7 +307,7 @@ enum SyncMappers {
             case "SUCCESS":
                 checksState = .known(.passing)
             case "FAILURE", "ERROR":
-                let failingCount = countFailingContexts(rollup?.contexts?.nodes.compactMap { $0 } ?? [])
+                let failingCount = countFailingContexts(rollup?.contexts)
                 checksState = .known(.failing(count: max(failingCount, 1)))
             case "PENDING", "EXPECTED":
                 checksState = .known(.pending)
@@ -386,19 +386,17 @@ enum SyncMappers {
     }
 
     private static func countFailingContexts(
-        _ nodes: [CommitChecksConnectionDTO.CommitWrapperDTO.CommitDTO.StatusCheckRollupDTO.ContextsDTO.ContextNodeDTO]
+        _ contexts: CommitChecksConnectionDTO.CommitWrapperDTO.CommitDTO.StatusCheckRollupDTO.ContextsDTO?
     ) -> Int {
-        var count = 0
-        for node in nodes {
-            if let conclusion = node.conclusion?.uppercased(),
-                ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"].contains(conclusion)
-            {
-                count += 1
-            } else if let state = node.state?.uppercased(), ["FAILURE", "ERROR"].contains(state) {
-                count += 1
-            }
-        }
-        return count
+        let failingCheckRunStates: Set<String> = [
+            "FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE",
+        ]
+        let failingStatusStates: Set<String> = ["FAILURE", "ERROR"]
+        let checkRuns = (contexts?.checkRunCountsByState ?? [])
+            .filter { failingCheckRunStates.contains($0.state.uppercased()) }
+        let statuses = (contexts?.statusContextCountsByState ?? [])
+            .filter { failingStatusStates.contains($0.state.uppercased()) }
+        return (checkRuns + statuses).reduce(0) { $0 + $1.count }
     }
 
     static func mapNotification(_ dto: NotificationDTO) -> TaskItem? {

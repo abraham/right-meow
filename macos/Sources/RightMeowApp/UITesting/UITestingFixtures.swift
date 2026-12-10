@@ -471,7 +471,7 @@
                     "nodes": [
                       {
                         "commit": {
-                          "statusCheckRollup": { "state": "SUCCESS", "contexts": { "nodes": [] } }
+                          "statusCheckRollup": { "state": "SUCCESS" }
                         }
                       }
                     ]

@@ -54,11 +54,12 @@ struct GitHubSyncClientTests {
                               "statusCheckRollup": {
                                 "state": "FAILURE",
                                 "contexts": {
-                                  "nodes": [
-                                    { "__typename": "CheckRun", "conclusion": "FAILURE", "status": "COMPLETED" },
-                                    { "__typename": "CheckRun", "conclusion": "TIMED_OUT", "status": "COMPLETED" },
-                                    { "__typename": "CheckRun", "conclusion": "SUCCESS", "status": "COMPLETED" }
-                                  ]
+                                  "checkRunCountsByState": [
+                                    { "state": "FAILURE", "count": 1 },
+                                    { "state": "TIMED_OUT", "count": 1 },
+                                    { "state": "SUCCESS", "count": 1 }
+                                  ],
+                                  "statusContextCountsByState": []
                                 }
                               }
                             }
@@ -116,7 +117,7 @@ struct GitHubSyncClientTests {
                           { "requestedReviewer": { "__typename": "Team", "slug": "platform-core" } }
                         ]
                       },
-                      "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS", "contexts": { "nodes": [] } } } }] },
+                      "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS" } } }] },
                       "reviewThreads": { "nodes": [] },
                       "comments": { "nodes": [] }
                     }
@@ -608,9 +609,8 @@ struct GitHubSyncClientTests {
                               "statusCheckRollup": {
                                 "state": "ERROR",
                                 "contexts": {
-                                  "nodes": [
-                                    { "__typename": "StatusContext", "state": "ERROR" }
-                                  ]
+                                  "checkRunCountsByState": [],
+                                  "statusContextCountsByState": [{ "state": "ERROR", "count": 1 }]
                                 }
                               }
                             }
@@ -1097,7 +1097,9 @@ struct GitHubSyncClientTests {
         let batch = try await client.fetchWorkspaceWork(
             scope: .organization(login: "acme-org"), currentUserLogin: "abraham")
 
-        let sentText = String(decoding: try #require(await transport.requests.first?.body), as: UTF8.self)
+        let sentText = try #require(
+            await transport.requests.map { String(decoding: $0.body ?? Data(), as: UTF8.self) }
+                .first { $0.contains("assignedIssues: search") })
         #expect(sentText.contains("issueType"))
         #expect(sentText.contains("labels(first: 20)"))
         #expect(sentText.contains("parent {"))

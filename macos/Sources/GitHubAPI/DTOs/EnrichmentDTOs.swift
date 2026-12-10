@@ -157,7 +157,6 @@ struct RepoCopilotCapabilityGraphQLResponseDTO: Decodable {
                 let entries: [EntryDTO]?
             }
 
-            let id: String?
             let defaultBranchRef: BranchRefDTO?
             let suggestedActors: SuggestedActorsDTO?
             let customAgentsTree: CustomAgentsTreeDTO?

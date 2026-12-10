@@ -174,7 +174,7 @@ package actor GitHubSyncClient: GitHubSyncProviding {
         scopeOrganization: String?
     ) async throws -> WorkSearchResult {
         let document = GitHubGraphQLQueries.workSearchPage(
-            alias: search.slice.graphQLField, includeProjectStatus: includeProjectStatus)
+            slice: search.slice, includeProjectStatus: includeProjectStatus)
         var cursor: String?
         var collectedNodes: [WorkNodeDTO] = []
         var errors: [GitHubAPIError] = []

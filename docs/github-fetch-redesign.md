@@ -73,27 +73,32 @@ Tier placement follows the measured [`updatedAt` behavior](./github-api.md#updat
 
 ### 4.1 Per-Slice Field Needs
 
-Hydration fetches the **union** of needs across a node's slices (from [inventory §11](./github-data-inventory.md#11-signal--field-reverse-index)), so a review-request-only PR never pays for `reviewThreads` or `mergeable`:
+Hydration fetches the **union** of needs across a node's slices (from [inventory §11](./github-data-inventory.md#11-signal--field-reverse-index)), so a review-request-only PR never pays for `reviewThreads` or `mergeable`. Implemented in Phase 1 as `WorkFieldProfile.search(_:includeProjectStatus:)` (`macos/Sources/GitHubAPI/Queries/WorkFields.swift`); work searches already use these profiles.
+
+PR **core** is title, URL, author, labels, latest activity, and `additions`/`deletions` (cheap, and the card shows the diff for every PR). Issue **core** is title, URL, author, labels, and latest comment.
 
 | Slice | T1 | T2 | T3 |
 | :--- | :--- | :--- | :--- |
-| Authored / assigned PR | Core, `reviewDecision` | Checks + failing count, `mergeable`, `reviewThreads`, check suites, `mergeStateStatus` if ready-to-merge candidate | Projects, `viewerPermission` |
-| Review-requested PR | Core, `reviewRequests`, `additions`/`deletions` | Checks state only (`mod.review_ci_failing`); check suites if `viewerPermission ≥ WRITE` | Projects, `viewerPermission` |
-| Mentioned PR | Core | Check suites if `viewerPermission ≥ WRITE` | Projects, `viewerPermission` |
-| Owned-repo PR (Personal) | Core | Same as authored (draft-ready + workflow approval apply) | Projects |
+| Authored / assigned PR | Core, `reviewDecision` | Checks + failing count, `mergeable`, `reviewThreads`, check suites; `mergeStateStatus` only for ready-to-merge candidates (follow-up query) | Projects, `viewerPermission` |
+| Review-requested PR | Core, `reviewRequests` | Checks + failing count (`mod.review_ci_failing`), check suites | Projects, `viewerPermission` |
+| Mentioned PR | Core | Check suites | Projects, `viewerPermission` |
+| Owned-repo PR (Personal) | Core, `reviewDecision` | Same as authored (draft-ready + workflow approval apply) | Projects, `viewerPermission` |
 | Assigned issue | Core, `issueType` | `issueDependenciesSummary` | Projects, `parent` chain |
-| Mentioned / owned-repo issue | Core | `issueDependenciesSummary` | Projects |
+| Mentioned / owned-repo issue | Core | `issueDependenciesSummary` | Projects, `parent` chain |
+
+Check suites (with `viewerPermission`) are fetched for every PR because workflow approval applies to any PR the viewer can approve, and permission isn't known until the node is fetched. Every issue gets the `parent` chain because any issue under an assigned epic gets `mod.epic_sub_issue`.
 
 ### 4.2 Cheaper Selections
 
-| Today | Replace with | Why |
-| :--- | :--- | :--- |
-| `contexts(first: 50) { nodes { … } }` | `contexts { checkRunCountsByState { state count } statusContextCountsByState { state count } }` | Failing count without 50 nodes per PR |
-| `parent { … }` × 7 levels inline on every issue, every sync | Keep the inline chain, but only in T3 (30 min TTL) | Measured cheap (~35 ms per issue at 25), but sub-issue links don't advance `updatedAt`, so it needs a TTL rather than T1 |
-| `author { avatarUrl }` on every node | Focused card only (T4) | Only the focused card shows avatars |
-| `reviewThreads(first: 20)` on all PRs | Only on authored/assigned/owned PRs (T2) | Only `pr.authored.*` and draft-ready signals read it |
-| `reviewRequests(first: 20)` on all PRs | Only on review-requested PRs | Only review signals and the initiator use it |
-| Decoded-but-unused fields ([inventory](./github-data-inventory.md)) | Remove from DTOs and selections | Smaller payloads, less decoding |
+| Before | Replace with | Why | Status |
+| :--- | :--- | :--- | :--- |
+| `contexts(first: 50) { nodes { … } }` | `contexts(first: 1) { checkRunCountsByState { state count } statusContextCountsByState { state count } }` | Failing count without 50 nodes per PR | ✅ Phase 1 |
+| `parent { … }` × 7 levels inline on every issue, every sync | Keep the inline chain, but only in T3 (30 min TTL) | Measured cheap (~35 ms per issue at 25), but sub-issue links don't advance `updatedAt`, so it needs a TTL rather than T1 | Tier assigned; TTL in Phase 4 |
+| `author { avatarUrl }` on every node | Focused card only (T4) | Only the focused card shows avatars | Phase 5 (search avatars still gate focused enrichment and are cached) |
+| `reviewThreads(first: 20)` on all PRs | Only on authored/assigned/owned PRs (T2) | Only `pr.authored.*` and draft-ready signals read it | ✅ Phase 1 |
+| `reviewRequests(first: 20)` on all PRs | Only on review-requested PRs | Only review signals and the initiator use it | ✅ Phase 1 |
+| `reviewDecision`, `mergeable` on all PRs | Only on authored/assigned/owned PRs | Only the viewer's own PRs' signals read them; `reviewDecision` is the costliest content field | ✅ Phase 1 |
+| Decoded-but-unused fields ([inventory](./github-data-inventory.md)) | Remove from DTOs and selections | Smaller payloads, less decoding | ✅ Phase 1 |
 
 ---
 
@@ -196,7 +201,7 @@ Today `cached_source_entities` stores a **full copy of each item per `(scope_key
 | Phase | Deliverable | Exit criteria |
 | :--- | :--- | :--- |
 | **0. Measure** ✅ | `macos/scripts/bench-graphql.sh` (read-only) times T0 discovery and each profile via `nodes(ids:)`, cold and warm; `macos/scripts/bench-updated-at.sh` (sandbox writes) records which changes advance `updatedAt`. GraphQL requests log node count and cost in the Activity Log. | Done: baseline in [github-api.md §5.4](./github-api.md#54-measured-graphql-costs-baseline); tiers and cost seeds updated above |
-| **1. Field model** | `FieldTier`, slice→needs table, generated query documents per profile; DTO cleanup (remove unused fields); cheaper selections (§4.2) | Unit tests assert each profile's document and that every inventory field maps to one tier |
+| **1. Field model** ✅ | `FieldTier`, `WorkField`, and `WorkFieldProfile` (`WorkFields.swift`); generated documents for work searches, `nodes(ids:)` batches, and the single-PR refresh; DTO cleanup; cheaper selections (§4.2). Work searches use per-slice profiles now. | Done: `WorkFieldsTests` cover each slice's document, the `read:project` gate, and that every field is fetched; every generated document validated live against a large org and decoded by the app's mappers |
 | **2. Storage** | `nodes`, `node_memberships`, `node_ancestors`; migration drops `cached_source_entities` | Storage tests: atomic membership replacement, ghost pruning, truncation preservation, dedup with notifications/Copilot |
 | **3. Discovery + hydration** | T0 discovery, planner, batched fetcher with cost model, AIMD, split-on-timeout, concurrency cap, progressive publish | Same golden rankings as today; steady-state sync ≤ 6 requests in tests (`FakeHTTPTransport` request counts) |
 | **4. Volatile refresh** | T2/T3 TTL scheduler in `SyncScheduler`; Event Streams invalidation of T2 | Tests with `TestClock` for each TTL; event → single T2 refresh |

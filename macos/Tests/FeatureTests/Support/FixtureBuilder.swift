@@ -28,9 +28,6 @@ package enum FixtureBuilder {
             },
         ].compactMap { $0 }
 
-        let checkContextNodes: [String] = (0..<failingCheckCount).map { _ in
-            #"{ "__typename": "CheckRun", "conclusion": "FAILURE", "status": "COMPLETED" }"#
-        }
         let reviewDecisionJSON = reviewDecision.map { "\"\($0)\"" } ?? "null"
         let authorType = isBot ? "Bot" : "User"
 
@@ -57,7 +54,10 @@ package enum FixtureBuilder {
                     "commit": {
                       "statusCheckRollup": {
                         "state": "\(checksState)",
-                        "contexts": { "nodes": [\(checkContextNodes.joined(separator: ","))] }
+                        "contexts": {
+                          "checkRunCountsByState": [{ "state": "FAILURE", "count": \(failingCheckCount) }],
+                          "statusContextCountsByState": []
+                        }
                       }
                     }
                   }

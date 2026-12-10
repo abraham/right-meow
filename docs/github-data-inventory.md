@@ -52,7 +52,7 @@ All REST paths are relative to `https://api.github.com`. `{o}/{r}` is `{owner}/{
 
 ## 3. Pull Request Fields (Work Searches & Single-PR Refresh)
 
-Requested by `WorkspaceWorkSearch` (`search(type: ISSUE)` → `... on PullRequest`) for the `authoredPRs`, `assignedPRs`, `reviewRequestedPRs`, `mentionedItems`, and `namespaceItems` searches, and by `SinglePullRequestRefresh` (`repository.pullRequest(number:)`). Mapped by `SyncMappers.mapWorkNode` / `mapPRHealth`.
+Requested by `WorkspaceWorkSearch` (`search(type: ISSUE)` → `... on PullRequest`) for the `authoredPRs`, `assignedPRs`, `reviewRequestedPRs`, `mentionedItems`, and `namespaceItems` searches, and by `SinglePullRequestRefresh` (`repository.pullRequest(number:)`). Mapped by `SyncMappers.mapWorkNode` / `mapPRHealth`. Each search selects only the fields its slice needs (`WorkFieldProfile.search`, see [github-api.md §4.2](./github-api.md#42-workspace-data-collection-read-sources)): `reviewDecision`, `mergeable`, `reviewThreads`, and the check rollup are fetched for authored, assigned, and Personal-namespace PRs; `reviewRequests` and the check rollup for review requests; `issueType` for assigned issues.
 
 ### 3.1 Identity & Display
 
@@ -83,7 +83,7 @@ Requested by `WorkspaceWorkSearch` (`search(type: ISSUE)` → `... on PullReques
 | `reviewRequests(first: 20) { requestedReviewer { ... on User { login } ... on Team { slug } } }` | `TaskItem.sources` (`.reviewRequestedDirectly` / `.reviewRequestedViaTeam(slug)`) | `pr.review_requested.direct` (75) vs `pr.review_requested.team` (45); small-PR boost; anti-starvation aging; `mod.review_ci_failing`; initiator detection | `GET /pulls/{n}/requested_reviewers` → `users[].login`, `teams[].slug` (also `requested_reviewers` / `requested_teams` on `GET /pulls/{n}`) |
 | `reviewThreads(first: 20) { isResolved }` | `PRHealth.hasUnresolvedReviewThreads` | `pr.authored.unresolved_threads` (72); blocks ready-to-merge and draft-ready | *GraphQL only* (REST review comments have no resolved state) |
 | `commits(last: 1) { commit { statusCheckRollup { state } } }` | `PRHealth.checksState` (`.passing` / `.failing` / `.pending`) | `pr.authored.ci_failing` (85); `mod.review_ci_failing` (−15); ready-to-merge and draft-ready require `SUCCESS` | *GraphQL only* as one value; REST combines `GET /commits/{sha}/status` (`state`) + `GET /commits/{sha}/check-runs` |
-| `statusCheckRollup.contexts(first: 50) { ... on CheckRun { conclusion status } ... on StatusContext { state } }` | `ChecksRollup.failing(count:)` | Badge text `N checks failing` | `GET /commits/{sha}/check-runs` (`conclusion`, `status`) + `GET /commits/{sha}/statuses` (`state`) |
+| `statusCheckRollup.contexts(first: 1) { checkRunCountsByState { state count } statusContextCountsByState { state count } }` | `ChecksRollup.failing(count:)` (sum of failing check-run and status counts) | Badge text `N checks failing` | `GET /commits/{sha}/check-runs` (`conclusion`, `status`) + `GET /commits/{sha}/statuses` (`state`) |
 | `commits(last: 1) { commit { checkSuites(first: 20) { conclusion workflowRun { databaseId } } } }` + `repository.viewerPermission` (`WRITE`+) | `PRHealth.workflowsAwaitingApprovalCount` | `pr.workflows_awaiting_approval` (88); exempts the bot and draft dampeners; UI: Approve Workflows button | `GET /commits/{sha}/check-suites` (`conclusion: action_required`) or `GET /repos/{o}/{r}/actions/runs?head_sha={sha}&status=action_required` (`id`); permission from `GET /repos/{o}/{r}` → `permissions.push` |
 
 ### 3.3 Activity & Workflow Markers
@@ -140,7 +140,6 @@ Requested with `all=false&participating=false&per_page=50` and `If-Modified-Sinc
 | `repository.owner.login`, `repository.name` | `repoOwner`, `repoName` | Workspace scope filter (notifications are account-wide) | *None* |
 | `repository.archived` | — (filter) | Archived repos dropped | *None* |
 | `repository.html_url` | Fallback `url` for non-issue/PR subjects | UI: Open on GitHub | *None* |
-| `unread`, `repository.full_name` | — | Decoded, not read (`all=false` already returns only unread threads) | *None* |
 
 ---
 
@@ -158,7 +157,6 @@ Mapped by `SyncMappers.mapCopilotTask`. `POST /agents/repos/{o}/{r}/tasks` retur
 | `name` (or `prompt`) | `title` | UI | *None* |
 | `html_url` | `url` | UI: Open on GitHub | *None* |
 | `updated_at` (or `created_at`) | `updatedAt`, `lastHumanActivityAt` | `time.adjustment` | *None* |
-| `repository.id`, `repository.owner.id`, `artifacts[].data.global_id`, `artifacts[].data.html_url` | — | Decoded, not read | *None* |
 
 ---
 
@@ -216,7 +214,6 @@ Fetched only for the focused card, never for queued tasks. Drives UI, not rankin
 | GraphQL `RepoCopilotCapability` | `suggestedActors(capabilities: [CAN_BE_ASSIGNED]) { login __typename ... on Bot { id } }` | `RepoCapability.copilotAvailable`, `copilotBotGlobalID` | UI: Delegate to Copilot availability | *GraphQL only* (REST `GET /repos/{o}/{r}/assignees/{assignee}` checks one login) |
 | | `defaultBranchRef.name` | `defaultBranch` | UI: base-branch preselection | REST `default_branch` |
 | | `object(expression: "HEAD:.github/agents") { ... on Tree { entries { name } } }` | `customAgents` (`*.agent.md` stems) | UI: custom agent picker | REST `GET /repos/{o}/{r}/contents/.github/agents` → `[].name` |
-| | `repository.id` | — | Decoded, not read | REST `node_id` |
 | REST `GET /user/repos?affiliation=owner`, `GET /orgs/{org}/repos` | `name`, `owner.login`, `default_branch`, `private`, `archived`, `pushed_at` | `RepositorySummary` | UI: target repository picker (cached with `ETag`) | GraphQL `viewer.repositories` / `organization.repositories` (`name`, `owner`, `defaultBranchRef`, `isPrivate`, `isArchived`, `pushedAt`) |
 | REST `GET /repos/{o}/{r}/branches` | `name` | Branch list | UI: base-branch picker | GraphQL `refs(refPrefix: "refs/heads/") { nodes { name } }` |
 

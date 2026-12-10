@@ -1,140 +1,15 @@
-/// GraphQL documents sent by `GitHubSyncClient`.
-enum GitHubGraphQLQueries {
-    /// GitHub sub-issues support up to 8 levels total (at most 7 ancestors above any issue).
-    private static func parentChainSelection(depth: Int, indent: String) -> String {
-        guard depth > 0 else { return "" }
-        let inner = parentChainSelection(depth: depth - 1, indent: indent + "  ")
-        let innerBlock = inner.isEmpty ? "" : "\n\(inner)"
-        return
-            "\(indent)parent {\n\(indent)  number\n\(indent)  repository { name owner { login } }\(innerBlock)\n\(indent)}"
-    }
-
-    /// Projects (v2) `Status` column per item. Only requested when the token has `read:project`: `projectItems` is
-    /// non-null, so without the scope GitHub nulls the whole issue/PR node and the task would vanish from sync.
-    private static func projectStatusSelection(_ include: Bool) -> String {
-        guard include else { return "" }
-        return """
-
-                projectItems(first: 10, includeArchived: false) {
-                  nodes {
-                    status: fieldValueByName(name: "Status") {
-                      ... on ProjectV2ItemFieldSingleSelectValue { name }
-                    }
-                  }
-                }
-            """
-    }
-
-    /// `mergeStateStatus` makes GitHub evaluate branch protection per PR (~0.4 s each on large repos), so work searches
-    /// omit it and resolve it afterwards only for merge-ready candidates (`pullRequestMergeStates`).
-    private static func pullRequestWorkSelection(includeProjectStatus: Bool, includeMergeStateStatus: Bool) -> String {
-        """
-            id
-            number
-            title
-            url
-            state
-            isDraft
-            updatedAt
-            additions
-            deletions
-            repository { name isArchived owner { login } viewerPermission }
-            author { login __typename avatarUrl(size: 64) }
-            mergeable\(includeMergeStateStatus ? "\n    mergeStateStatus" : "")
-            reviewDecision
-            reviewRequests(first: 20) {
-              nodes {
-                requestedReviewer {
-                  __typename
-                  ... on User { login }
-                  ... on Team { slug }
-                }
-              }
-            }
-            commits(last: 1) {
-              nodes {
-                commit {
-                  committedDate
-                  author { user { login } }
-                  statusCheckRollup {
-                    state
-                    contexts(first: 50) {
-                      nodes {
-                        __typename
-                        ... on CheckRun { conclusion status }
-                        ... on StatusContext { state }
-                      }
-                    }
-                  }
-                  checkSuites(first: 20) {
-                    nodes {
-                      conclusion
-                      workflowRun {
-                        databaseId
-                      }
-                    }
-                  }
-                }
-              }
-            }
-            reviews(last: 1) {
-              nodes { author { login __typename } submittedAt updatedAt }
-            }
-            reviewThreads(first: 20) {
-              nodes { isResolved }
-            }
-            labels(first: 20) {
-              nodes { name }
-            }\(projectStatusSelection(includeProjectStatus))
-            comments(last: 1) {
-              nodes { author { login __typename } updatedAt }
-            }
-        """
-    }
-
-    private static func workNodeFragment(includeProjectStatus: Bool) -> String {
-        """
-        fragment WorkNodeFields on SearchResultItem {
-          __typename
-          ... on PullRequest {
-        \(pullRequestWorkSelection(includeProjectStatus: includeProjectStatus, includeMergeStateStatus: false))
-          }
-          ... on Issue {
-            number
-            title
-            url
-            state
-            updatedAt
-            repository { name isArchived owner { login } }
-            author { login __typename avatarUrl(size: 64) }
-            issueType { name }
-            issueDependenciesSummary { blockedBy }
-            labels(first: 20) {
-              nodes { name }
-            }\(projectStatusSelection(includeProjectStatus))
-        \(parentChainSelection(depth: 7, indent: "    "))
-            comments(last: 1) {
-              nodes { author { login __typename } updatedAt }
-            }
-          }
+/// GraphQL documents sent by `GitHubSyncClient`. Issue/PR work selections are generated from `WorkFieldProfile`s.
+package enum GitHubGraphQLQueries {
+    /// `__typename` plus one inline fragment per node kind that has fields, in `WorkField` declaration order.
+    package static func selection(for profile: WorkFieldProfile) -> String {
+        var parts = ["__typename"]
+        for kind in WorkNodeKind.allCases {
+            let fields = WorkField.allCases.filter { $0 != .typeName && profile.fields(for: kind).contains($0) }
+            guard !fields.isEmpty else { continue }
+            let body = fields.map { $0.selection(for: kind) }.joined(separator: "\n")
+            parts.append("... on \(kind.rawValue) {\n\(body)\n}")
         }
-        """
-    }
-
-    /// Targeted single-PR refetch used when an Event Streams notification arrives.
-    /// `number` is interpolated (it's an `Int`) because GraphQL variables are string-typed.
-    static func singlePullRequest(number: Int, includeProjectStatus: Bool) -> String {
-        """
-        query SinglePullRequestRefresh($owner: String!, $name: String!) {
-          rateLimit { cost remaining resetAt }
-          repository(owner: $owner, name: $name) {
-            pullRequest(number: \(number)) {
-              __typename
-        \(pullRequestWorkSelection(includeProjectStatus: includeProjectStatus, includeMergeStateStatus: true))
-            }
-          }
-        }
-        """
+        return parts.joined(separator: "\n")
     }
 
     /// Nodes per work-search page. PR nodes are expensive on large repos (checks, reviews, mergeability): 25 PRs in a
@@ -145,31 +20,53 @@ enum GitHubGraphQLQueries {
     /// 5.3 s). Few PRs qualify (2 of 21 in a large org), so small batches cost little.
     static let mergeStateBatchSize = 5
 
-    /// Resolves `mergeStateStatus` for specific PRs. IDs are interpolated because request variables are string-typed;
-    /// callers must pass only GitHub node IDs (`[A-Za-z0-9_-]`).
-    static func pullRequestMergeStates(ids: [String]) -> String {
-        let idList = ids.map { "\"\($0)\"" }.joined(separator: ", ")
+    /// One page of one work search, under the slice's alias so a single response DTO decodes every search.
+    package static func workSearchPage(slice: WorkSearchSlice, includeProjectStatus: Bool) -> String {
+        let profile = WorkFieldProfile.search(slice, includeProjectStatus: includeProjectStatus)
         return """
-            query PullRequestMergeStates {
+            query WorkspaceWorkSearch($searchQuery: String!, $afterCursor: String) {
               rateLimit { cost remaining resetAt }
-              nodes(ids: [\(idList)]) {
-                ... on PullRequest { id mergeStateStatus }
+              \(slice.graphQLField): search(query: $searchQuery, type: ISSUE, first: \(workSearchPageSize), after: $afterCursor) {
+                pageInfo { hasNextPage endCursor }
+                nodes {
+            \(selection(for: profile))
+                }
               }
             }
             """
     }
 
-    /// One page of one work search, under the given alias so a single response DTO decodes every search.
-    static func workSearchPage(alias: String, includeProjectStatus: Bool) -> String {
+    /// Fetches specific nodes by ID. IDs are interpolated because request variables are string-typed; callers must
+    /// pass only GitHub node IDs (`[A-Za-z0-9_-]`).
+    package static func nodes(ids: [String], profile: WorkFieldProfile, operationName: String) -> String {
+        let idList = ids.map { "\"\($0)\"" }.joined(separator: ", ")
+        return """
+            query \(operationName) {
+              rateLimit { cost remaining resetAt }
+              nodes(ids: [\(idList)]) {
+            \(selection(for: profile))
+              }
+            }
+            """
+    }
+
+    /// Resolves `mergeStateStatus` for ready-to-merge candidates.
+    static func pullRequestMergeStates(ids: [String]) -> String {
+        nodes(ids: ids, profile: .mergeStates, operationName: "PullRequestMergeStates")
+    }
+
+    /// Targeted single-PR refetch used when an Event Streams notification arrives.
+    /// `number` is interpolated (it's an `Int`) because GraphQL variables are string-typed.
+    package static func singlePullRequest(number: Int, includeProjectStatus: Bool) -> String {
         """
-        query WorkspaceWorkSearch($searchQuery: String!, $afterCursor: String) {
+        query SinglePullRequestRefresh($owner: String!, $name: String!) {
           rateLimit { cost remaining resetAt }
-          \(alias): search(query: $searchQuery, type: ISSUE, first: \(workSearchPageSize), after: $afterCursor) {
-            pageInfo { hasNextPage endCursor }
-            nodes { ...WorkNodeFields }
+          repository(owner: $owner, name: $name) {
+            pullRequest(number: \(number)) {
+        \(selection(for: .singlePullRequest(includeProjectStatus: includeProjectStatus)))
+            }
           }
         }
-        \(workNodeFragment(includeProjectStatus: includeProjectStatus))
         """
     }
 
@@ -280,7 +177,6 @@ enum GitHubGraphQLQueries {
     static let repoCopilotCapability = """
         query RepoCopilotCapability($owner: String!, $name: String!) {
           repository(owner: $owner, name: $name) {
-            id
             defaultBranchRef { name }
             suggestedActors(capabilities: [CAN_BE_ASSIGNED], first: 100) {
               nodes {

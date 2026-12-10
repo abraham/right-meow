@@ -2,7 +2,7 @@
 
 > **Status:** Living Spec · v1 (Baseline)
 > **Scope:** `GitHubAPI` boundary (OAuth device flow, REST & GraphQL clients, pagination, rate limiting, DTO-to-Domain mapping, & write actions)
-> **Related:** [architecture.md](./architecture.md) · [github-auth.md](./github-auth.md) · [design.md](./design.md) · [prioritization-engine.md](./prioritization-engine.md) · [storage.md](./storage.md)
+> **Related:** [architecture.md](./architecture.md) · [github-auth.md](./github-auth.md) · [github-data-inventory.md](./github-data-inventory.md) · [design.md](./design.md) · [prioritization-engine.md](./prioritization-engine.md) · [storage.md](./storage.md)
 
 ---
 

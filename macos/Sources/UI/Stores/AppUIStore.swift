@@ -5,6 +5,7 @@ package import Observation
 package enum UIIntent: Equatable, Sendable {
     case retryStartup
     case startDeviceSignIn
+    case signInWithToken(String)
     case cancelSignIn
     case copyDeviceCode
     case openDeviceVerificationPage
@@ -22,6 +23,7 @@ package enum UIIntent: Equatable, Sendable {
     case skipFocusedTask
     case unskipAllTasks
     case openExternalURL(URL)
+    case copyText(String)
     case submitComment(taskID: TaskCanonicalID, body: String)
     case submitPRReview(taskID: TaskCanonicalID, event: ReviewEvent, body: String)
     case confirmCloseOrReopen(taskID: TaskCanonicalID, isClosing: Bool, reason: IssueStateReason?)
@@ -46,6 +48,16 @@ package enum ActiveActionOverlay: Equatable, Sendable {
     case cardInlineAction
 }
 
+package struct TokenSignInFormState: Equatable, Sendable {
+    package var isExpanded = false
+    package var draft = ""
+    /// Awaiting GitHub verification; cleared when auth changes or the attempt fails.
+    package var isVerifying = false
+    package var didAttempt = false
+
+    package init() {}
+}
+
 /// Thin @MainActor store holding fine-grained immutable pre-formatted slices and lightweight UI overlay state.
 @MainActor
 @Observable
@@ -67,6 +79,9 @@ package final class AppUIStore {
     package private(set) var isWorkspaceSwitcherPresented: Bool = false
     package private(set) var isEventStreamsPopoverPresented: Bool = false
     package private(set) var didRecentlyCopyDeviceCode: Bool = false
+    /// Advanced bring-your-own-token sign-in form on the onboarding screen; reset (dropping the token) once signed in.
+    package private(set) var tokenSignIn = TokenSignInFormState()
+    package private(set) var didRecentlyCopyText: Bool = false
 
     // Screens 9–12 transient overlay state
     package private(set) var inlineComposer: InlineComposerState?
@@ -85,6 +100,7 @@ package final class AppUIStore {
 
     private let dispatchHandler: @Sendable (UIIntent) -> Void
     private var copyResetTask: Task<Void, Never>?
+    private var textCopyResetTask: Task<Void, Never>?
     private var activityCopyResetTask: Task<Void, Never>?
     private var toastDismissTask: Task<Void, Never>?
 
@@ -144,6 +160,21 @@ package final class AppUIStore {
             transitionedToSucceeded = true
         } else {
             transitionedToSucceeded = false
+        }
+
+        if tokenSignIn.isVerifying {
+            let didFail: Bool
+            if case .failed = newSnapshot.actionState, actionState != newSnapshot.actionState {
+                didFail = true
+            } else {
+                didFail = false
+            }
+            if didFail || auth != newSnapshot.auth {
+                tokenSignIn.isVerifying = false
+            }
+        }
+        if case .signedIn = newSnapshot.auth, tokenSignIn != TokenSignInFormState() {
+            tokenSignIn = TokenSignInFormState()
         }
 
         if auth != newSnapshot.auth {
@@ -595,6 +626,24 @@ package final class AppUIStore {
         }
     }
 
+    package func toggleTokenSignInPanel() {
+        tokenSignIn.isExpanded.toggle()
+    }
+
+    package func updateTokenDraft(_ draft: String) {
+        tokenSignIn.draft = draft
+    }
+
+    package func markTextCopied() {
+        didRecentlyCopyText = true
+        textCopyResetTask?.cancel()
+        textCopyResetTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(1_200))
+            guard !Task.isCancelled else { return }
+            self?.didRecentlyCopyText = false
+        }
+    }
+
     package func collapseAllActivityEntries() {
         expandedActivityEntryIDs.removeAll()
     }
@@ -623,6 +672,12 @@ package final class AppUIStore {
             isRetryingStartup = true
         case .copyDeviceCode, .openDeviceVerificationPage:
             markDeviceCodeCopied()
+        case .copyText:
+            markTextCopied()
+        case .signInWithToken:
+            tokenSignIn.isVerifying = true
+            tokenSignIn.didAttempt = true
+            activeActionOverlay = nil
         case .copyActivityLog:
             markActivityLogCopied()
         case .submitComment, .submitPRReview:

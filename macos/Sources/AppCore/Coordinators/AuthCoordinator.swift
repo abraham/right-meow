@@ -26,6 +26,17 @@ package struct LocalDataRemovalError: LocalizedError, Equatable, Sendable {
     package var errorDescription: String? { message }
 }
 
+/// A user-supplied token couldn't be used to sign in; `message` is shown on the sign-in screen.
+package struct TokenSignInError: LocalizedError, Equatable, Sendable {
+    package let message: String
+
+    package init(_ message: String) {
+        self.message = message
+    }
+
+    package var errorDescription: String? { message }
+}
+
 /// Manages GitHub OAuth Device Flow, Keychain session bootstrap, non-destructive `401` recovery,
 /// and strict cache purging on account switch or sign-out.
 package actor AuthCoordinator {
@@ -235,6 +246,74 @@ package actor AuthCoordinator {
             )
             state = .verifyingDevice(fallbackChallenge, pollStatus: .failed(error.localizedDescription))
             await observer(AuthOutcome(state: state, workspaces: currentWorkspaces))
+        }
+    }
+
+    /// Signs in with a user-supplied token (e.g. `gh auth token` or a classic personal access token) instead of
+    /// Device Flow. The token is verified with `GET /user` before it is saved; missing scopes are logged as a warning.
+    package func signInWithToken(_ rawToken: String) async throws(TokenSignInError) {
+        assertNotMainThread()
+        switch state {
+        case .signedOut, .reauthenticationRequired:
+            break
+        default:
+            return
+        }
+        let token = rawToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else {
+            throw TokenSignInError("Paste a GitHub token to sign in.")
+        }
+
+        pollingTask?.cancel()
+        pollingTask = nil
+        if case .reauthenticationRequired = state {
+            reauthReturnState = state
+        }
+
+        let session: AuthSession
+        do {
+            session = try await finalizeSignIn(accessToken: token, tokenScopes: [])
+        } catch {
+            reauthReturnState = nil
+            throw TokenSignInError(Self.tokenSignInMessage(for: error))
+        }
+
+        let missingScopes = Self.missingRequestedScopes(granted: session.scopes)
+        if !missingScopes.isEmpty {
+            await activityLogStore.append(
+                ActivityEntry(
+                    timestamp: now(),
+                    category: .auth,
+                    summary: "Token is missing scopes: \(missingScopes.joined(separator: ", "))",
+                    endpointOrAction: "GET /user",
+                    outcome: .warning,
+                    redactedDetails:
+                        "Some features may be unavailable. Fine-grained tokens can't read notifications; use a classic token or `gh auth token`."
+                )
+            )
+        }
+    }
+
+    /// Requested scopes not covered by `granted`, accounting for broader scopes that imply them.
+    package static func missingRequestedScopes(granted: [String]) -> [String] {
+        let grantedSet = Set(granted)
+        let impliedBy: [String: Set<String>] = [
+            "read:org": ["write:org", "admin:org"],
+            "read:project": ["project"],
+        ]
+        return GitHubAuthClient.defaultRequestedScopes.filter { scope in
+            !grantedSet.contains(scope) && grantedSet.isDisjoint(with: impliedBy[scope] ?? [])
+        }
+    }
+
+    private static func tokenSignInMessage(for error: any Error) -> String {
+        switch error {
+        case let error as LocalDataRemovalError:
+            return error.message
+        case GitHubAPIError.unauthorized:
+            return "GitHub rejected this token. Check that it was copied completely and hasn't expired or been revoked."
+        default:
+            return "Couldn't verify the token with GitHub. \(error.localizedDescription)"
         }
     }
 
@@ -453,7 +532,8 @@ package actor AuthCoordinator {
         return Self.buildWorkspaces(user: user, organizations: existingOrgs)
     }
 
-    private func finalizeSignIn(accessToken: String, tokenScopes: [String]) async throws {
+    @discardableResult
+    private func finalizeSignIn(accessToken: String, tokenScopes: [String]) async throws -> AuthSession {
         let userResult = try await authClient.fetchAuthenticatedUser(token: accessToken)
         let fetchedOrgs = try? await authClient.fetchOrganizations(token: accessToken)
 
@@ -527,6 +607,7 @@ package actor AuthCoordinator {
         state = .signedIn(userResult.user)
         currentWorkspaces = workspaces
         await observer(AuthOutcome(state: state, workspaces: workspaces, didSwitchAccount: didSwitchAccount))
+        return session
     }
 
     private func previousAccountLogin() async -> String? {

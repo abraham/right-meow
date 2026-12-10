@@ -136,6 +136,13 @@ If Right Meow adds support for (or migrates to) GitHub App user access tokens, t
 
 For a local-first, serverless personal developer inbox that aggregates work across a user's personal account and multiple organizations—and relies on `GET /notifications` + `DELETE /notifications/threads/{id}`—an OAuth App delivers dramatically better onboarding (no per-org installation, working `GET /user/orgs` discovery) and full feature parity (notifications and user-owned Projects). Token refresh is **not** a blocker: Device Flow `ghu_` tokens refresh without a backend or client secret.
 
+### Advanced: Bring Your Own Token
+Onboarding offers an opt-in **Advanced: Bring your own token** option as an alternative to Device Flow. It accepts:
+- **GitHub CLI token:** `gh auth refresh --scopes repo,notifications,read:org,read:project && gh auth token | pbcopy`.
+- **Classic personal access token** with the same scopes. Fine-grained tokens are not recommended: the Notifications API rejects them and they report no `X-OAuth-Scopes`.
+
+The token is verified with `GET /user`, stored in Keychain like a Device Flow token, and missing scopes are logged as an Activity Log warning.
+
 ### When to Revisit or Add Optional GitHub App Support
 Re-evaluate adopting GitHub App user access tokens (either as primary auth or as an opt-in BYO Client ID mode) when one or more of the following become true:
 

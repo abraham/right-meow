@@ -67,6 +67,7 @@ Single-letter shortcuts are active on the Focus Stage and **automatically suppre
 
 - **State:** `AuthViewState.signedOut` (no valid session in Keychain).
 - **Rules:** Clearly explain every requested GitHub permission before starting OAuth Device Flow; reassure that tokens live solely in macOS Keychain. Displays the `/\_/\` cat mark with subtle blink flourish.
+- **Advanced: Bring your own token:** A collapsed `Advanced: Bring your own token` disclosure (progressive disclosure, secondary styling) expands a card for signing in with the user's own GitHub token instead of Device Flow. It shows the copyable command `gh auth refresh --scopes repo,notifications,read:org,read:project && gh auth token | pbcopy` (the token goes to the clipboard, never the terminal), links to creating a classic personal access token with the same scopes, and offers a `SecureField` plus `[ Sign In ]`. While GitHub verifies the token the button shows `Verifying...`; a rejected token shows an inline error in the card. The pasted token is dropped from UI state once signed in.
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────────┐
@@ -91,6 +92,14 @@ Single-letter shortcuts are active on the Focus Stage and **automatically suppre
 │   └─────────────────────────────────────────────────────────────────┘   │
 │                                                                         │
 │                   [  Sign in with GitHub  →  ]                          │
+│                                                                         │
+│                   › Advanced: Bring your own token                      │
+│   ┌─────────────────────────────────────────────────────────────────┐   │
+│   │ (expanded) Run this in Terminal to copy a GitHub CLI token:     │   │
+│   │  gh auth refresh --scopes repo,notifications,...     [ Copy ]   │   │
+│   │ Or create a classic token with the same scopes.                 │   │
+│   │  [ •••••••••••••••••••••••••••••••••••••••••••• ]  [ Sign In ]  │   │
+│   └─────────────────────────────────────────────────────────────────┘   │
 │                                                                         │
 └─────────────────────────────────────────────────────────────────────────┘
 ```

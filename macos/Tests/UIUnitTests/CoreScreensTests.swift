@@ -29,6 +29,10 @@ struct CoreScreensTests {
 
         // Screen 1 & 2
         _ = OnboardingView(onSignIn: {})
+        var expandedForm = TokenSignInFormState()
+        expandedForm.isExpanded = true
+        expandedForm.didAttempt = true
+        _ = OnboardingView(tokenSignIn: expandedForm, tokenSignInError: "GitHub rejected this token.", onSignIn: {})
         _ = DeviceVerificationView(
             challenge: challenge,
             pollStatus: .waiting,
@@ -123,6 +127,46 @@ struct CoreScreensTests {
         )
         _ = RootView(store: store)
         #expect(store.snapshot.activeScope == personal)
+    }
+
+    @Test("Token sign-in form stops verifying on each failure and drops the token once signed in")
+    @MainActor
+    func tokenSignInFormLifecycle() {
+        let failure = ActionState.failed(
+            ActionErrorDisplay(message: "GitHub rejected this token."), preservedDraft: nil)
+        func snapshot(_ auth: AuthState, _ action: ActionState) -> AppDisplaySnapshot {
+            AppDisplaySnapshot(
+                auth: auth,
+                activeScope: nil,
+                workspaces: [],
+                workspaceState: .initial,
+                actionState: action,
+                activityLog: ActivityLogSnapshot()
+            )
+        }
+        let store = AppUIStore { _ in }
+        store.commit(snapshot(.signedOut, .idle))
+
+        store.toggleTokenSignInPanel()
+        store.updateTokenDraft("gho_bad")
+        store.send(.signInWithToken("gho_bad"))
+        #expect(store.tokenSignIn.isVerifying)
+        store.commit(snapshot(.signedOut, failure))
+        #expect(!store.tokenSignIn.isVerifying)
+        #expect(store.unhandledActionFailure?.message == "GitHub rejected this token.")
+
+        // Retrying with the same failure: AppCore resets to idle first, so the repeat failure is still a transition.
+        store.send(.signInWithToken("gho_bad"))
+        store.commit(snapshot(.signedOut, .idle))
+        #expect(store.tokenSignIn.isVerifying)
+        store.commit(snapshot(.signedOut, failure))
+        #expect(!store.tokenSignIn.isVerifying)
+        #expect(store.tokenSignIn.draft == "gho_bad")
+
+        store.updateTokenDraft("gho_good")
+        store.send(.signInWithToken("gho_good"))
+        store.commit(snapshot(.signedIn(AuthenticatedUser(login: "abraham")), .idle))
+        #expect(store.tokenSignIn == TokenSignInFormState())
     }
 
     @Test("Signed-in toolbar aligns sync status and action buttons to the trailing edge")

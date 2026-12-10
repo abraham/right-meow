@@ -130,7 +130,7 @@ Ties together [design.md](./design.md) (Screens 9–12), [ui.md](./ui.md) (`Acti
 ```
 
 ### 3.3 Authentication, Account Isolation & Lifecycle Hygiene
-- **Sign-In:** `AuthCoordinator` runs OAuth Device Flow (`POST /login/device/code` → poll `/login/oauth/access_token`), verifies identity via `GET /user` + `GET /user/orgs`, and persists the session strictly inside `Storage.TokenStore` (non-synced macOS Keychain).
+- **Sign-In:** `AuthCoordinator` runs OAuth Device Flow (`POST /login/device/code` → poll `/login/oauth/access_token`) or accepts a user-supplied token (advanced Onboarding option), verifies identity via `GET /user` + `GET /user/orgs`, and persists the session strictly inside `Storage.TokenStore` (non-synced macOS Keychain).
 - **Account Switch / Sign-Out:** Clearing or changing `account_login` atomically wipes Keychain, `github-cache.sqlite`, `blobs/`, HTTP validators, and any cached AI outputs so organization-private data never leaks across accounts.
 - **App Termination:** `RightMeowApp` gracefully shuts down the optional Tier 2 Copilot SDK helper (`SIGTERM` → `SIGKILL` watchdog) and checkpoints SQLite WAL cleanly.
 

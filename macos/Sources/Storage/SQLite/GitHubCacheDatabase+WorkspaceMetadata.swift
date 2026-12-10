@@ -231,6 +231,9 @@ extension GitHubCacheDatabase {
             if let login = try String.fetchOne(db, sql: "SELECT account_login FROM cached_source_entities LIMIT 1") {
                 return login
             }
+            if let login = try String.fetchOne(db, sql: "SELECT account_login FROM nodes LIMIT 1") {
+                return login
+            }
             return try String.fetchOne(db, sql: "SELECT login FROM workspaces WHERE kind = 'personal' LIMIT 1")
         }
     }
@@ -241,6 +244,9 @@ extension GitHubCacheDatabase {
             try db.execute(
                 sql: """
                         DELETE FROM cached_source_entities;
+                        DELETE FROM node_memberships;
+                        DELETE FROM nodes;
+                        DELETE FROM node_ancestors;
                         DELETE FROM source_sync_state;
                         DELETE FROM workspaces;
                         DELETE FROM repo_capabilities;

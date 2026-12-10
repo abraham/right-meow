@@ -1,22 +1,10 @@
-/// Issue and PR work-node field model for GraphQL fetches (docs/github-fetch-redesign.md §4).
-///
-/// Every field Right Meow reads from issue/PR nodes belongs to exactly one `FieldTier`, which says *when* it must be
-/// refetched. A `WorkFieldProfile` is the set of fields one request needs per node kind; `GitHubGraphQLQueries`
-/// generates documents from profiles so each search or batch only selects what its consumers read.
-package enum FieldTier: Int, Comparable, CaseIterable, Sendable {
-    /// Discovery: which items exist and whether they changed.
-    case identity
-    /// Changes advance `updatedAt`, so refetch only when `updatedAt` moves.
-    case content
-    /// Changes don't advance `updatedAt` (CI results, mergeability, thread resolution, blockers): refetch on a TTL.
-    case volatile
-    /// Rarely changes and also doesn't advance `updatedAt` (Projects Status, permissions, parent chain): long TTL.
-    case slowMetadata
+package import Domain
 
-    package static func < (lhs: Self, rhs: Self) -> Bool {
-        lhs.rawValue < rhs.rawValue
-    }
-}
+// Issue and PR work-node field model for GraphQL fetches (docs/github-fetch-redesign.md §4).
+//
+// Every field Right Meow reads from issue/PR nodes belongs to exactly one `FieldTier`, which says *when* it must be
+// refetched. A `WorkFieldProfile` is the set of fields one request needs per node kind; `GitHubGraphQLQueries`
+// generates documents from profiles so each search or batch only selects what its consumers read.
 
 /// GraphQL object types a work field applies to.
 package enum WorkNodeKind: String, CaseIterable, Sendable {

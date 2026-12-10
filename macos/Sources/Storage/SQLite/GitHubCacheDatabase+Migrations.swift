@@ -173,6 +173,66 @@ extension GitHubCacheDatabase {
         migrator.registerMigration("v6_source_sync_action_url") { db in
             try db.execute(sql: "ALTER TABLE source_sync_state ADD COLUMN action_url TEXT;")
         }
+        // Normalized node cache (docs/github-fetch-redesign.md §8): one row per issue/PR with columns grouped by
+        // `FieldTier` and a fetched-at time per tier, plus per-slice membership and the epic parent chain.
+        migrator.registerMigration("v7_normalized_nodes") { db in
+            try db.execute(
+                sql: """
+                        CREATE TABLE nodes (
+                            canonical_id                   TEXT PRIMARY KEY,
+                            node_id                        TEXT UNIQUE,
+                            account_login                  TEXT NOT NULL,
+                            repo_owner                     TEXT NOT NULL,
+                            repo_name                      TEXT NOT NULL,
+                            kind                           TEXT NOT NULL,
+                            number                         INTEGER,
+                            is_open                        INTEGER NOT NULL DEFAULT 1,
+                            is_draft                       INTEGER NOT NULL DEFAULT 0,
+                            updated_at                     REAL NOT NULL,
+                            identity_fetched_at            REAL NOT NULL,
+                            title                          TEXT,
+                            url                            TEXT,
+                            author_login                   TEXT,
+                            author_avatar_url              TEXT,
+                            is_author_bot                  INTEGER NOT NULL DEFAULT 0,
+                            last_human_activity_at         REAL,
+                            last_activity_by_current_user  INTEGER NOT NULL DEFAULT 0,
+                            labels_json                    TEXT,
+                            review_decision                TEXT,
+                            additions                      INTEGER,
+                            deletions                      INTEGER,
+                            issue_type                     TEXT,
+                            content_updated_at             REAL,
+                            content_fetched_at             REAL,
+                            checks_state                   TEXT,
+                            checks_failing_count           INTEGER,
+                            mergeable_state                TEXT,
+                            unresolved_threads             TEXT,
+                            workflows_awaiting_approval    INTEGER NOT NULL DEFAULT 0,
+                            open_blocker_count             INTEGER NOT NULL DEFAULT 0,
+                            volatile_fetched_at            REAL,
+                            project_statuses_json          TEXT,
+                            slow_metadata_fetched_at       REAL
+                        );
+                        CREATE INDEX idx_nodes_owner ON nodes(repo_owner COLLATE NOCASE);
+
+                        CREATE TABLE node_memberships (
+                            scope_key     TEXT NOT NULL,
+                            source_kind   TEXT NOT NULL,
+                            canonical_id  TEXT NOT NULL REFERENCES nodes(canonical_id) ON DELETE CASCADE,
+                            sources_json  TEXT NOT NULL,
+                            fetched_at    REAL NOT NULL,
+                            PRIMARY KEY (scope_key, source_kind, canonical_id)
+                        );
+                        CREATE INDEX idx_node_memberships_node ON node_memberships(canonical_id);
+
+                        CREATE TABLE node_ancestors (
+                            child_canonical_id   TEXT PRIMARY KEY,
+                            parent_canonical_id  TEXT NOT NULL,
+                            fetched_at           REAL NOT NULL
+                        );
+                    """)
+        }
         return migrator
     }
 }

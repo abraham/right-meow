@@ -22,7 +22,9 @@ extension GitHubCacheDatabase {
                 arguments: [scopeKey, owner]
             )
             let rawItems = entityRows.compactMap(Self.decodeEntity)
-            let items = Self.deduplicator.deduplicate(rawItems)
+            // Normalized nodes and per-source observations (notifications, Copilot) merge through the same engine.
+            let nodeItems = try Self.loadNodeItems(db: db, scopeKey: scopeKey, owner: owner)
+            let items = Self.deduplicator.deduplicate(rawItems + nodeItems)
 
             let syncRows = try Row.fetchAll(
                 db,
@@ -94,38 +96,47 @@ extension GitHubCacheDatabase {
             }
 
             // 3. Record source sync state.
-            try db.execute(
-                sql: """
-                        INSERT INTO source_sync_state (
-                            scope_key, source_kind, status, last_attempt_at, last_success_at,
-                            next_retry_at, http_status, error_message, action_url, pages_fetched, is_truncated
-                        )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
-                        ON CONFLICT(scope_key, source_kind) DO UPDATE SET
-                            status = excluded.status,
-                            last_attempt_at = excluded.last_attempt_at,
-                            last_success_at = COALESCE(excluded.last_success_at, source_sync_state.last_success_at),
-                            next_retry_at = excluded.next_retry_at,
-                            http_status = excluded.http_status,
-                            error_message = excluded.error_message,
-                            action_url = NULL,
-                            pages_fetched = excluded.pages_fetched,
-                            is_truncated = excluded.is_truncated
-                    """,
-                arguments: [
-                    scopeKey,
-                    sourceKind.rawValue,
-                    syncMeta.status.rawValue,
-                    nowEpoch,
-                    (syncMeta.succeededAt ?? syncMeta.attemptedAt).timeIntervalSince1970,
-                    syncMeta.nextRetryAt?.timeIntervalSince1970,
-                    syncMeta.httpStatus,
-                    syncMeta.errorMessage.map(SecretRedactor.redact),
-                    syncMeta.pagesFetched,
-                    syncMeta.isTruncated ? 1 : 0,
-                ]
-            )
+            try Self.recordSourceSyncState(db: db, scopeKey: scopeKey, sourceKind: sourceKind, syncMeta: syncMeta)
         }
+    }
+
+    static func recordSourceSyncState(
+        db: Database,
+        scopeKey: String,
+        sourceKind: SourceKind,
+        syncMeta: SourceSyncMetadata
+    ) throws {
+        try db.execute(
+            sql: """
+                    INSERT INTO source_sync_state (
+                        scope_key, source_kind, status, last_attempt_at, last_success_at,
+                        next_retry_at, http_status, error_message, action_url, pages_fetched, is_truncated
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
+                    ON CONFLICT(scope_key, source_kind) DO UPDATE SET
+                        status = excluded.status,
+                        last_attempt_at = excluded.last_attempt_at,
+                        last_success_at = COALESCE(excluded.last_success_at, source_sync_state.last_success_at),
+                        next_retry_at = excluded.next_retry_at,
+                        http_status = excluded.http_status,
+                        error_message = excluded.error_message,
+                        action_url = NULL,
+                        pages_fetched = excluded.pages_fetched,
+                        is_truncated = excluded.is_truncated
+                """,
+            arguments: [
+                scopeKey,
+                sourceKind.rawValue,
+                syncMeta.status.rawValue,
+                syncMeta.attemptedAt.timeIntervalSince1970,
+                (syncMeta.succeededAt ?? syncMeta.attemptedAt).timeIntervalSince1970,
+                syncMeta.nextRetryAt?.timeIntervalSince1970,
+                syncMeta.httpStatus,
+                syncMeta.errorMessage.map(SecretRedactor.redact),
+                syncMeta.pagesFetched,
+                syncMeta.isTruncated ? 1 : 0,
+            ]
+        )
     }
 
     package func updateCachedPullRequest(_ item: TaskItem, scope: WorkspaceScope, fetchedAt: Date) async throws {

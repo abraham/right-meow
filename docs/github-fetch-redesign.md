@@ -161,12 +161,14 @@ Today `cached_source_entities` stores a **full copy of each item per `(scope_key
 
 | New table | Key | Contents |
 | :--- | :--- | :--- |
-| `nodes` | `node_id` (plus unique `canonical_id`) | Normalized item: T0–T3 fields, `updated_at`, and `t1_hydrated_at`, `t2_hydrated_at`, `t3_hydrated_at` |
-| `node_memberships` | `(scope_key, source_kind, node_id)` | Slice membership only; replaced atomically per discovered slice (prunes ghosts); `isTruncated` keeps the previous set |
-| `node_ancestors` | `node_id` | Parent `node_id` (epic chain resolution) |
+| `nodes` | `canonical_id` (GraphQL `node_id` unique) | Normalized item: one column per field, grouped by `FieldTier`, with `identity_fetched_at`, `content_fetched_at` (+ `content_updated_at`), `volatile_fetched_at`, `slow_metadata_fetched_at` |
+| `node_memberships` | `(scope_key, source_kind, canonical_id)` | Slice membership plus that slice's `TaskSource`s; replaced atomically per discovered slice (prunes ghosts); `isTruncated` keeps the previous set |
+| `node_ancestors` | `child_canonical_id` | Parent `canonical_id` (epic chain resolution) |
 
-- Notifications and Copilot tasks keep their own slices (they have no node `id` until joined) and attach to `nodes` by `canonical_id`, preserving deduplication.
-- Migration: rebuildable cache, so drop `cached_source_entities` and resync (no user data lost; `user-state.sqlite` untouched).
+- **Implemented in Phase 2** (migration `v7_normalized_nodes`, `NodeCacheStore` in `macos/Sources/Storage`; see [storage.md](./storage.md#nodes-node_memberships-node_ancestors--normalized-issuepr-cache-fetch-redesign)). `FieldTier` moved to `Domain` so `GitHubAPI` and `Storage` share it.
+- Keyed by `canonical_id` because every existing consumer (ranking, snoozes, patches, Event Streams) already keys on it; `node_id` is stored for `nodes(ids:)` hydration and to replace the row when an item is transferred or renamed.
+- Notifications and Copilot tasks keep their own slices in `cached_source_entities` (they have no node ID) and merge with nodes by canonical ID through `TaskDeduplicator` on read, preserving deduplication.
+- **Phase 3 cutover:** work searches switch from `applySourceSync` to `applyDiscovery` + `upsertNodes`; the cutover deletes work-search rows from `cached_source_entities` (leaving notification and Copilot observations) and moves the write-through patches (`setOpenState`, `markReviewed`, `markWorkflowsApproved`, `recordCommented`, `updateCachedPullRequest`) onto `nodes`. Until then nodes are empty and reads are unchanged.
 - `SourceKind` raw values stay stable (persisted).
 
 ---
@@ -202,7 +204,7 @@ Today `cached_source_entities` stores a **full copy of each item per `(scope_key
 | :--- | :--- | :--- |
 | **0. Measure** ✅ | `macos/scripts/bench-graphql.sh` (read-only) times T0 discovery and each profile via `nodes(ids:)`, cold and warm; `macos/scripts/bench-updated-at.sh` (sandbox writes) records which changes advance `updatedAt`. GraphQL requests log node count and cost in the Activity Log. | Done: baseline in [github-api.md §5.4](./github-api.md#54-measured-graphql-costs-baseline); tiers and cost seeds updated above |
 | **1. Field model** ✅ | `FieldTier`, `WorkField`, and `WorkFieldProfile` (`WorkFields.swift`); generated documents for work searches, `nodes(ids:)` batches, and the single-PR refresh; DTO cleanup; cheaper selections (§4.2). Work searches use per-slice profiles now. | Done: `WorkFieldsTests` cover each slice's document, the `read:project` gate, and that every field is fetched; every generated document validated live against a large org and decoded by the app's mappers |
-| **2. Storage** | `nodes`, `node_memberships`, `node_ancestors`; migration drops `cached_source_entities` | Storage tests: atomic membership replacement, ghost pruning, truncation preservation, dedup with notifications/Copilot |
+| **2. Storage** ✅ | `nodes`, `node_memberships`, `node_ancestors` (migration `v7_normalized_nodes`); `NodeCacheStore` with tier-scoped writes and fetch state; snapshot reads merge nodes with notification/Copilot observations. Work-search rows leave `cached_source_entities` at the Phase 3 cutover (§8). | Done: `NodeCacheTests` cover atomic membership replacement, ghost pruning, truncation preservation, tier-scoped writes and stale-content detection, parent chains, and dedup with notifications/Copilot; migration verified on a copy of a real cache |
 | **3. Discovery + hydration** | T0 discovery, planner, batched fetcher with cost model, AIMD, split-on-timeout, concurrency cap, progressive publish | Same golden rankings as today; steady-state sync ≤ 6 requests in tests (`FakeHTTPTransport` request counts) |
 | **4. Volatile refresh** | T2/T3 TTL scheduler in `SyncScheduler`; Event Streams invalidation of T2 | Tests with `TestClock` for each TTL; event → single T2 refresh |
 | **5. Focused consolidation** | `FocusedPullRequest` / `FocusedIssue` GraphQL queries replace 4 requests | Focused card renders identical detail from one request |

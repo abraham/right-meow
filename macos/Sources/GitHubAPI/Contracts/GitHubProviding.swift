@@ -39,6 +39,8 @@ package struct APITraceEvent: Equatable, Sendable {
     package let wasNotModified: Bool
     package let durationMilliseconds: Int
     package let errorSummary: String?
+    /// Successful GraphQL responses: returned node count and query cost (e.g. `10 nodes, cost 1`).
+    package let detail: String?
 
     package init(
         timestamp: Date = Date(),
@@ -47,7 +49,8 @@ package struct APITraceEvent: Equatable, Sendable {
         statusCode: Int? = nil,
         wasNotModified: Bool = false,
         durationMilliseconds: Int,
-        errorSummary: String? = nil
+        errorSummary: String? = nil,
+        detail: String? = nil
     ) {
         self.timestamp = timestamp
         self.method = method
@@ -56,6 +59,7 @@ package struct APITraceEvent: Equatable, Sendable {
         self.wasNotModified = wasNotModified
         self.durationMilliseconds = durationMilliseconds
         self.errorSummary = errorSummary
+        self.detail = detail
     }
 }
 
@@ -113,47 +117,6 @@ package enum WorkSearchSlice: String, CaseIterable, Hashable, Sendable {
     case assignedIssue
     case mention
     case ownedRepo
-}
-
-package struct WorkspaceWorkBatch: Equatable, Sendable {
-    package let authoredPRs: [TaskItem]
-    package let assignedPRs: [TaskItem]
-    package let reviewRequestedPRs: [TaskItem]
-    package let assignedIssues: [TaskItem]
-    package let mentionedItems: [TaskItem]
-    package let namespaceItems: [TaskItem]
-    package let isTruncatedBySource: [WorkSearchSlice: Bool]
-    package let partialErrors: [GitHubAPIError]
-    package let rateLimitCost: Int?
-    package let rateLimitRemaining: Int?
-
-    package var allItems: [TaskItem] {
-        authoredPRs + assignedPRs + reviewRequestedPRs + assignedIssues + mentionedItems + namespaceItems
-    }
-
-    package init(
-        authoredPRs: [TaskItem] = [],
-        assignedPRs: [TaskItem] = [],
-        reviewRequestedPRs: [TaskItem] = [],
-        assignedIssues: [TaskItem] = [],
-        mentionedItems: [TaskItem] = [],
-        namespaceItems: [TaskItem] = [],
-        isTruncatedBySource: [WorkSearchSlice: Bool] = [:],
-        partialErrors: [GitHubAPIError] = [],
-        rateLimitCost: Int? = nil,
-        rateLimitRemaining: Int? = nil
-    ) {
-        self.authoredPRs = authoredPRs
-        self.assignedPRs = assignedPRs
-        self.reviewRequestedPRs = reviewRequestedPRs
-        self.assignedIssues = assignedIssues
-        self.mentionedItems = mentionedItems
-        self.namespaceItems = namespaceItems
-        self.isTruncatedBySource = isTruncatedBySource
-        self.partialErrors = partialErrors
-        self.rateLimitCost = rateLimitCost
-        self.rateLimitRemaining = rateLimitRemaining
-    }
 }
 
 package struct CheckRunDetail: Equatable, Sendable {
@@ -220,7 +183,6 @@ package struct FocusedPRDetails: Equatable, Sendable {
     package let headSHA: String?
     package let mergeableState: SignalAvailability<MergeableState>
     package let failingChecks: [CheckRunDetail]
-    package let recentComments: [TaskCommentSummary]
     package let body: String?
 
     package init(
@@ -229,7 +191,6 @@ package struct FocusedPRDetails: Equatable, Sendable {
         headSHA: String? = nil,
         mergeableState: SignalAvailability<MergeableState> = .unknown(reason: "unavailable"),
         failingChecks: [CheckRunDetail] = [],
-        recentComments: [TaskCommentSummary] = [],
         body: String? = nil
     ) {
         self.headRefName = headRefName
@@ -237,8 +198,27 @@ package struct FocusedPRDetails: Equatable, Sendable {
         self.headSHA = headSHA
         self.mergeableState = mergeableState
         self.failingChecks = failingChecks
-        self.recentComments = recentComments
         self.body = body
+    }
+}
+
+/// Everything the focused card shows beyond the cached item, from one `FocusedPullRequest` / `FocusedIssue` query
+/// (docs/github-fetch-redesign.md §9).
+package struct FocusedTaskEnrichment: Equatable, Sendable {
+    package let actors: FocusedTaskActors
+    /// Branches, head SHA, merge state, failing checks, and body; nil for issues.
+    package let pullRequest: FocusedPRDetails?
+    /// The newest comments (up to 10), oldest first; empty when not requested.
+    package let recentComments: [TaskCommentSummary]
+
+    package init(
+        actors: FocusedTaskActors = FocusedTaskActors(),
+        pullRequest: FocusedPRDetails? = nil,
+        recentComments: [TaskCommentSummary] = []
+    ) {
+        self.actors = actors
+        self.pullRequest = pullRequest
+        self.recentComments = recentComments
     }
 }
 
@@ -332,17 +312,23 @@ package protocol GitHubEventStreamProviding: Sendable {
 }
 
 package protocol GitHubSyncProviding: Sendable {
-    func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
+    /// Identity-only work searches (one request per search). Throws only when every search fails or on `401`.
+    func discoverWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkDiscovery
+    /// Fetches the requested tiers for each node in `nodes(ids:)` batches, calling `onBatch` as each batch lands.
+    func hydrateWork(
+        _ requests: [WorkHydrationRequest],
+        currentUserLogin: String,
+        onBatch: @escaping @Sendable (WorkHydrationBatch) async -> Void
+    ) async throws -> WorkHydrationResult
     func fetchPullRequest(owner: String, repo: String, number: Int, currentUserLogin: String) async throws -> TaskItem?
     func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
     func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<
         PaginatedItems<TaskItem>
     >
-    func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws
-        -> FocusedPRDetails
-    func fetchFocusedTaskActors(task: TaskItem, currentUserLogin: String) async throws -> FocusedTaskActors
+    /// Focused-card detail for a PR or issue in one GraphQL request (`includeComments` adds the newest 10 comments).
+    func fetchFocusedTask(_ task: TaskItem, currentUserLogin: String, includeComments: Bool) async throws
+        -> FocusedTaskEnrichment
     func fetchAvatarData(url: URL) async throws -> Data
-    func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary]
     func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability
     func fetchPullRequestMergeOptions(owner: String, repo: String, number: Int) async throws -> PullRequestMergeOptions
     func fetchPullRequestPendingWorkflows(owner: String, repo: String, number: Int) async throws

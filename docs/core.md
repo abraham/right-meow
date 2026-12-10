@@ -85,7 +85,10 @@ Owns workspace selection, Stale-While-Revalidate (SWR) sync orchestration, epoch
    - Launches background revalidation for `epoch`.
 2. **Concurrent Source Sync (`TaskGroup` with Isolated Error Handling):**
    - Runs three independent child tasks so a failure in one never cancels siblings:
-     1. **GraphQL Work Batch** (`fetchWorkspaceWork(scope, currentUserLogin)`): applies atomic `applySourceSync` per alias (`authoredPR`, `assignedPR`, `reviewDirect`/`reviewTeam`, `assignedIssue`, `mention`).
+     1. **GraphQL Work (discover → plan → hydrate)**, per [github-fetch-redesign.md](./github-fetch-redesign.md#3-core-model-discover--plan--hydrate--refresh):
+        - `discoverWork(scope, currentUserLogin)` runs the identity-only searches; each search that succeeded replaces its slice's memberships with `NodeCacheStore.applyDiscovery` (a failed search keeps its cached membership).
+        - `HydrationPlanner.requests(...)` diffs the discovered nodes against `nodeFetchStates`: new nodes get every tier; a node whose `updatedAt` advanced gets content + volatile; volatile and slow-metadata tiers refetch on `HydrationPolicy` TTLs; a manual refresh forces them. Requests are ordered with direct review requests and the viewer's PRs first.
+        - `hydrateWork(requests, ...)` fetches those tiers with `nodes(ids:)` batches, and each batch is written with `upsertNodes` as it lands. On a cold start (no cached items), the queue is re-ranked and published after each batch except the last, so the first card appears before hydration finishes.
      2. **Notifications** (`fetchNotifications(validator)`): respects `next_eligible_at` on background refreshes (manual `[↻]` bypasses soft TTL while still sending `If-Modified-Since`); handles `.notModified` (`304`) cleanly.
      3. **Copilot Cloud Agent Tasks** (`fetchCopilotTasks(scope, validator)`): treats `403`/`404` as an isolated non-fatal source warning in `source_sync_state`.
    - Note: `CancellationError` from a newer workspace switch exits silently without logging an error or mutating `source_sync_state`.
@@ -96,7 +99,7 @@ Owns workspace selection, Stale-While-Revalidate (SWR) sync orchestration, epoch
    - If manual refresh (`trigger == .manual`) or post-action advance (`trigger == .postAction`): commits the new top-ranked task immediately.
 4. **Focused-#1 Lazy Enrichment:**
    - Whenever the focused `#1` task changes (and is a PR or issue with stale/missing detail), launches a cancellable `enrichmentTask` for `#1` only:
-     - Failing check run names (`fetchFocusedPRDetails`) when `checksState == .failing` or `mergeable == .unknown`.
+     - One GraphQL request (`fetchFocusedTask`: `FocusedPullRequest` / `FocusedIssue`) for branches, merge state, failing check run names, body, the latest comment (always for PRs, mentions only for issues), and the author/initiator. Avatars are then fetched from GitHub's public avatar hosts.
      - Cached `repo_capabilities` check (`fetchRepoCopilotCapability`) when opening or preparing Copilot delegation.
 5. **Fast-Follow AI Hook (Non-Blocking):**
    - After deterministic results are published, optionally dispatches a cancellable background call to `AIPipelineExecuting` (when enabled in `PreferencesStore`), strictly respecting `epoch` and `isFocusPinned`.
@@ -149,7 +152,8 @@ Drives periodic background revalidation and local snooze wakeups without timers 
 5. **macOS Lifecycle Gates:**
    - **Pause** automatic ticks on `.didResignActive` (after a `2 min` grace period), system sleep, network offline, or `authState != .signedIn`.
    - **Resume & Refresh** on `.didBecomeActive`, `.didWakeFromSleep`, or `.networkChanged(isOnline: true)` with a **`10 s` debounce** from the last completed refresh so rapid app switching never triggers redundant API bursts.
-6. **Local Snooze Wakeups:** Tracks the earliest `snoozed_until` timestamp for the active workspace; when `clock.now >= earliestWake`, triggers an immediate local-only re-rank (no network required) so snoozed tasks reappear right on time with their wake bump, even while GitHub sync is backed off or rate-limited.
+6. **Volatile Refresh Between Syncs** ([github-fetch-redesign.md §7](./github-fetch-redesign.md#7-volatile-refresh-policy-t2t3)): `WorkspaceCoordinator.nextVolatileRefreshDate()` reports when the earliest cached volatile or slow-metadata tier in the active workspace comes due under `HydrationPolicy` (focused PR every 60 s; viewer PRs with pending checks 2 min; other viewer PRs and live-streamed PRs 10 min; review requests and mentions 15 min; issue blockers 10 min; slow metadata 30 min). If that lands at least `15 s` before the next full sync, the scheduler runs `refreshVolatile()` instead: it re-hydrates only the due nodes from the latest discovery, with no searches and no REST sources. Volatile ticks are at least `30 s` apart, never run during backoff, rate-limit cooldown, or a full sync, and don't push back the full sync (its interval counts from the last full sync). With the default 60 s cadence, every sync covers the TTLs and volatile ticks rarely fire.
+7. **Local Snooze Wakeups:** Tracks the earliest `snoozed_until` timestamp for the active workspace; when `clock.now >= earliestWake`, triggers an immediate local-only re-rank (no network required) so snoozed tasks reappear right on time with their wake bump, even while GitHub sync is backed off or rate-limited.
 
 ---
 
@@ -164,7 +168,8 @@ Centralizes operational telemetry feeding the toggleable Activity Log sidebar (`
 
 Manages live GitHub Event Streams SSE subscriptions in `.utility`-priority background tasks for up to the top 5 open pull requests in the active workspace (focused `#1` PR first):
 - Probes preview availability once per signed-in session (`GET /event-subscriptions?per_page=1`), staying dormant with zero retries when unavailable (`previewNotEnabled` / `unsupportedHost`).
-- Enforces a 45 s idle watchdog per stream, jittered exponential reconnect backoff (`1 s → 30 s`) on `github.stream.end(outcome: "reconnect")`, catch-up refreshes after disconnects, and 1 s per-PR burst debouncing into `WorkspaceCoordinator.refreshPullRequest` (preserving `isFocusPinned` and passive hysteresis).
+- Enforces a 45 s idle watchdog per stream, jittered exponential reconnect backoff (`1 s → 30 s`) on `github.stream.end(outcome: "reconnect")`, catch-up refreshes after disconnects, and 1 s per-PR burst debouncing into `WorkspaceCoordinator.refreshPullRequest` (preserving `isFocusPinned` and passive hysteresis). The debounce passes along every event type it coalesced: a PR from the latest discovery re-hydrates only the tiers those events change (volatile; plus content for `head.changed`) in one `nodes(ids:)` request, while any other PR falls back to the full `SinglePullRequestRefresh`.
+- Reports connected streams (`connectedTaskIDs()`) to `WorkspaceCoordinator`, whose hydration policy relaxes polling for those PRs to 10 min because their events refresh them.
 - Heartbeats reset the idle watchdog internally without publishing UI snapshots; snapshots emit only on real availability, stream membership, connection state, or event timestamp changes.
 - Enforces close-before-delete LRU cleanup (cap 10) and sign-out/account-switch/shutdown deletion strictly for Right Meow–created subscriptions (`wasCreated == true`) before the retiring OAuth token is removed or replaced, and pauses/resumes streams alongside macOS active/sleep/display-sleep/screen-lock and `NWPathMonitor` network transitions.
 

@@ -688,12 +688,14 @@ struct WorkspaceAndSchedulerTests {
                     headRefName: "fix/race",
                     baseRefName: "main",
                     failingChecks: [CheckRunDetail(name: "swift-test", status: "completed", conclusion: "failure")],
-                    recentComments: [
-                        TaskCommentSummary(
-                            id: 1, authorLogin: "octocat", isAuthorBot: false, body: "Looks good", updatedAt: now)
-                    ],
                     body: "PR body markdown"
                 )
+            },
+            recentCommentsHandler: { _, _, _ in
+                [
+                    TaskCommentSummary(
+                        id: 1, authorLogin: "octocat", isAuthorBot: false, body: "Looks good", updatedAt: now)
+                ]
             }
         )
 
@@ -731,6 +733,8 @@ struct WorkspaceAndSchedulerTests {
         #expect(detail.failingCheckNames == ["swift-test"])
         #expect(detail.latestCommentAuthor == "octocat")
         #expect(detail.bodyMarkdown == "PR body markdown")
+        // The whole card comes from one focused query.
+        #expect(await syncClient.focusedTaskCallCount == 1)
 
         // Skipping PR #418 moves focus to Issue #101 and clears the PR's focusedDetail.
         await coordinator.skipFocusedTask()
@@ -946,10 +950,11 @@ struct WorkspaceAndSchedulerTests {
         #expect(await scheduler.nextTickPlan().delaySeconds == 60)
 
         // Switching back to Personal with a snoozed PR whose Copilot session is inProgress still keeps fast polling on.
+        // Copilot state arrives from `/agents/tasks` (linked to the PR), never from work searches.
         let snoozedPR = makeTask(
             number: 99,
             title: "Snoozed PR with active Copilot",
-            sources: [.authoredPR, .copilotAgentTask(taskID: "t-99")],
+            sources: [.authoredPR],
             prHealth: PRHealth(
                 isDraft: false,
                 mergeableState: .known(.clean),
@@ -957,9 +962,24 @@ struct WorkspaceAndSchedulerTests {
                 reviewDecision: .unknown(reason: "none"),
                 hasUnresolvedReviewThreads: .known(false)
             ),
-            copilotState: .inProgress,
             now: now
         )
+        func linkedCopilotSession(_ state: CopilotSessionState, updatedAt: Date) -> TaskItem {
+            TaskItem(
+                canonicalID: TaskCanonicalID("copilot:t-99"),
+                repoOwner: "abraham",
+                repoName: "right-meow",
+                kind: .copilotSession,
+                title: "Copilot session",
+                url: URL(string: "https://github.com/abraham/right-meow/copilot/tasks/t-99")!,
+                authorLogin: "copilot-swe-agent[bot]",
+                isAuthorBot: true,
+                sources: [.copilotAgentTask(taskID: "t-99")],
+                updatedAt: updatedAt,
+                copilotState: state,
+                linkedPRNumber: 99
+            )
+        }
         try await userDB.snooze(
             canonicalID: snoozedPR.canonicalID,
             scope: personal,
@@ -968,7 +988,7 @@ struct WorkspaceAndSchedulerTests {
             now: now
         )
         await syncClient.setWorkHandler { _, _ in WorkspaceWorkBatch(authoredPRs: [snoozedPR]) }
-        await copilotBox.set([])
+        await copilotBox.set([linkedCopilotSession(.inProgress, updatedAt: now)])
         await coordinator.selectWorkspace(personal, currentUserLogin: "abraham")
         await coordinator.waitForActiveSync()
         if case .success(let queue, _) = await coordinator.currentState().loadState {
@@ -977,15 +997,7 @@ struct WorkspaceAndSchedulerTests {
         #expect(await coordinator.hasActiveCopilotSession() == true)
 
         // Once Copilot finishes (waitingForUser), fast polling turns off.
-        let waitingPR = makeTask(
-            number: 99,
-            title: "Snoozed PR with active Copilot",
-            sources: [.authoredPR, .copilotAgentTask(taskID: "t-99")],
-            prHealth: snoozedPR.prHealth,
-            copilotState: .waitingForUser,
-            now: now.addingTimeInterval(60)
-        )
-        await syncClient.setWorkHandler { _, _ in WorkspaceWorkBatch(authoredPRs: [waitingPR]) }
+        await copilotBox.set([linkedCopilotSession(.waitingForUser, updatedAt: now.addingTimeInterval(60))])
         await coordinator.refresh(trigger: .manual)
         await coordinator.waitForActiveSync()
         #expect(await coordinator.hasActiveCopilotSession() == false)
@@ -1190,6 +1202,81 @@ struct WorkspaceAndSchedulerTests {
         await coordinator.waitForActiveSync()
         #expect(await syncClient.notificationsCallCount == 4)
 
+        await prefs.resetToDefaults()
+    }
+
+    @Test("SyncScheduler runs volatile-only refreshes between full syncs without pushing the full sync back")
+    func schedulerVolatileRefreshTicks() async {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let clock = TestClock(start)
+        let prefs = UserDefaultsPreferencesStore(suiteName: "com.abraham.right-meow.sched-vol.\(UUID().uuidString)")
+        await prefs.resetToDefaults()
+        _ = await prefs.update { $0.autoRefreshSeconds = 300 }
+
+        actor Signals {
+            var failures = 0
+            var volatileDue: Date?
+            /// The background loop parks in a long sleep; manual ticks advance the test clock instead.
+            var isManualTick = false
+            func set(failures: Int = 0, volatileDue: Date?) {
+                self.failures = failures
+                self.volatileDue = volatileDue
+            }
+            func setManualTick() { isManualTick = true }
+        }
+        let signals = Signals()
+        let fullCount = CallCounter()
+        let volatileCount = CallCounter()
+        let scheduler = SyncScheduler(
+            preferencesStore: prefs,
+            onBackgroundRefresh: { await fullCount.increment() },
+            onSnoozeWake: {},
+            consecutiveSyncFailures: { await signals.failures },
+            nextVolatileRefreshDate: { await signals.volatileDue },
+            onVolatileRefresh: { await volatileCount.increment() },
+            sleep: { seconds in
+                if await signals.isManualTick {
+                    clock.advance(by: seconds)
+                } else {
+                    try await Task.sleep(for: .seconds(3600))
+                }
+            },
+            now: { clock.now() }
+        )
+        await scheduler.setAuthenticated(true)
+
+        // Due well before the 300 s sync: a volatile tick. Due within 15 s of it: the full sync covers it.
+        await signals.set(volatileDue: start.addingTimeInterval(60))
+        #expect(await scheduler.nextTickPlan() == SyncTickPlan(delaySeconds: 60, action: .volatileRefresh))
+        await signals.set(volatileDue: start.addingTimeInterval(290))
+        #expect(await scheduler.nextTickPlan() == SyncTickPlan(delaySeconds: 300, action: .fullSync))
+
+        // While backing off after failures, only the (backed-off) full sync runs.
+        await signals.set(failures: 1, volatileDue: start.addingTimeInterval(60))
+        #expect(await scheduler.nextTickPlan() == SyncTickPlan(delaySeconds: 600, action: .fullSync))
+
+        // Run the volatile tick at +60 s.
+        await signals.setManualTick()
+        await signals.set(volatileDue: start.addingTimeInterval(60))
+        await scheduler.runSingleTick()
+        #expect(await volatileCount.count == 1)
+        #expect(await fullCount.count == 0)
+
+        // Something still due right away waits out the 30 s gap, and the full sync stays at +300 s (240 s left).
+        await signals.set(volatileDue: clock.now())
+        #expect(await scheduler.nextTickPlan() == SyncTickPlan(delaySeconds: 30, action: .volatileRefresh))
+        await scheduler.runSingleTick()
+        await signals.set(volatileDue: nil)
+        #expect(await scheduler.nextTickPlan() == SyncTickPlan(delaySeconds: 210, action: .fullSync))
+        await scheduler.runSingleTick()
+        #expect(await fullCount.count == 1)
+        #expect(await volatileCount.count == 2)
+        #expect(clock.now() == start.addingTimeInterval(300))
+
+        // After a full sync the interval restarts.
+        #expect(await scheduler.nextTickPlan() == SyncTickPlan(delaySeconds: 300, action: .fullSync))
+
+        await scheduler.stop()
         await prefs.resetToDefaults()
     }
 

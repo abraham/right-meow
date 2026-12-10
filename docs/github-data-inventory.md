@@ -2,7 +2,7 @@
 
 > **Status:** Living Spec (Field-Level Reference)
 > **Scope:** Every GitHub API data field Right Meow reads: the request that returns it, the `Domain` property it maps to, the ranking signal or UI it drives, and where the same data is available across GitHub's REST and GraphQL APIs
-> **Related:** [github-api.md](./github-api.md) · [prioritization-engine.md](./prioritization-engine.md) · [design.md](./design.md) · [github-auth.md](./github-auth.md) · [storage.md](./storage.md)
+> **Related:** [github-api.md](./github-api.md) · [github-fetch-redesign.md](./github-fetch-redesign.md) · [prioritization-engine.md](./prioritization-engine.md) · [design.md](./design.md) · [github-auth.md](./github-auth.md) · [storage.md](./storage.md)
 
 ---
 
@@ -32,15 +32,14 @@ All REST paths are relative to `https://api.github.com`. `{o}/{r}` is `{owner}/{
 
 | Request | Client method | When | Returns |
 | :--- | :--- | :--- | :--- |
-| GraphQL `WorkspaceWorkSearch` (one per search alias) | `GitHubSyncClient.fetchWorkspaceWork` | Every workspace sync | PR + Issue work items (§3, §4) |
-| GraphQL `PullRequestMergeStates` | `GitHubSyncClient` (after each search) | Only for "Ready to merge" candidates | `mergeStateStatus` (§3) |
-| GraphQL `SinglePullRequestRefresh` | `GitHubSyncClient.fetchPullRequest` | Event Streams event for a PR | One PR, incl. `mergeStateStatus` (§3) |
+| GraphQL `WorkspaceDiscovery` (one per search alias) | `GitHubSyncClient.discoverWork` | Every workspace sync | Identity fields + slice membership ([fetch redesign §5](./github-fetch-redesign.md#5-discovery-layer)) |
+| GraphQL `WorkHydration` (`nodes(ids:)`) | `GitHubSyncClient.hydrateWork` | New/changed nodes and due tiers each sync; volatile-only scheduler ticks; Event Streams events | The fields below (§3, §4) for the tiers requested ([fetch redesign §6–§7](./github-fetch-redesign.md#6-hydration-planner--batched-fetcher)) |
+| GraphQL `ReviewRequestSources` (`nodes(ids:)`) | `GitHubSyncClient.discoverWork` | Review-requested PRs that are new to the slice or changed | `reviewRequests` → direct vs. team sources (§3.2) |
+| GraphQL `PullRequestMergeStates` | `GitHubSyncClient` (after each hydration batch with PR volatile fields) | Only for "Ready to merge" candidates | `mergeStateStatus` (§3) |
+| GraphQL `SinglePullRequestRefresh` | `GitHubSyncClient.fetchPullRequest` | Event Streams event for a PR the latest discovery didn't find | One PR, incl. `mergeStateStatus` (§3) |
 | REST `GET /notifications` | `fetchNotifications` | Every sync (conditional, `304` free) | Unread notifications (§5) |
 | REST `GET /agents/tasks` | `fetchCopilotTasks` | Every sync (preview) | Copilot cloud agent sessions (§6) |
-| REST `GET /repos/{o}/{r}/pulls/{n}` | `fetchFocusedPRDetails` | Focused #1 PR | Branches, body, merge state (§7) |
-| REST `GET /repos/{o}/{r}/commits/{sha}/check-runs` | `fetchFocusedPRDetails` | Focused #1 PR | Failing check names (§7) |
-| REST `GET /repos/{o}/{r}/issues/{n}/comments` | `fetchRecentComments` | Focused #1 PR, or issue with a mention | Latest comment (§7) |
-| GraphQL `FocusedPullRequestActors` / `FocusedIssueActors` | `fetchFocusedTaskActors` | Focused #1 task | Author + initiator (§7) |
+| GraphQL `FocusedPullRequest` / `FocusedIssue` | `fetchFocusedTask` | Focused #1 task | Branches, merge state, failing check names, body, latest comments, author + initiator (§7) |
 | GraphQL `PullRequestMergeOptions` | `fetchPullRequestMergeOptions` | Merge sheet opens | Allowed methods, head SHA (§8) |
 | GraphQL `PullRequestPendingWorkflows` | `fetchPullRequestPendingWorkflows` | Approve Workflows | Run IDs to approve (§8) |
 | GraphQL `RepoCopilotCapability` | `fetchRepoCopilotCapability` | Copilot delegation sheet (24 h cache) | Copilot availability, agents (§8) |
@@ -50,9 +49,15 @@ All REST paths are relative to `https://api.github.com`. `{o}/{r}` is `{owner}/{
 
 ---
 
-## 3. Pull Request Fields (Work Searches & Single-PR Refresh)
+## 3. Pull Request Fields (Discovery, Hydration & Single-PR Refresh)
 
-Requested by `WorkspaceWorkSearch` (`search(type: ISSUE)` → `... on PullRequest`) for the `authoredPRs`, `assignedPRs`, `reviewRequestedPRs`, `mentionedItems`, and `namespaceItems` searches, and by `SinglePullRequestRefresh` (`repository.pullRequest(number:)`). Mapped by `SyncMappers.mapWorkNode` / `mapPRHealth`.
+Identity fields come from the `WorkspaceDiscovery` searches for `authoredPRs`, `assignedPRs`, `reviewRequestedPRs`, `mentionedItems`, and `namespaceItems`. Everything else comes from `WorkHydration` `nodes(ids:)` (`... on PullRequest`), and `reviewRequests` from the `ReviewRequestSources` lookup. `SinglePullRequestRefresh` (`repository.pullRequest(number:)`) remains as a fallback for Event Streams events on PRs that discovery didn't find. Fields are mapped by `SyncMappers.mapWorkNode` / `mapPRHealth`.
+
+Each node hydrates only what its slices need (`WorkFieldProfile.slice`, see [github-api.md §4.2](./github-api.md#42-workspace-data-collection-read-sources)), refreshed per tier ([fetch redesign §4](./github-fetch-redesign.md#4-field-tiers)):
+
+- **Authored, assigned, and Personal-namespace PRs:** `reviewDecision`, `mergeable`, `reviewThreads`, and the check rollup.
+- **Review requests:** the check rollup (plus `reviewRequests` from the lookup).
+- **Assigned issues:** `issueType`.
 
 ### 3.1 Identity & Display
 
@@ -83,7 +88,7 @@ Requested by `WorkspaceWorkSearch` (`search(type: ISSUE)` → `... on PullReques
 | `reviewRequests(first: 20) { requestedReviewer { ... on User { login } ... on Team { slug } } }` | `TaskItem.sources` (`.reviewRequestedDirectly` / `.reviewRequestedViaTeam(slug)`) | `pr.review_requested.direct` (75) vs `pr.review_requested.team` (45); small-PR boost; anti-starvation aging; `mod.review_ci_failing`; initiator detection | `GET /pulls/{n}/requested_reviewers` → `users[].login`, `teams[].slug` (also `requested_reviewers` / `requested_teams` on `GET /pulls/{n}`) |
 | `reviewThreads(first: 20) { isResolved }` | `PRHealth.hasUnresolvedReviewThreads` | `pr.authored.unresolved_threads` (72); blocks ready-to-merge and draft-ready | *GraphQL only* (REST review comments have no resolved state) |
 | `commits(last: 1) { commit { statusCheckRollup { state } } }` | `PRHealth.checksState` (`.passing` / `.failing` / `.pending`) | `pr.authored.ci_failing` (85); `mod.review_ci_failing` (−15); ready-to-merge and draft-ready require `SUCCESS` | *GraphQL only* as one value; REST combines `GET /commits/{sha}/status` (`state`) + `GET /commits/{sha}/check-runs` |
-| `statusCheckRollup.contexts(first: 50) { ... on CheckRun { conclusion status } ... on StatusContext { state } }` | `ChecksRollup.failing(count:)` | Badge text `N checks failing` | `GET /commits/{sha}/check-runs` (`conclusion`, `status`) + `GET /commits/{sha}/statuses` (`state`) |
+| `statusCheckRollup.contexts(first: 1) { checkRunCountsByState { state count } statusContextCountsByState { state count } }` | `ChecksRollup.failing(count:)` (sum of failing check-run and status counts) | Badge text `N checks failing` | `GET /commits/{sha}/check-runs` (`conclusion`, `status`) + `GET /commits/{sha}/statuses` (`state`) |
 | `commits(last: 1) { commit { checkSuites(first: 20) { conclusion workflowRun { databaseId } } } }` + `repository.viewerPermission` (`WRITE`+) | `PRHealth.workflowsAwaitingApprovalCount` | `pr.workflows_awaiting_approval` (88); exempts the bot and draft dampeners; UI: Approve Workflows button | `GET /commits/{sha}/check-suites` (`conclusion: action_required`) or `GET /repos/{o}/{r}/actions/runs?head_sha={sha}&status=action_required` (`id`); permission from `GET /repos/{o}/{r}` → `permissions.push` |
 
 ### 3.3 Activity & Workflow Markers
@@ -100,7 +105,7 @@ Requested by `WorkspaceWorkSearch` (`search(type: ISSUE)` → `... on PullReques
 
 ## 4. Issue Fields (Work Searches)
 
-Requested by `WorkspaceWorkSearch` (`... on Issue`) for `assignedIssues`, `mentionedItems`, and `namespaceItems`. Issues share `__typename`, `number`, `title`, `url`, `state`, `updatedAt`, `repository`, `author`, `labels`, `projectItems`, and `comments(last: 1)` with §3 (same mapping and signals). Issue-only fields:
+Hydrated by `WorkHydration` (`... on Issue`) for issues discovered by `assignedIssues`, `mentionedItems`, and `namespaceItems`. Issues share `__typename`, `number`, `title`, `url`, `state`, `updatedAt`, `repository`, `author`, `labels`, `projectItems`, and `comments(last: 1)` with §3 (same mapping and signals). Issue-only fields:
 
 | Used today (GraphQL) | Domain property | Drives | REST equivalent |
 | :--- | :--- | :--- | :--- |
@@ -140,7 +145,6 @@ Requested with `all=false&participating=false&per_page=50` and `If-Modified-Sinc
 | `repository.owner.login`, `repository.name` | `repoOwner`, `repoName` | Workspace scope filter (notifications are account-wide) | *None* |
 | `repository.archived` | — (filter) | Archived repos dropped | *None* |
 | `repository.html_url` | Fallback `url` for non-issue/PR subjects | UI: Open on GitHub | *None* |
-| `unread`, `repository.full_name` | — | Decoded, not read (`all=false` already returns only unread threads) | *None* |
 
 ---
 
@@ -158,7 +162,6 @@ Mapped by `SyncMappers.mapCopilotTask`. `POST /agents/repos/{o}/{r}/tasks` retur
 | `name` (or `prompt`) | `title` | UI | *None* |
 | `html_url` | `url` | UI: Open on GitHub | *None* |
 | `updated_at` (or `created_at`) | `updatedAt`, `lastHumanActivityAt` | `time.adjustment` | *None* |
-| `repository.id`, `repository.owner.id`, `artifacts[].data.global_id`, `artifacts[].data.html_url` | — | Decoded, not read | *None* |
 
 ---
 
@@ -166,40 +169,28 @@ Mapped by `SyncMappers.mapCopilotTask`. `POST /agents/repos/{o}/{r}/tasks` retur
 
 Fetched only for the focused card, never for queued tasks. Drives UI, not ranking (the Merge button's merge state is the only state it overrides).
 
-### 7.1 `GET /repos/{o}/{r}/pulls/{n}`
+One GraphQL request per card (`GitHubSyncClient.fetchFocusedTask`), replacing a REST PR read, REST check runs, REST comments, and a GraphQL actors query ([fetch redesign §9](./github-fetch-redesign.md#9-other-request-consolidation)).
 
-| Used today (REST) | Domain property | Drives | GraphQL equivalent |
+### 7.1 `FocusedPullRequest` (PRs only)
+
+| Field (GraphQL) | Domain property | Drives | REST equivalent |
 | :--- | :--- | :--- | :--- |
-| `head.ref`, `base.ref` | `FocusedPRDetails.headRefName`, `baseRefName` | UI: `Branch: fix/race → main` bullet | `headRefName`, `baseRefName` |
-| `head.sha` | `FocusedPRDetails.headSHA` | Keys the check-runs request | `headRefOid` |
-| `mergeable`, `mergeable_state` | `FocusedTaskDetailCore.mergeableState` | UI: **Merge** button (`canMerge` requires `clean`); overrides the search's unresolved state | `mergeable`, `mergeStateStatus` |
+| `headRefName`, `baseRefName` | `FocusedPRDetails.headRefName`, `baseRefName` | UI: `Branch: fix/race → main` bullet | `head.ref`, `base.ref` on `GET /pulls/{n}` |
+| `headRefOid` | `FocusedPRDetails.headSHA` | Kept with the card's detail | `head.sha` |
+| `mergeable`, `mergeStateStatus` | `FocusedTaskDetailCore.mergeableState` | UI: **Merge** button (`canMerge` requires `clean`); overrides the search's unresolved state. Mapped like REST: `CONFLICTING`/`DIRTY` → conflicting; `BEHIND`, `BLOCKED` as-is; `UNSTABLE`/`HAS_HOOKS`/`DRAFT` → clean; `UNKNOWN` → computing unless `MERGEABLE` | `mergeable`, `mergeable_state` |
 | `body` | `FocusedTaskDetailCore.bodyMarkdown` | UI: Markdown snippet | `body` |
-
-### 7.2 `GET /repos/{o}/{r}/commits/{sha}/check-runs?per_page=30`
-
-| Used today (REST) | Domain property | Drives | GraphQL equivalent |
-| :--- | :--- | :--- | :--- |
-| `check_runs[].name` + `conclusion` (`failure`, `timed_out`, `cancelled`, `action_required`, `startup_failure`) | `CheckRunDetail.name` → `failingCheckNames` | UI: `Failing: swift-test, lint-check` | `statusCheckRollup.contexts { ... on CheckRun { name conclusion } }` |
-| `details_url` (or `html_url`), `status` | `CheckRunDetail.detailsURL`, `status` | Carried with each failing check | `detailsUrl`, `status` |
-
-### 7.3 `GET /repos/{o}/{r}/issues/{n}/comments?per_page=10`
-
-| Used today (REST) | Domain property | Drives | GraphQL equivalent |
-| :--- | :--- | :--- | :--- |
-| `user.login`, `user.type`, `user.avatar_url` | `TaskCommentSummary` author / `isAuthorBot` / avatar | UI: latest human comment; **mentioned** initiator (a comment mentioning the viewer) | `comments(last:) { author { login __typename avatarUrl } }` |
-| `body` | `latestCommentBody` | UI: comment preview; `@login` mention detection | `body` |
-| `updated_at` | `latestCommentUpdatedAt` | UI: comment time | `updatedAt` |
-| `html_url` | Comment URL | UI: link | `url` |
-
-### 7.4 GraphQL `FocusedPullRequestActors` / `FocusedIssueActors`
-
-| Used today (GraphQL) | Domain property | Drives | REST equivalent |
-| :--- | :--- | :--- | :--- |
-| `author { login __typename avatarUrl(size: 64) }` | `FocusedTaskActors.author` | UI: author chip + avatar | `user` on `GET /pulls/{n}` / `GET /issues/{n}` |
+| `commits(last: 1) { commit { statusCheckRollup { contexts(first: 50) { ... on CheckRun { name status conclusion detailsUrl url } } } } }`, filtered to `FAILURE` / `TIMED_OUT` / `CANCELLED` / `ACTION_REQUIRED` / `STARTUP_FAILURE` | `CheckRunDetail` → `failingCheckNames` | UI: `Failing: swift-test, lint-check` | `GET /commits/{sha}/check-runs` (`name`, `conclusion`, `details_url` / `html_url`) |
 | `reviews(last: 10, states: [CHANGES_REQUESTED]) { author }` | Initiator `changesRequested` | UI: "Changes requested by @x" | `GET /pulls/{n}/reviews` filtered by `state == CHANGES_REQUESTED` |
 | `timelineItems(REVIEW_REQUESTED_EVENT) { actor requestedReviewer { User.login Team.slug } }` | Initiator `reviewRequested` | UI: "Review requested by @x" | `GET /issues/{n}/timeline` → `review_requested` events (`actor`, `requested_reviewer`, `requested_team`) |
+
+### 7.2 Shared by `FocusedPullRequest` and `FocusedIssue`
+
+| Field (GraphQL) | Domain property | Drives | REST equivalent |
+| :--- | :--- | :--- | :--- |
+| `author { login __typename avatarUrl(size: 64) }` | `FocusedTaskActors.author` | UI: author chip + avatar | `user` on `GET /pulls/{n}` / `GET /issues/{n}` |
 | `timelineItems(ASSIGNED_EVENT) { actor assignee { User.login } }` | Initiator `assigned` | UI: "Assigned by @x" | `GET /issues/{n}/timeline` → `assigned` events (`actor`, `assignee`) |
 | `body` (issues) | `bodyMarkdown` | UI: Markdown snippet | `body` on `GET /issues/{n}` |
+| `comments(last: 10) { databaseId body updatedAt url author { login __typename avatarUrl } }` (always for PRs; issues only for direct mentions) | `TaskCommentSummary` (bots get the REST `[bot]` login suffix back) | UI: latest human comment, preview, time, link; **mentioned** initiator (a comment mentioning the viewer) | `GET /issues/{n}/comments`, which returns the *oldest* comments first and ignores `sort`/`direction` |
 | `avatarUrl` values | Avatar image bytes | UI: avatars (fetched without `Authorization`) | `avatar_url` |
 
 ---
@@ -216,7 +207,6 @@ Fetched only for the focused card, never for queued tasks. Drives UI, not rankin
 | GraphQL `RepoCopilotCapability` | `suggestedActors(capabilities: [CAN_BE_ASSIGNED]) { login __typename ... on Bot { id } }` | `RepoCapability.copilotAvailable`, `copilotBotGlobalID` | UI: Delegate to Copilot availability | *GraphQL only* (REST `GET /repos/{o}/{r}/assignees/{assignee}` checks one login) |
 | | `defaultBranchRef.name` | `defaultBranch` | UI: base-branch preselection | REST `default_branch` |
 | | `object(expression: "HEAD:.github/agents") { ... on Tree { entries { name } } }` | `customAgents` (`*.agent.md` stems) | UI: custom agent picker | REST `GET /repos/{o}/{r}/contents/.github/agents` → `[].name` |
-| | `repository.id` | — | Decoded, not read | REST `node_id` |
 | REST `GET /user/repos?affiliation=owner`, `GET /orgs/{org}/repos` | `name`, `owner.login`, `default_branch`, `private`, `archived`, `pushed_at` | `RepositorySummary` | UI: target repository picker (cached with `ETag`) | GraphQL `viewer.repositories` / `organization.repositories` (`name`, `owner`, `defaultBranchRef`, `isPrivate`, `isArchived`, `pushedAt`) |
 | REST `GET /repos/{o}/{r}/branches` | `name` | Branch list | UI: base-branch picker | GraphQL `refs(refPrefix: "refs/heads/") { nodes { name } }` |
 
@@ -238,7 +228,7 @@ Fetched only for the focused card, never for queued tasks. Drives UI, not rankin
 | Request | Used today | Domain property | Drives | Other-API equivalent |
 | :--- | :--- | :--- | :--- | :--- |
 | REST `POST/GET/DELETE /event-subscriptions` | `id`, `resource_url`, `event_types`, `created_at`, `expires_at`, `url`, `events_url` | `GitHubEventSubscription` | Subscription lifecycle (renewed within 60 s of `expires_at`, cleaned up on sign-out and LRU eviction) | Repository/org **webhooks** (require a server) |
-| SSE `GET /event-subscriptions/{id}/events` | CloudEvent `id`, `type`, `time` | Stream event | Event type (`review.submitted`, `state.changed`, `head.changed`, `merge_conflict`, `check_suite.status.changed`) → targeted `SinglePullRequestRefresh` (§3) | Webhook `pull_request`, `pull_request_review`, `check_suite` events |
+| SSE `GET /event-subscriptions/{id}/events` | CloudEvent `id`, `type`, `time` | Stream event | Event type (`review.submitted`, `state.changed`, `head.changed`, `merge_conflict`, `check_suite.status.changed`) → re-hydrates that PR's volatile fields (plus content for `head.changed`) in one `WorkHydration` request (§3) | Webhook `pull_request`, `pull_request_review`, `check_suite` events |
 | | `data.api_url`, `data.conclusion` | Event target PR, check conclusion | Which PR to refetch; Activity Log text (`check suite failure on …`) | Webhook payload `pull_request.url`, `check_suite.conclusion` |
 
 ---

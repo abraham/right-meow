@@ -188,7 +188,7 @@ package enum CacheMutationPatch: Equatable, Sendable {
     case recordCopilotAssigned(canonicalID: TaskCanonicalID, scope: WorkspaceScope, taskID: String, updatedAt: Date)
 }
 
-package protocol GitHubCacheStore: Sendable {
+package protocol GitHubCacheStore: NodeCacheStore {
     func loadWorkspaceSnapshot(scope: WorkspaceScope) async throws -> WorkspaceCacheSnapshot
     func applySourceSync(
         accountLogin: String,

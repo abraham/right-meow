@@ -36,8 +36,13 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
     private let mergeOptionsHandler: MergeOptionsHandler
     private let pendingWorkflowsHandler: PendingWorkflowsHandler
 
+    /// Counts `discoverWork` calls (one per sync).
     package private(set) var workCallCount = 0
+    package private(set) var hydrationRequests: [WorkHydrationRequest] = []
+    /// Latest work batch per scope, served back by `hydrateWork` (the stub's view of what GitHub has).
+    private var latestWorkItems: [TaskCanonicalID: TaskItem] = [:]
     package private(set) var singlePullRequestCallCount = 0
+    package private(set) var focusedTaskCallCount = 0
     package private(set) var notificationsCallCount = 0
     package private(set) var copilotCallCount = 0
     package private(set) var capabilityFetchCount = 0
@@ -92,10 +97,84 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
         workHandler = { _, _ in batch }
     }
 
-    package func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
-    {
+    /// Discovery derived from the work handler's batch: each slice's items become identity-only nodes.
+    package func discoverWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkDiscovery {
         workCallCount += 1
-        return try await workHandler(scope, currentUserLogin)
+        let batch = try await workHandler(scope, currentUserLogin)
+        for item in TaskDeduplicator().deduplicate(batch.allItems) {
+            latestWorkItems[item.canonicalID] = item
+        }
+        var slices: [(WorkSearchSlice, [TaskItem])] = [
+            (.authoredPR, batch.authoredPRs),
+            (.assignedPR, batch.assignedPRs),
+            (.reviewRequested, batch.reviewRequestedPRs),
+            (.assignedIssue, batch.assignedIssues),
+            (.mention, batch.mentionedItems),
+        ]
+        if case .personal = scope {
+            slices.append((.ownedRepo, batch.namespaceItems))
+        }
+        var nodesBySlice: [WorkSearchSlice: [DiscoveredWorkNode]] = [:]
+        for (slice, items) in slices {
+            nodesBySlice[slice] = items.compactMap { item in
+                guard let number = item.number, item.kind == .pullRequest || item.kind == .issue else { return nil }
+                return DiscoveredWorkNode(
+                    canonicalID: item.canonicalID,
+                    nodeID: item.canonicalID.rawValue,
+                    repoOwner: item.repoOwner,
+                    repoName: item.repoName,
+                    kind: item.kind,
+                    number: number,
+                    isOpen: item.isOpen,
+                    isDraft: item.prHealth?.isDraft ?? false,
+                    updatedAt: item.updatedAt,
+                    sources: item.sources
+                )
+            }
+        }
+        return WorkDiscovery(
+            nodesBySlice: nodesBySlice,
+            isTruncatedBySlice: batch.isTruncatedBySource,
+            partialErrors: batch.partialErrors
+        )
+    }
+
+    /// Serves the latest discovered batch's full items; storage keeps only the requested tiers' fields.
+    package func hydrateWork(
+        _ requests: [WorkHydrationRequest],
+        currentUserLogin: String,
+        onBatch: @escaping @Sendable (WorkHydrationBatch) async -> Void
+    ) async throws -> WorkHydrationResult {
+        hydrationRequests.append(contentsOf: requests)
+        var byTiers: [Set<FieldTier>: [WorkHydrationRequest]] = [:]
+        for request in requests {
+            byTiers[request.tiers, default: []].append(request)
+        }
+        var hydrated = 0
+        var remaining = requests.count
+        for (tiers, group) in byTiers {
+            remaining -= group.count
+            let items = group.compactMap { latestWorkItems[$0.canonicalID] }
+            guard !items.isEmpty else { continue }
+            hydrated += items.count
+            await onBatch(
+                WorkHydrationBatch(
+                    items: items,
+                    tiers: tiers,
+                    nodeIDs: Dictionary(group.map { ($0.canonicalID, $0.nodeID) }, uniquingKeysWith: { a, _ in a }),
+                    remainingRequestCount: remaining
+                ))
+        }
+        return WorkHydrationResult(hydratedCount: hydrated, requestCount: byTiers.count)
+    }
+
+    /// Changes what GitHub returns for `item` on later hydrations (e.g. CI finishing before an Event Streams event).
+    package func setRemoteItem(_ item: TaskItem) {
+        latestWorkItems[item.canonicalID] = item
+    }
+
+    package func resetHydrationRequests() {
+        hydrationRequests = []
     }
 
     package func fetchPullRequest(owner: String, repo: String, number: Int, currentUserLogin: String) async throws
@@ -119,22 +198,27 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
         return try await copilotHandler(scope, validator)
     }
 
-    package func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws
-        -> FocusedPRDetails
+    /// Composes the per-part handlers the way one `FocusedPullRequest` / `FocusedIssue` query answers.
+    package func fetchFocusedTask(_ task: TaskItem, currentUserLogin: String, includeComments: Bool) async throws
+        -> FocusedTaskEnrichment
     {
-        try await focusedDetailsHandler(owner, repo, number)
-    }
-
-    package func fetchFocusedTaskActors(task: TaskItem, currentUserLogin: String) async throws -> FocusedTaskActors {
-        try await focusedActorsHandler(task, currentUserLogin)
+        focusedTaskCallCount += 1
+        guard let number = task.number, task.kind == .pullRequest || task.kind == .issue else {
+            return FocusedTaskEnrichment()
+        }
+        let details =
+            task.kind == .pullRequest
+            ? try await focusedDetailsHandler(task.repoOwner, task.repoName, number) : nil
+        return FocusedTaskEnrichment(
+            actors: try await focusedActorsHandler(task, currentUserLogin),
+            pullRequest: details,
+            recentComments: includeComments
+                ? try await recentCommentsHandler(task.repoOwner, task.repoName, number) : []
+        )
     }
 
     package func fetchAvatarData(url: URL) async throws -> Data {
         try await avatarDataHandler(url)
-    }
-
-    package func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary] {
-        try await recentCommentsHandler(owner, repo, number)
     }
 
     package func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability {

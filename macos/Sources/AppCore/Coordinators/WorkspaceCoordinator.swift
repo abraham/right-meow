@@ -22,7 +22,10 @@ package actor WorkspaceCoordinator {
     let userStateStore: any UserStateStore
     let preferencesStore: any PreferencesStore
     let prioritizer: any TaskPrioritizing
+    let hydrationPolicy: HydrationPolicy
     var isFocusPinned: @Sendable () async -> Bool
+    /// PRs with a connected Event Stream (their events refresh volatile fields, so polling relaxes).
+    var streamedTaskIDs: @Sendable () async -> Set<TaskCanonicalID> = { [] }
     let onUnauthorized: @Sendable (AuthFailureReason) async -> Void
     let onActivityEntry: @Sendable (ActivityEntry) async -> Void
     let now: NowFunction
@@ -42,6 +45,11 @@ package actor WorkspaceCoordinator {
     var focusedTaskDetail: FocusedTaskDetailCore?
     var focusedDetailTaskID: TaskCanonicalID?
     var avatarDataCache: [URL: Data] = [:]
+    /// Nodes found by the latest discovery in `plannedWorkScope`, with the slices that pick their hydration fields.
+    var plannedWorkNodes: [TaskCanonicalID: PlannedWorkNode] = [:]
+    var plannedWorkScope: WorkspaceScope?
+    /// Epoch of the full sync in progress, so a volatile-only refresh never overlaps one.
+    var syncInFlightEpoch: UInt64?
 
     package init(
         syncClient: any GitHubSyncProviding,
@@ -50,6 +58,7 @@ package actor WorkspaceCoordinator {
         userStateStore: any UserStateStore,
         preferencesStore: any PreferencesStore,
         prioritizer: any TaskPrioritizing = RuleBasedPrioritizer(),
+        hydrationPolicy: HydrationPolicy = .default,
         isFocusPinned: @escaping @Sendable () async -> Bool = { false },
         onUnauthorized: @escaping @Sendable (AuthFailureReason) async -> Void = { _ in },
         onActivityEntry: @escaping @Sendable (ActivityEntry) async -> Void = { _ in },
@@ -62,6 +71,7 @@ package actor WorkspaceCoordinator {
         self.userStateStore = userStateStore
         self.preferencesStore = preferencesStore
         self.prioritizer = prioritizer
+        self.hydrationPolicy = hydrationPolicy
         self.isFocusPinned = isFocusPinned
         self.onUnauthorized = onUnauthorized
         self.onActivityEntry = onActivityEntry
@@ -113,6 +123,8 @@ package actor WorkspaceCoordinator {
         focusedTaskDetail = nil
         focusedDetailTaskID = nil
         avatarDataCache.removeAll()
+        plannedWorkNodes.removeAll()
+        plannedWorkScope = nil
         state = WorkspaceCoreState()
         await observer(state)
     }
@@ -177,6 +189,10 @@ package actor WorkspaceCoordinator {
         focusedPRDetails = nil
         focusedTaskDetail = nil
         focusedDetailTaskID = nil
+        if plannedWorkScope != scope {
+            plannedWorkNodes.removeAll()
+            plannedWorkScope = nil
+        }
 
         _ = await preferencesStore.update { $0.lastWorkspaceScope = scope }
         let resolvedWorkspaces =

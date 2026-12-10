@@ -102,6 +102,8 @@ package actor ActivityCoordinator {
             summary = "\(trace.operation) (304 Not Modified)"
         } else if let error = redactedError {
             summary = "\(trace.operation) (\(error))"
+        } else if let detail = trace.detail {
+            summary = "\(trace.operation) (\(detail))"
         } else {
             summary = trace.operation
         }

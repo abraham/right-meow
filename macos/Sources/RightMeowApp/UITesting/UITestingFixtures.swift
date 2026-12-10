@@ -200,28 +200,6 @@
                     return jsonResponse(statusCode: 200, json: #"{"tasks":[]}"#)
                 }
 
-                // Focused PR enrichment endpoints
-                if path.contains("/pulls/") && !path.hasSuffix("/reviews") && method == "GET" {
-                    return jsonResponse(
-                        statusCode: 200,
-                        json: """
-                            {
-                              "body": "Resolves org switch race condition.",
-                              "mergeable": true,
-                              "mergeable_state": "clean",
-                              "head": { "ref": "feat/fix-race", "sha": "abc1234" },
-                              "base": { "ref": "main", "sha": "def5678" }
-                            }
-                            """
-                    )
-                }
-                if path.contains("/commits/") && path.hasSuffix("/check-runs") {
-                    return jsonResponse(statusCode: 200, json: #"{"check_runs":[]}"#)
-                }
-                if path.hasSuffix("/comments") && method == "GET" {
-                    return jsonResponse(statusCode: 200, json: "[]")
-                }
-
                 // Copilot repo & branch discovery endpoints
                 if path.hasSuffix("/branches") && method == "GET" {
                     return jsonResponse(statusCode: 200, json: #"[{"name":"main"},{"name":"develop"}]"#)
@@ -283,6 +261,31 @@
                         )
                     }
 
+                    // Focused PR card (one query): clean, no failing checks or comments.
+                    if bodyText.contains("query FocusedPullRequest") {
+                        return jsonResponse(
+                            statusCode: 200,
+                            json: """
+                                {
+                                  "data": {
+                                    "repository": {
+                                      "pullRequest": {
+                                        "body": "Resolves org switch race condition.",
+                                        "headRefName": "feat/fix-race",
+                                        "baseRefName": "main",
+                                        "headRefOid": "abc1234",
+                                        "mergeable": "MERGEABLE",
+                                        "mergeStateStatus": "CLEAN",
+                                        "commits": { "nodes": [] },
+                                        "comments": { "nodes": [] }
+                                      }
+                                    }
+                                  }
+                                }
+                                """
+                        )
+                    }
+
                     if bodyText.contains("pullRequest(number:") {
                         return jsonResponse(
                             statusCode: 200,
@@ -303,7 +306,12 @@
                         )
                     }
 
-                    // Workspace batched work search query
+                    // Hydration and merge-state lookups carry node IDs but no scope, so search both payloads.
+                    if bodyText.contains("nodes(ids:") {
+                        return jsonResponse(statusCode: 200, json: nodesPayload(for: scenario, bodyText: bodyText))
+                    }
+
+                    // Workspace discovery (and legacy work) searches
                     let isOrgQuery = bodyText.contains("org:acme-org")
                     return jsonResponse(
                         statusCode: 200,
@@ -316,6 +324,34 @@
                     message: "Unexpected unscripted --uitesting request: \(method) \(url)"
                 )
             }
+        }
+
+        private static func nodesPayload(for scenario: UITestingScenario, bodyText: String) -> String {
+            let payload = (try? JSONSerialization.jsonObject(with: Data(bodyText.utf8))) as? [String: Any]
+            let query = payload?["query"] as? String ?? ""
+            var requested: Set<String> = []
+            if let open = query.range(of: "nodes(ids: ["),
+                let close = query.range(of: "]", range: open.upperBound..<query.endIndex)
+            {
+                requested = Set(
+                    query[open.upperBound..<close.lowerBound].split(separator: ",")
+                        .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\" ")) })
+            }
+            var nodes: [Any] = []
+            for isOrgQuery in [false, true] {
+                let json = workspaceGraphQLPayload(for: scenario, isOrgQuery: isOrgQuery)
+                let object = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
+                let searches = (object?["data"] as? [String: Any])?.values.compactMap { $0 as? [String: Any] } ?? []
+                for search in searches {
+                    for case let node as [String: Any] in search["nodes"] as? [Any] ?? [] {
+                        if let id = node["id"] as? String, requested.remove(id) != nil {
+                            nodes.append(node)
+                        }
+                    }
+                }
+            }
+            let data = (try? JSONSerialization.data(withJSONObject: ["data": ["nodes": nodes]])) ?? Data()
+            return String(decoding: data, as: UTF8.self)
         }
 
         private static func workspaceGraphQLPayload(for scenario: UITestingScenario, isOrgQuery: Bool) -> String {
@@ -453,6 +489,7 @@
             return """
                 {
                   "__typename": "PullRequest",
+                  "id": "PR_\(owner)_\(repo)_\(number)",
                   "number": \(number),
                   "title": "\(title)",
                   "url": "https://github.com/\(owner)/\(repo)/pull/\(number)",
@@ -471,7 +508,7 @@
                     "nodes": [
                       {
                         "commit": {
-                          "statusCheckRollup": { "state": "SUCCESS", "contexts": { "nodes": [] } }
+                          "statusCheckRollup": { "state": "SUCCESS" }
                         }
                       }
                     ]
@@ -491,6 +528,7 @@
             """
             {
               "__typename": "Issue",
+              "id": "I_\(owner)_\(repo)_\(number)",
               "number": \(number),
               "title": "\(title)",
               "url": "https://github.com/\(owner)/\(repo)/issues/\(number)",

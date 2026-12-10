@@ -206,6 +206,24 @@ struct FocusStabilityAndAIRefinerTests {
             func applyOptimisticPatch(_ patch: CacheMutationPatch) async throws {
                 try await base.applyOptimisticPatch(patch)
             }
+            func applyDiscovery(
+                accountLogin: String, scope: WorkspaceScope, sourceKind: SourceKind, members: [NodeMembership],
+                syncMeta: SourceSyncMetadata
+            ) async throws {
+                try await base.applyDiscovery(
+                    accountLogin: accountLogin, scope: scope, sourceKind: sourceKind, members: members,
+                    syncMeta: syncMeta)
+            }
+            func upsertNodes(
+                accountLogin: String, items: [TaskItem], nodeIDs: [TaskCanonicalID: String], tiers: Set<FieldTier>,
+                at: Date
+            ) async throws {
+                try await base.upsertNodes(
+                    accountLogin: accountLogin, items: items, nodeIDs: nodeIDs, tiers: tiers, at: at)
+            }
+            func nodeFetchStates(canonicalIDs: [TaskCanonicalID]) async throws -> [TaskCanonicalID: NodeFetchState] {
+                try await base.nodeFetchStates(canonicalIDs: canonicalIDs)
+            }
             func recordSourceNotModified(scope: WorkspaceScope, sourceKind: SourceKind, at: Date) async throws {
                 try await base.recordSourceNotModified(scope: scope, sourceKind: sourceKind, at: at)
             }

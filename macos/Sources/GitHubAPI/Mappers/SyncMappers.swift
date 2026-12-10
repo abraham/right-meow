@@ -68,6 +68,8 @@ enum SyncMappers {
         mapWorkNode(node, slice: nil, currentUserLogin: currentUserLogin)
     }
 
+    /// Maps a search or `nodes(ids:)` node. Hydration batches may omit content fields (title, URL, activity); the
+    /// fallbacks only fill required properties, and storage writes just the tiers that were fetched.
     static func mapWorkNode(
         _ node: WorkNodeDTO,
         slice: WorkSearchSlice?,
@@ -76,19 +78,24 @@ enum SyncMappers {
         guard let repo = node.repository,
             repo.isArchived != true,
             let number = node.number,
-            let title = node.title,
-            let urlStr = node.url,
-            let url = URL(string: urlStr),
             let updatedAt = parseISO8601(node.updatedAt)
         else {
             return nil
         }
 
-        let isPR = node.typeName == "PullRequest" || slice == nil
+        let isPR = node.typeName.map { $0 == "PullRequest" } ?? (slice == nil)
         let kind: TaskKind = isPR ? .pullRequest : .issue
         let ownerLower = repo.owner.login.lowercased()
         let repoLower = repo.name.lowercased()
         let canonicalID = TaskCanonicalID("\(isPR ? "pr" : "issue"):\(ownerLower)/\(repoLower)#\(number)")
+        let title = node.title ?? ""
+        guard
+            let url = node.url.flatMap(URL.init(string:))
+                ?? URL(
+                    string: "https://github.com/\(repo.owner.login)/\(repo.name)/\(isPR ? "pull" : "issues")/\(number)")
+        else {
+            return nil
+        }
 
         let authorLogin = node.author?.login ?? "unknown"
         let authorAvatarURL = node.author?.avatarUrl.flatMap(URL.init(string:))
@@ -103,27 +110,8 @@ enum SyncMappers {
             currentUserLogin: currentUserLogin
         )
 
-        var sources: Set<TaskSource> = []
-        if let slice {
-            switch slice {
-            case .authoredPR:
-                sources.insert(.authoredPR)
-            case .assignedPR:
-                sources.insert(.assignedPR)
-            case .assignedIssue:
-                sources.insert(.assignedIssue)
-            case .mention:
-                sources.insert(.directMention)
-            case .ownedRepo:
-                sources.insert(.ownedRepository)
-            case .reviewRequested:
-                let reqSources = extractReviewRequestSources(
-                    from: node.reviewRequests,
-                    currentUserLogin: currentUserLogin
-                )
-                sources.formUnion(reqSources)
-            }
-        }
+        let sources: Set<TaskSource> =
+            slice.map { self.sources(for: $0, node: node, currentUserLogin: currentUserLogin) } ?? []
 
         let prHealth: PRHealth? = isPR ? mapPRHealth(from: node) : nil
         let issueMetadata: IssueMetadata? = isPR ? nil : mapIssueMetadata(from: node)
@@ -152,6 +140,53 @@ enum SyncMappers {
             issueMetadata: issueMetadata,
             workflow: workflow
         )
+    }
+
+    /// Maps a discovery (identity-only) node with the sources its search contributes.
+    static func mapDiscoveredNode(
+        _ node: WorkNodeDTO,
+        slice: WorkSearchSlice,
+        currentUserLogin: String
+    ) -> DiscoveredWorkNode? {
+        guard let repo = node.repository,
+            repo.isArchived != true,
+            let nodeID = node.id,
+            let number = node.number,
+            let updatedAt = parseISO8601(node.updatedAt)
+        else {
+            return nil
+        }
+        let isPR = node.typeName == "PullRequest"
+        let canonicalID = TaskCanonicalID(
+            "\(isPR ? "pr" : "issue"):\(repo.owner.login.lowercased())/\(repo.name.lowercased())#\(number)")
+        return DiscoveredWorkNode(
+            canonicalID: canonicalID,
+            nodeID: nodeID,
+            repoOwner: repo.owner.login,
+            repoName: repo.name,
+            kind: isPR ? .pullRequest : .issue,
+            number: number,
+            isOpen: (node.state?.uppercased() ?? "OPEN") == "OPEN",
+            isDraft: node.isDraft ?? false,
+            updatedAt: updatedAt,
+            sources: sources(for: slice, node: node, currentUserLogin: currentUserLogin)
+        )
+    }
+
+    private static func sources(
+        for slice: WorkSearchSlice,
+        node: WorkNodeDTO,
+        currentUserLogin: String
+    ) -> Set<TaskSource> {
+        switch slice {
+        case .authoredPR: [.authoredPR]
+        case .assignedPR: [.assignedPR]
+        case .assignedIssue: [.assignedIssue]
+        case .mention: [.directMention]
+        case .ownedRepo: [.ownedRepository]
+        case .reviewRequested:
+            extractReviewRequestSources(from: node.reviewRequests, currentUserLogin: currentUserLogin)
+        }
     }
 
     private struct ActivitySample {
@@ -245,7 +280,7 @@ enum SyncMappers {
         )
     }
 
-    private static func extractReviewRequestSources(
+    static func extractReviewRequestSources(
         from connection: ReviewRequestConnectionDTO?,
         currentUserLogin: String
     ) -> Set<TaskSource> {
@@ -307,7 +342,7 @@ enum SyncMappers {
             case "SUCCESS":
                 checksState = .known(.passing)
             case "FAILURE", "ERROR":
-                let failingCount = countFailingContexts(rollup?.contexts?.nodes.compactMap { $0 } ?? [])
+                let failingCount = countFailingContexts(rollup?.contexts)
                 checksState = .known(.failing(count: max(failingCount, 1)))
             case "PENDING", "EXPECTED":
                 checksState = .known(.pending)
@@ -386,19 +421,17 @@ enum SyncMappers {
     }
 
     private static func countFailingContexts(
-        _ nodes: [CommitChecksConnectionDTO.CommitWrapperDTO.CommitDTO.StatusCheckRollupDTO.ContextsDTO.ContextNodeDTO]
+        _ contexts: CommitChecksConnectionDTO.CommitWrapperDTO.CommitDTO.StatusCheckRollupDTO.ContextsDTO?
     ) -> Int {
-        var count = 0
-        for node in nodes {
-            if let conclusion = node.conclusion?.uppercased(),
-                ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"].contains(conclusion)
-            {
-                count += 1
-            } else if let state = node.state?.uppercased(), ["FAILURE", "ERROR"].contains(state) {
-                count += 1
-            }
-        }
-        return count
+        let failingCheckRunStates: Set<String> = [
+            "FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE",
+        ]
+        let failingStatusStates: Set<String> = ["FAILURE", "ERROR"]
+        let checkRuns = (contexts?.checkRunCountsByState ?? [])
+            .filter { failingCheckRunStates.contains($0.state.uppercased()) }
+        let statuses = (contexts?.statusContextCountsByState ?? [])
+            .filter { failingStatusStates.contains($0.state.uppercased()) }
+        return (checkRuns + statuses).reduce(0) { $0 + $1.count }
     }
 
     static func mapNotification(_ dto: NotificationDTO) -> TaskItem? {

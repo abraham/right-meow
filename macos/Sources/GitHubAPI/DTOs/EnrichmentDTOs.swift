@@ -1,73 +1,8 @@
 import Foundation
 
-// MARK: - PR Detail, Check Runs, & Comments DTOs
+// MARK: - Focused PR / Issue GraphQL DTOs
 
-struct PullRequestDetailDTO: Decodable {
-    struct RefDTO: Decodable {
-        let ref: String
-        let sha: String
-    }
-
-    let body: String?
-    let mergeable: Bool?
-    let mergeableState: String?
-    let head: RefDTO
-    let base: RefDTO
-
-    enum CodingKeys: String, CodingKey {
-        case body, mergeable, head, base
-        case mergeableState = "mergeable_state"
-    }
-}
-
-struct CheckRunsResponseDTO: Decodable {
-    struct CheckRunDTO: Decodable {
-        let name: String
-        let status: String
-        let conclusion: String?
-        let detailsURL: String?
-        let htmlURL: String?
-
-        enum CodingKeys: String, CodingKey {
-            case name, status, conclusion
-            case detailsURL = "details_url"
-            case htmlURL = "html_url"
-        }
-    }
-
-    let checkRuns: [CheckRunDTO]
-
-    enum CodingKeys: String, CodingKey {
-        case checkRuns = "check_runs"
-    }
-}
-
-struct IssueCommentDTO: Decodable {
-    struct CommentUserDTO: Decodable {
-        let login: String
-        let type: String?
-        let avatarURL: String?
-
-        enum CodingKeys: String, CodingKey {
-            case login, type
-            case avatarURL = "avatar_url"
-        }
-    }
-
-    let id: Int
-    let user: CommentUserDTO?
-    let body: String?
-    let updatedAt: String
-    let htmlURL: String?
-
-    enum CodingKeys: String, CodingKey {
-        case id, user, body
-        case updatedAt = "updated_at"
-        case htmlURL = "html_url"
-    }
-}
-
-struct FocusedItemActorsResponseDTO: Decodable {
+struct FocusedItemResponseDTO: Decodable {
     struct DataDTO: Decodable {
         struct RepositoryDTO: Decodable {
             struct ReviewsDTO: Decodable {
@@ -106,8 +41,51 @@ struct FocusedItemActorsResponseDTO: Decodable {
                 let nodes: [EventDTO?]
             }
 
+            struct CommentsDTO: Decodable {
+                struct CommentDTO: Decodable {
+                    let databaseId: Int?
+                    let body: String?
+                    let updatedAt: String?
+                    let url: String?
+                    let author: ActorDTO?
+                }
+                let nodes: [CommentDTO?]
+            }
+
+            struct CommitsDTO: Decodable {
+                struct CommitNodeDTO: Decodable {
+                    struct CommitDTO: Decodable {
+                        struct RollupDTO: Decodable {
+                            struct ContextsDTO: Decodable {
+                                /// A `CheckRun` (fields set) or a `StatusContext` (fields nil).
+                                struct ContextDTO: Decodable {
+                                    let name: String?
+                                    let status: String?
+                                    let conclusion: String?
+                                    let detailsUrl: String?
+                                    let url: String?
+                                }
+                                let nodes: [ContextDTO?]
+                            }
+                            let contexts: ContextsDTO?
+                        }
+                        let statusCheckRollup: RollupDTO?
+                    }
+                    let commit: CommitDTO?
+                }
+                let nodes: [CommitNodeDTO?]
+            }
+
             struct PullRequestDTO: Decodable {
+                let body: String?
+                let headRefName: String?
+                let baseRefName: String?
+                let headRefOid: String?
+                let mergeable: String?
+                let mergeStateStatus: String?
                 let author: ActorDTO?
+                let commits: CommitsDTO?
+                let comments: CommentsDTO?
                 let reviews: ReviewsDTO?
                 let timelineItems: TimelineDTO?
             }
@@ -115,6 +93,7 @@ struct FocusedItemActorsResponseDTO: Decodable {
             struct IssueDTO: Decodable {
                 let author: ActorDTO?
                 let body: String?
+                let comments: CommentsDTO?
                 let timelineItems: TimelineDTO?
             }
 
@@ -122,6 +101,7 @@ struct FocusedItemActorsResponseDTO: Decodable {
             let issue: IssueDTO?
         }
 
+        let rateLimit: GraphQLRateLimitDTO?
         let repository: RepositoryDTO?
     }
 
@@ -157,7 +137,6 @@ struct RepoCopilotCapabilityGraphQLResponseDTO: Decodable {
                 let entries: [EntryDTO]?
             }
 
-            let id: String?
             let defaultBranchRef: BranchRefDTO?
             let suggestedActors: SuggestedActorsDTO?
             let customAgentsTree: CustomAgentsTreeDTO?

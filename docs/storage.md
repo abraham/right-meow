@@ -109,7 +109,7 @@ CREATE TABLE workspaces (
 ```
 
 #### `cached_source_entities` — Per-Source Normalized GitHub Items
-One row per `(scope_key, source_kind, canonical_id)` slice. Storing each source slice independently prevents concurrent syncs (`GraphQL`, `/notifications`, `/agents/tasks`) from clobbering one another's fields in SQLite and makes `Domain.TaskDeduplicator` the single, commutative merge engine on read (and for intra-slice deduplication on write). Replacing a complete source slice automatically clears stale per-source fields (`copilot_state`, `notification_thread_id`) and removes orphaned items with zero ghost tasks.
+One row per `(scope_key, source_kind, canonical_id)` slice. Holds notification and Copilot-task observations; issue/PR work searches write the [node tables](#nodes-node_memberships-node_ancestors--normalized-issuepr-cache-fetch-redesign) instead. Storing each source slice independently prevents concurrent syncs (`GraphQL`, `/notifications`, `/agents/tasks`) from clobbering one another's fields in SQLite and makes `Domain.TaskDeduplicator` the single, commutative merge engine on read (and for intra-slice deduplication on write). Replacing a complete source slice automatically clears stale per-source fields (`copilot_state`, `notification_thread_id`) and removes orphaned items with zero ghost tasks.
 
 ```sql
 CREATE TABLE cached_source_entities (
@@ -144,6 +144,45 @@ CREATE TABLE cached_source_entities (
 CREATE INDEX idx_source_entities_scope_owner ON cached_source_entities(scope_key, repo_owner COLLATE NOCASE);
 CREATE INDEX idx_source_entities_canonical ON cached_source_entities(canonical_id);
 CREATE INDEX idx_source_entities_repo_num ON cached_source_entities(repo_owner COLLATE NOCASE, repo_name COLLATE NOCASE, number);
+```
+
+#### `nodes`, `node_memberships`, `node_ancestors` — Normalized Issue/PR Cache (Fetch Redesign)
+Introduced by migration `v7_normalized_nodes` for the [fetch redesign](./github-fetch-redesign.md#8-storage-changes) and written through `NodeCacheStore` (`applyDiscovery`, `upsertNodes`, `nodeFetchStates`). Work searches write only these tables: migration `v8_work_searches_to_nodes` deleted their old `cached_source_entities` rows (so the first launch after upgrading syncs from scratch), and a complete `applyDiscovery` also clears any legacy rows left for that slice.
+
+- **One row per issue/PR**, keyed by `canonical_id` (with GitHub's GraphQL `node_id` unique, so a transferred or renamed item replaces its old row). Columns are grouped by `FieldTier` (identity, content, volatile, slow metadata) with a fetched-at time per tier, so hydrating one tier never overwrites another tier's cached fields. `content_updated_at` records the `updatedAt` the content was fetched at; `NodeFetchState.needsContent` is true once discovery sees a newer `updatedAt`. `SignalAvailability` values are stored as the known value's raw string or `?reason`; tiers never fetched read back as `.unknown(reason: "not_fetched")`.
+- **Write-through patches** (close/reopen, review, workflow approval, comment, targeted PR refetch) update the matching `nodes` row as well as any `cached_source_entities` slices.
+- **`node_memberships`** records which slice (`scope_key`, `source_kind`) found each node and that slice's `TaskSource`s (e.g. team review slugs). `applyDiscovery` replaces a slice's memberships atomically, or only adds members when the page set is truncated, then deletes nodes left in no slice (memberships cascade).
+- **`node_ancestors`** stores the epic parent chain as `child → parent` links (written with the slow-metadata tier), recomposed into `IssueMetadata.ancestorIssueIDs` (up to 7 levels) on read. Links are kept while reachable from a node.
+- **Read path:** `loadWorkspaceSnapshot` composes `TaskItem`s from hydrated nodes (content tier fetched) with the union of their memberships' sources, then deduplicates them together with `cached_source_entities` rows through `Domain.TaskDeduplicator`, so notifications and Copilot sessions still merge onto the same PR or issue.
+
+```sql
+CREATE TABLE nodes (
+    canonical_id TEXT PRIMARY KEY, node_id TEXT UNIQUE, account_login TEXT NOT NULL,
+    -- identity
+    repo_owner TEXT NOT NULL, repo_name TEXT NOT NULL, kind TEXT NOT NULL, number INTEGER,
+    is_open INTEGER NOT NULL DEFAULT 1, is_draft INTEGER NOT NULL DEFAULT 0, updated_at REAL NOT NULL,
+    identity_fetched_at REAL NOT NULL,
+    -- content
+    title TEXT, url TEXT, author_login TEXT, author_avatar_url TEXT, is_author_bot INTEGER NOT NULL DEFAULT 0,
+    last_human_activity_at REAL, last_activity_by_current_user INTEGER NOT NULL DEFAULT 0, labels_json TEXT,
+    review_decision TEXT, additions INTEGER, deletions INTEGER, issue_type TEXT,
+    content_updated_at REAL, content_fetched_at REAL,
+    -- volatile
+    checks_state TEXT, checks_failing_count INTEGER, mergeable_state TEXT, unresolved_threads TEXT,
+    workflows_awaiting_approval INTEGER NOT NULL DEFAULT 0, open_blocker_count INTEGER NOT NULL DEFAULT 0,
+    volatile_fetched_at REAL,
+    -- slow metadata
+    project_statuses_json TEXT, slow_metadata_fetched_at REAL
+);
+CREATE TABLE node_memberships (
+    scope_key TEXT NOT NULL, source_kind TEXT NOT NULL,
+    canonical_id TEXT NOT NULL REFERENCES nodes(canonical_id) ON DELETE CASCADE,
+    sources_json TEXT NOT NULL, fetched_at REAL NOT NULL,
+    PRIMARY KEY (scope_key, source_kind, canonical_id)
+);
+CREATE TABLE node_ancestors (
+    child_canonical_id TEXT PRIMARY KEY, parent_canonical_id TEXT NOT NULL, fetched_at REAL NOT NULL
+);
 ```
 
 #### `source_sync_state` — Per-Source Health & Partial-Failure Tracking
@@ -275,10 +314,10 @@ Lightweight, non-sensitive user preferences live in standard macOS `UserDefaults
 ## 4. Caching, Validation & Consistency Semantics
 
 ### 4.1 Stale-While-Revalidate (SWR) Read Path
-1. **Immediate Read:** When opening a workspace, `AppCore` reads `cached_source_entities` + `source_sync_state`, merges cross-source slices through `Domain.TaskDeduplicator`, and combines the result with `snoozed_tasks`.
+1. **Immediate Read:** When opening a workspace, `AppCore` reads hydrated `nodes` (with their memberships), `cached_source_entities`, and `source_sync_state`, merges them through `Domain.TaskDeduplicator`, and combines the result with `snoozed_tasks`.
    - If cached entities exist → rank immediately and emit `AsyncState.success(rankedTasks, metadata: LoadMetadata(isRefreshing: true, isFromCache: true, ...))`.
    - If cache is empty for this workspace → emit `AsyncState.loading`.
-2. **Conditional Revalidation:** For each source in the workspace:
+2. **Conditional Revalidation:** Issue/PR work is revalidated by discovery and tier TTLs instead (GraphQL has no `ETag`; see [core.md](./core.md) and the [fetch redesign](./github-fetch-redesign.md#6-hydration-planner--batched-fetcher)). For each REST source in the workspace:
    - Skip automatic background fetch if `now < http_validators.next_eligible_at` (unless the user clicked manual refresh `[↻]`, which still sends `ETag`/`If-Modified-Since` so GitHub can return a free `304`).
    - Attach `If-None-Match: <etag>` or `If-Modified-Since: <last_modified>` from `http_validators`.
 3. **Response Handling:**
@@ -442,6 +481,7 @@ package protocol ClipboardCopying: Sendable {
 8. **Activity log bounds & secret redaction:** Insert 600 rows → assert exact count `500` (newest retained); pass raw `Bearer gho_secret123` → assert `[REDACTED]` in persisted row.
 9. **Corruption recovery & account switch wipe:** Corrupt `github-cache.sqlite` bytes on disk → assert store self-heals cleanly without losing `user-state.sqlite` snoozes.
 10. **Preferences & System I/O boundaries:** Verify `PreferencesStore` persists `RankingPolicy`, workspace scope, and `AIPrivacyPreferences` in an isolated test `UserDefaults` suite without mutating global defaults; verify `URLOpening` allows `https://` and rejects `file://` / `http://` / custom schemes; verify `ClipboardCopying` spy captures copied device codes and redacted logs.
+11. **Normalized node cache (`NodeCacheTests`):** One node per item across slices; atomic membership replacement prunes nodes left in no slice while truncated slices keep members; tier-scoped writes leave other tiers untouched and unfetched tiers read as `.unknown("not_fetched")`; a newer discovered `updatedAt` marks content stale; parent chains round-trip; nodes merge with notification and Copilot observations for the same PR.
 
 ---
 

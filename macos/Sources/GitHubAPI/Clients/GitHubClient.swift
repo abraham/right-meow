@@ -47,9 +47,16 @@ package actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActi
         try await authClient.fetchOrganizations(token: token)
     }
 
-    package func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
-    {
-        try await syncClient.fetchWorkspaceWork(scope: scope, currentUserLogin: currentUserLogin)
+    package func discoverWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkDiscovery {
+        try await syncClient.discoverWork(scope: scope, currentUserLogin: currentUserLogin)
+    }
+
+    package func hydrateWork(
+        _ requests: [WorkHydrationRequest],
+        currentUserLogin: String,
+        onBatch: @escaping @Sendable (WorkHydrationBatch) async -> Void
+    ) async throws -> WorkHydrationResult {
+        try await syncClient.hydrateWork(requests, currentUserLogin: currentUserLogin, onBatch: onBatch)
     }
 
     package func fetchPullRequest(owner: String, repo: String, number: Int, currentUserLogin: String) async throws
@@ -71,22 +78,15 @@ package actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActi
         try await syncClient.fetchCopilotTasks(scope: scope, validator: validator)
     }
 
-    package func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws
-        -> FocusedPRDetails
+    package func fetchFocusedTask(_ task: TaskItem, currentUserLogin: String, includeComments: Bool) async throws
+        -> FocusedTaskEnrichment
     {
-        try await syncClient.fetchFocusedPRDetails(owner: owner, repo: repo, number: number, headSHA: headSHA)
-    }
-
-    package func fetchFocusedTaskActors(task: TaskItem, currentUserLogin: String) async throws -> FocusedTaskActors {
-        try await syncClient.fetchFocusedTaskActors(task: task, currentUserLogin: currentUserLogin)
+        try await syncClient.fetchFocusedTask(
+            task, currentUserLogin: currentUserLogin, includeComments: includeComments)
     }
 
     package func fetchAvatarData(url: URL) async throws -> Data {
         try await syncClient.fetchAvatarData(url: url)
-    }
-
-    package func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary] {
-        try await syncClient.fetchRecentComments(owner: owner, repo: repo, number: number)
     }
 
     package func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability {

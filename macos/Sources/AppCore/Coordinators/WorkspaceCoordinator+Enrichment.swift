@@ -65,38 +65,22 @@ extension WorkspaceCoordinator {
         expectedEpoch: UInt64
     ) async {
         let taskID = item.canonicalID
-        let owner = item.repoOwner
-        let repo = item.repoName
 
+        // One FocusedPullRequest / FocusedIssue query. PRs always show their latest comment; issues only need
+        // comments to find the mentioning comment.
         var prDetails: FocusedPRDetails?
         var actors: FocusedTaskActors?
         var comments: [TaskCommentSummary] = []
-
-        if item.kind == .pullRequest, let number = item.number {
-            async let detailsResult: FocusedPRDetails? = try? await syncClient.fetchFocusedPRDetails(
-                owner: owner,
-                repo: repo,
-                number: number,
-                headSHA: nil
+        if item.kind == .pullRequest || item.kind == .issue, item.number != nil,
+            let enrichment = try? await syncClient.fetchFocusedTask(
+                item,
+                currentUserLogin: currentUserLogin,
+                includeComments: item.kind == .pullRequest || item.sources.contains(.directMention)
             )
-            async let actorsResult: FocusedTaskActors? = try? await syncClient.fetchFocusedTaskActors(
-                task: item,
-                currentUserLogin: currentUserLogin
-            )
-            prDetails = await detailsResult
-            actors = await actorsResult
-            comments = prDetails?.recentComments ?? []
-        } else if item.kind == .issue, let number = item.number {
-            async let actorsResult: FocusedTaskActors? = try? await syncClient.fetchFocusedTaskActors(
-                task: item,
-                currentUserLogin: currentUserLogin
-            )
-            async let commentsResult: [TaskCommentSummary] =
-                item.sources.contains(.directMention)
-                ? (try? await syncClient.fetchRecentComments(owner: owner, repo: repo, number: number)) ?? []
-                : []
-            actors = await actorsResult
-            comments = await commentsResult
+        {
+            prDetails = enrichment.pullRequest
+            actors = enrichment.actors
+            comments = enrichment.recentComments
         }
 
         guard !Task.isCancelled else { return }

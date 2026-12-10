@@ -83,22 +83,15 @@ package actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActi
         try await syncClient.fetchCopilotTasks(scope: scope, validator: validator)
     }
 
-    package func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws
-        -> FocusedPRDetails
+    package func fetchFocusedTask(_ task: TaskItem, currentUserLogin: String, includeComments: Bool) async throws
+        -> FocusedTaskEnrichment
     {
-        try await syncClient.fetchFocusedPRDetails(owner: owner, repo: repo, number: number, headSHA: headSHA)
-    }
-
-    package func fetchFocusedTaskActors(task: TaskItem, currentUserLogin: String) async throws -> FocusedTaskActors {
-        try await syncClient.fetchFocusedTaskActors(task: task, currentUserLogin: currentUserLogin)
+        try await syncClient.fetchFocusedTask(
+            task, currentUserLogin: currentUserLogin, includeComments: includeComments)
     }
 
     package func fetchAvatarData(url: URL) async throws -> Data {
         try await syncClient.fetchAvatarData(url: url)
-    }
-
-    package func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary] {
-        try await syncClient.fetchRecentComments(owner: owner, repo: repo, number: number)
     }
 
     package func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability {

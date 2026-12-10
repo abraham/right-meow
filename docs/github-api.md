@@ -128,9 +128,17 @@ Each workspace refresh runs **3 independent concurrent source groups** (`async l
 
 #### Focused #1 Task Detail Enrichment (Lazy On-Demand)
 To avoid burning rate limits on queued items `#2..N`, richer context is fetched lazily only when an item is displayed as the focused `#1` card (and cached in `Storage` / `ArtifactBlobStore`):
-- **Failing Check Names (PR):** `GET /repos/{owner}/{repo}/commits/{head_sha}/check-runs?per_page=30` (extracts exact names of failed checks for the Focus Card, e.g., `swift-test (macOS 26), lint-check`).
-- **Author, Task Initiator & Avatars (PR or Issue):** GraphQL `FocusedPullRequestActors` / `FocusedIssueActors` fetches `author { login __typename avatarUrl(size: 64) }`, `reviews(states: [CHANGES_REQUESTED])`, and `timelineItems` (`REVIEW_REQUESTED_EVENT`, `ASSIGNED_EVENT`) to identify who initiated the task for the current user (e.g., review requester, assigner, change requester, or mentioning commenter). Avatar images are fetched without an `Authorization` header from allowed HTTPS GitHub avatar hosts and cached in memory.
-- **Recent Comments / Body:** `GET /repos/{owner}/{repo}/issues/{number}/comments?per_page=10&sort=updated&direction=desc` (and issue/PR `body` stored in `ArtifactBlobStore` if large).
+- **One query per card** (`GitHubSyncClient.fetchFocusedTask`):
+  - **PRs:** GraphQL `FocusedPullRequest` returns:
+    - `body`, `headRefName`, `baseRefName`, `headRefOid`
+    - `mergeable` + `mergeStateStatus`, mapped exactly like REST `mergeable` / `mergeable_state`. This drives the Merge button.
+    - the head commit's `statusCheckRollup.contexts(first: 50) { ... on CheckRun { name status conclusion detailsUrl url } }`, keeping only runs that concluded `FAILURE`, `TIMED_OUT`, `CANCELLED`, `ACTION_REQUIRED`, or `STARTUP_FAILURE` (e.g. `swift-test (macOS 26), lint-check`)
+    - `comments(last: 10)`
+    - the actor fields below.
+  - **Issues:** GraphQL `FocusedIssue` returns `body`, the actor fields, and `comments(last: 10)` only for direct mentions.
+- **Author & task initiator:** both queries select `author { login __typename avatarUrl(size: 64) }` and `timelineItems` (`REVIEW_REQUESTED_EVENT`, `ASSIGNED_EVENT`); PRs also select `reviews(states: [CHANGES_REQUESTED])`. Together these identify who brought the task to the current user: review requester, assigner, change requester, or mentioning commenter.
+- **Avatars:** avatar images are fetched without an `Authorization` header from allowed HTTPS GitHub avatar hosts and cached in memory.
+- **Comments:** `comments(last: 10)` returns the newest comments. REST `GET /repos/{o}/{r}/issues/{n}/comments` ignores `sort`/`direction` and returns the oldest. GraphQL omits the `[bot]` suffix from bot logins, so it's added back to match REST and github.com.
 - **Repo Copilot Capability & Custom Agents (Cached 24h):** `POST /graphql` querying:
   ```graphql
   query RepoCopilotCapability($owner: String!, $name: String!) {
@@ -300,7 +308,7 @@ package protocol GitHubSyncProviding: Sendable {
     func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
     func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<[NormalizedNotification]>
     func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<[NormalizedCopilotTask]>
-    func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws -> FocusedPRDetails
+    func fetchFocusedTask(_ task: TaskItem, currentUserLogin: String, includeComments: Bool) async throws -> FocusedTaskEnrichment
     func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability
     func fetchWorkspaceRepositories(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<[RepositorySummary]>
     func fetchRepoBranches(owner: String, repo: String, validator: HTTPValidator?) async throws -> ConditionalResponse<[String]>

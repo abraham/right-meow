@@ -688,12 +688,14 @@ struct WorkspaceAndSchedulerTests {
                     headRefName: "fix/race",
                     baseRefName: "main",
                     failingChecks: [CheckRunDetail(name: "swift-test", status: "completed", conclusion: "failure")],
-                    recentComments: [
-                        TaskCommentSummary(
-                            id: 1, authorLogin: "octocat", isAuthorBot: false, body: "Looks good", updatedAt: now)
-                    ],
                     body: "PR body markdown"
                 )
+            },
+            recentCommentsHandler: { _, _, _ in
+                [
+                    TaskCommentSummary(
+                        id: 1, authorLogin: "octocat", isAuthorBot: false, body: "Looks good", updatedAt: now)
+                ]
             }
         )
 
@@ -731,6 +733,8 @@ struct WorkspaceAndSchedulerTests {
         #expect(detail.failingCheckNames == ["swift-test"])
         #expect(detail.latestCommentAuthor == "octocat")
         #expect(detail.bodyMarkdown == "PR body markdown")
+        // The whole card comes from one focused query.
+        #expect(await syncClient.focusedTaskCallCount == 1)
 
         // Skipping PR #418 moves focus to Issue #101 and clears the PR's focusedDetail.
         await coordinator.skipFocusedTask()

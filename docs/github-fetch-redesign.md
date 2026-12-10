@@ -1,6 +1,6 @@
 # GitHub Fetch Redesign — Plan
 
-> **Status:** In progress — Phases 0–4 implemented
+> **Status:** In progress — Phases 0–5 implemented
 > **Scope:** Rewrite how `GitHubAPI` groups, fetches, caches, and refreshes GitHub data for speed and efficiency: discovery vs. hydration, field tiers, query planning, incremental sync, and the storage/scheduler changes it needs
 > **Related:** [github-data-inventory.md](./github-data-inventory.md) · [github-api.md](./github-api.md) · [storage.md](./storage.md) · [core.md](./core.md) · [prioritization-engine.md](./prioritization-engine.md)
 
@@ -195,8 +195,8 @@ Today `cached_source_entities` stores a **full copy of each item per `(scope_key
 
 | Today | Plan |
 | :--- | :--- |
-| Focused PR: `GET /pulls/{n}` + `GET …/check-runs` + `GET …/issues/{n}/comments` + GraphQL actors | One GraphQL `FocusedPullRequest` query: `body`, `headRefName`, `baseRefName`, `headRefOid`, `mergeable`, `mergeStateStatus`, `statusCheckRollup.contexts { ... on CheckRun { name conclusion detailsUrl } }` (failing only, client-filtered), `comments(last: 10) { author body updatedAt url }`, `reviews(states: CHANGES_REQUESTED)`, `timelineItems` |
-| Focused issue: GraphQL actors + REST comments | One GraphQL `FocusedIssue` query |
+| Focused PR: `GET /pulls/{n}` + `GET …/check-runs` + `GET …/issues/{n}/comments` + GraphQL actors | ✅ Phase 5. One GraphQL `FocusedPullRequest` query: `body`, `headRefName`, `baseRefName`, `headRefOid`, `mergeable`, `mergeStateStatus`, `statusCheckRollup.contexts { ... on CheckRun { name conclusion detailsUrl } }` (failing only, client-filtered), `comments(last: 10) { author body updatedAt url }`, `reviews(states: CHANGES_REQUESTED)`, `timelineItems` |
+| Focused issue: GraphQL actors + REST comments | ✅ Phase 5. One GraphQL `FocusedIssue` query (comments only for direct mentions, as before) |
 | `GET /notifications` | Keep (REST only; already `304`-conditional) |
 | `GET /agents/tasks` | Keep; confirm `ETag`/`304` support and send `If-None-Match` |
 | `PullRequestMergeOptions`, `PullRequestPendingWorkflows`, `RepoCopilotCapability` | Keep (on-demand, already single requests) |
@@ -225,7 +225,7 @@ Today `cached_source_entities` stores a **full copy of each item per `(scope_key
 | **2. Storage** ✅ | `nodes`, `node_memberships`, `node_ancestors` (migration `v7_normalized_nodes`); `NodeCacheStore` with tier-scoped writes and fetch state; snapshot reads merge nodes with notification/Copilot observations. Work-search rows leave `cached_source_entities` at the Phase 3 cutover (§8). | Done: `NodeCacheTests` cover atomic membership replacement, ghost pruning, truncation preservation, tier-scoped writes and stale-content detection, parent chains, and dedup with notifications/Copilot; migration verified on a copy of a real cache |
 | **3. Discovery + hydration** ✅ | T0 discovery, planner, batched fetcher with cost model, adaptive sizing, split-on-timeout, concurrency cap, progressive publish; cutover to the node cache (§5–§8 list deviations) | Done: `WorkFetchPipelineTests` rank the legacy search path and discover + hydrate identically, show a steady-state sync is discovery only (≤ 6 requests), and that changed or TTL-expired nodes alone re-hydrate; `WorkHydrationTests` and `HydrationPlannerTests` cover discovery mapping, split-on-timeout, TTLs, and priority. The old search path stays (golden reference) until Phase 7 |
 | **4. Volatile refresh** ✅ | T2/T3 TTL policy (§7) in `HydrationPlanner`; volatile-only ticks in `SyncScheduler`; Event Streams events re-hydrate only the tiers they change | Done: `HydrationPlannerTests` check each TTL just before and at its due time, slow metadata, manual refresh, and the next due date; `schedulerVolatileRefreshTicks` uses `TestClock` to show volatile ticks run between full syncs without delaying them; `WorkFetchPipelineTests` shows pending-checks and focused TTLs, a volatile-only refresh with no discovery, and a check-suite event as exactly one `nodes(ids:)` request with no content fields |
-| **5. Focused consolidation** | `FocusedPullRequest` / `FocusedIssue` GraphQL queries replace 4 requests | Focused card renders identical detail from one request |
+| **5. Focused consolidation** ✅ | `FocusedPullRequest` / `FocusedIssue` GraphQL queries (`fetchFocusedTask`) replace the REST PR, check-runs, and comments reads and the actors query | Done: one request per card (`GitHubEnrichmentTests`, `focusedTaskCallCount`); merge state maps exactly like REST for every state; validated live against a public repository, where branches, head SHA, merge state, and failing check names and URLs matched REST. Two intended differences: comments are now the newest 10 (REST returned the oldest 10, so busy threads showed a stale "latest comment"), and bot comment logins keep REST's `[bot]` suffix |
 | **6. Cross-workspace discovery** *(optional)* | Unscoped viewer searches partitioned by owner; per-org SSO fallback | Workspace switch renders from cache with 0 discovery requests |
 | **7. Cutover** | Remove old search fragment path, update [github-api.md](./github-api.md), [storage.md](./storage.md), [core.md](./core.md), [github-data-inventory.md](./github-data-inventory.md) | Budgets in §2 met against a large org with the bench script |
 

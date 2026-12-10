@@ -200,28 +200,6 @@
                     return jsonResponse(statusCode: 200, json: #"{"tasks":[]}"#)
                 }
 
-                // Focused PR enrichment endpoints
-                if path.contains("/pulls/") && !path.hasSuffix("/reviews") && method == "GET" {
-                    return jsonResponse(
-                        statusCode: 200,
-                        json: """
-                            {
-                              "body": "Resolves org switch race condition.",
-                              "mergeable": true,
-                              "mergeable_state": "clean",
-                              "head": { "ref": "feat/fix-race", "sha": "abc1234" },
-                              "base": { "ref": "main", "sha": "def5678" }
-                            }
-                            """
-                    )
-                }
-                if path.contains("/commits/") && path.hasSuffix("/check-runs") {
-                    return jsonResponse(statusCode: 200, json: #"{"check_runs":[]}"#)
-                }
-                if path.hasSuffix("/comments") && method == "GET" {
-                    return jsonResponse(statusCode: 200, json: "[]")
-                }
-
                 // Copilot repo & branch discovery endpoints
                 if path.hasSuffix("/branches") && method == "GET" {
                     return jsonResponse(statusCode: 200, json: #"[{"name":"main"},{"name":"develop"}]"#)
@@ -276,6 +254,31 @@
                                       "defaultBranchRef": { "name": "main" },
                                       "suggestedActors": { "nodes": [\(actors)] },
                                       "customAgentsTree": { "entries": [\(agents)] }
+                                    }
+                                  }
+                                }
+                                """
+                        )
+                    }
+
+                    // Focused PR card (one query): clean, no failing checks or comments.
+                    if bodyText.contains("query FocusedPullRequest") {
+                        return jsonResponse(
+                            statusCode: 200,
+                            json: """
+                                {
+                                  "data": {
+                                    "repository": {
+                                      "pullRequest": {
+                                        "body": "Resolves org switch race condition.",
+                                        "headRefName": "feat/fix-race",
+                                        "baseRefName": "main",
+                                        "headRefOid": "abc1234",
+                                        "mergeable": "MERGEABLE",
+                                        "mergeStateStatus": "CLEAN",
+                                        "commits": { "nodes": [] },
+                                        "comments": { "nodes": [] }
+                                      }
                                     }
                                   }
                                 }

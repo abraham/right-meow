@@ -135,6 +135,16 @@ package actor ScenarioHTTPTransport: HTTPTransport {
                 )
             }
 
+            // Focused-card enrichment default: a clean PR with no failing checks or comments.
+            if bodyText.contains("query FocusedPullRequest") {
+                return HTTPResponse(
+                    statusCode: 200,
+                    body: Data(
+                        #"{"data":{"repository":{"pullRequest":{"body":"","headRefName":"feature","baseRefName":"main","headRefOid":"abc123","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN"}}}}"#
+                            .utf8)
+                )
+            }
+
             if shouldHoldNextWorkRequest {
                 await withCheckedContinuation { cont in
                     self.heldWorkRequests.append(cont)
@@ -168,23 +178,7 @@ package actor ScenarioHTTPTransport: HTTPTransport {
             return copilotTasksResponse
         }
 
-        // 5. Focused PR enrichment defaults
-        if request.method.uppercased() == "GET", request.url.path.contains("/check-runs") {
-            return HTTPResponse(statusCode: 200, body: Data(#"{"check_runs":[]}"#.utf8))
-        }
-        if request.method.uppercased() == "GET", request.url.path.hasSuffix("/comments") {
-            return HTTPResponse(statusCode: 200, body: Data("[]".utf8))
-        }
-        if request.method.uppercased() == "GET", request.url.path.contains("/pulls/") {
-            return HTTPResponse(
-                statusCode: 200,
-                body: Data(
-                    #"{"body":"","mergeable":true,"mergeable_state":"clean","head":{"ref":"feature","sha":"abc123"},"base":{"ref":"main","sha":"def456"}}"#
-                        .utf8)
-            )
-        }
-
-        // 6. Default success for write endpoints unless overridden
+        // 5. Default success for write endpoints unless overridden
         if request.method.uppercased() == "DELETE", request.url.path.contains("/notifications/threads/") {
             return HTTPResponse(statusCode: 204)
         }

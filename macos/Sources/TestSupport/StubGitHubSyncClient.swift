@@ -42,6 +42,7 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
     /// Latest work batch per scope, served back by `hydrateWork` (the stub's view of what GitHub has).
     private var latestWorkItems: [TaskCanonicalID: TaskItem] = [:]
     package private(set) var singlePullRequestCallCount = 0
+    package private(set) var focusedTaskCallCount = 0
     package private(set) var notificationsCallCount = 0
     package private(set) var copilotCallCount = 0
     package private(set) var capabilityFetchCount = 0
@@ -203,22 +204,27 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
         return try await copilotHandler(scope, validator)
     }
 
-    package func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws
-        -> FocusedPRDetails
+    /// Composes the per-part handlers the way one `FocusedPullRequest` / `FocusedIssue` query answers.
+    package func fetchFocusedTask(_ task: TaskItem, currentUserLogin: String, includeComments: Bool) async throws
+        -> FocusedTaskEnrichment
     {
-        try await focusedDetailsHandler(owner, repo, number)
-    }
-
-    package func fetchFocusedTaskActors(task: TaskItem, currentUserLogin: String) async throws -> FocusedTaskActors {
-        try await focusedActorsHandler(task, currentUserLogin)
+        focusedTaskCallCount += 1
+        guard let number = task.number, task.kind == .pullRequest || task.kind == .issue else {
+            return FocusedTaskEnrichment()
+        }
+        let details =
+            task.kind == .pullRequest
+            ? try await focusedDetailsHandler(task.repoOwner, task.repoName, number) : nil
+        return FocusedTaskEnrichment(
+            actors: try await focusedActorsHandler(task, currentUserLogin),
+            pullRequest: details,
+            recentComments: includeComments
+                ? try await recentCommentsHandler(task.repoOwner, task.repoName, number) : []
+        )
     }
 
     package func fetchAvatarData(url: URL) async throws -> Data {
         try await avatarDataHandler(url)
-    }
-
-    package func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary] {
-        try await recentCommentsHandler(owner, repo, number)
     }
 
     package func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability {

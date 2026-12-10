@@ -133,35 +133,70 @@ package enum GitHubGraphQLQueries {
         """
     }
 
-    static func focusedPullRequestActors(number: Int) -> String {
+    private static let focusedActor = "{ login __typename avatarUrl(size: 64) }"
+
+    /// The newest 10 comments. (REST `issues/{n}/comments` ignores `sort`/`direction` and returns the oldest first.)
+    private static let focusedComments = """
+          comments(last: 10) {
+            nodes { databaseId body updatedAt url author \(focusedActor) }
+          }
         """
-        query FocusedPullRequestActors($owner: String!, $name: String!) {
+
+    private static let focusedAssignedEvent = """
+                  ... on AssignedEvent {
+                    actor \(focusedActor)
+                    assignee {
+                      __typename
+                      ... on User { login }
+                    }
+                  }
+        """
+
+    /// Focused #1 PR card in one request: branches, head SHA, merge state, failing check runs (filtered client-side),
+    /// body, latest comments, and the actors that resolve the task initiator.
+    static func focusedPullRequest(number: Int, includeComments: Bool) -> String {
+        """
+        query FocusedPullRequest($owner: String!, $name: String!) {
+          rateLimit { cost remaining resetAt }
           repository(owner: $owner, name: $name) {
             pullRequest(number: \(number)) {
-              author { login __typename avatarUrl(size: 64) }
-              reviews(last: 10, states: [CHANGES_REQUESTED]) {
+              body
+              headRefName
+              baseRefName
+              headRefOid
+              mergeable
+              mergeStateStatus
+              author \(focusedActor)
+              commits(last: 1) {
                 nodes {
-                  author { login __typename avatarUrl(size: 64) }
+                  commit {
+                    statusCheckRollup {
+                      contexts(first: 50) {
+                        nodes {
+                          __typename
+                          ... on CheckRun { name status conclusion detailsUrl url }
+                        }
+                      }
+                    }
+                  }
                 }
+              }
+        \(includeComments ? focusedComments : "")
+              reviews(last: 10, states: [CHANGES_REQUESTED]) {
+                nodes { author \(focusedActor) }
               }
               timelineItems(last: 20, itemTypes: [REVIEW_REQUESTED_EVENT, ASSIGNED_EVENT]) {
                 nodes {
                   __typename
                   ... on ReviewRequestedEvent {
-                    actor { login __typename avatarUrl(size: 64) }
+                    actor \(focusedActor)
                     requestedReviewer {
                       __typename
                       ... on User { login }
                       ... on Team { slug }
                     }
                   }
-                  ... on AssignedEvent {
-                    actor { login __typename avatarUrl(size: 64) }
-                    assignee {
-                      __typename
-                      ... on User { login }
-                    }
-                  }
+        \(focusedAssignedEvent)
                 }
               }
             }
@@ -170,23 +205,20 @@ package enum GitHubGraphQLQueries {
         """
     }
 
-    static func focusedIssueActors(number: Int) -> String {
+    /// Focused #1 issue card in one request: body, author, assigner, and (for mentions) the latest comments.
+    static func focusedIssue(number: Int, includeComments: Bool) -> String {
         """
-        query FocusedIssueActors($owner: String!, $name: String!) {
+        query FocusedIssue($owner: String!, $name: String!) {
+          rateLimit { cost remaining resetAt }
           repository(owner: $owner, name: $name) {
             issue(number: \(number)) {
-              author { login __typename avatarUrl(size: 64) }
+              author \(focusedActor)
               body
+        \(includeComments ? focusedComments : "")
               timelineItems(last: 20, itemTypes: [ASSIGNED_EVENT]) {
                 nodes {
                   __typename
-                  ... on AssignedEvent {
-                    actor { login __typename avatarUrl(size: 64) }
-                    assignee {
-                      __typename
-                      ... on User { login }
-                    }
-                  }
+        \(focusedAssignedEvent)
                 }
               }
             }

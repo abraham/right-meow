@@ -19,102 +19,142 @@ struct GitHubEnrichmentTests {
         return GitHubSyncClient(executor: executor, now: { now })
     }
 
-    @Test(
-        "fetchFocusedPRDetails resolves headSHA via PR endpoint, filters failing check-runs, and decodes comments with bot flags"
-    )
-    func focusedPRDetailsWithoutHeadSHA() async throws {
-        let prJSON = """
-            {
-              "body": "Fixes pagination race.",
-              "mergeable": false,
-              "mergeable_state": "dirty",
-              "head": { "ref": "fix/org-switch-race", "sha": "abc123def456" },
-              "base": { "ref": "main", "sha": "999888777" }
-            }
-            """
-        let checksJSON = """
-            {
-              "check_runs": [
-                { "name": "swift-test (macOS 26)", "status": "completed", "conclusion": "failure", "html_url": "https://github.com/abraham/right-meow/runs/1" },
-                { "name": "lint-check", "status": "completed", "conclusion": "timed_out", "details_url": "https://github.com/abraham/right-meow/runs/2" },
-                { "name": "build-archive", "status": "completed", "conclusion": "success" }
-              ]
-            }
-            """
-        let commentsJSON = """
-            [
-              {
-                "id": 10,
-                "user": { "login": "octocat", "type": "User" },
-                "body": "Cancel the prior Task before swap.",
-                "updated_at": "2026-12-06T14:05:00Z",
-                "html_url": "https://github.com/abraham/right-meow/pull/418#issuecomment-10"
-              },
-              {
-                "id": 11,
-                "user": { "login": "codecov[bot]", "type": "Bot" },
-                "body": "Coverage report",
-                "updated_at": "2026-12-06T14:00:00Z"
-              }
-            ]
-            """
+    private static func graphQLQuery(of request: HTTPRequest) -> String {
+        let payload = (try? JSONSerialization.jsonObject(with: request.body ?? Data())) as? [String: Any]
+        return payload?["query"] as? String ?? ""
+    }
 
-        let transport = FakeHTTPTransport { request in
-            let path = request.url.path
-            if path.hasSuffix("/pulls/418") {
-                return HTTPResponse(statusCode: 200, body: Data(prJSON.utf8))
-            }
-            if path.hasSuffix("/commits/abc123def456/check-runs") {
-                return HTTPResponse(statusCode: 200, body: Data(checksJSON.utf8))
-            }
-            if path.hasSuffix("/issues/418/comments") {
-                return HTTPResponse(statusCode: 200, body: Data(commentsJSON.utf8))
-            }
-            return HTTPResponse(statusCode: 404)
-        }
-
-        let client = makeClient(transport: transport)
-        let details = try await client.fetchFocusedPRDetails(
-            owner: "abraham",
-            repo: "right-meow",
-            number: 418,
-            headSHA: nil
+    private static func task(_ kind: TaskKind, _ number: Int, sources: Set<TaskSource>) -> TaskItem {
+        TaskItem(
+            canonicalID: TaskCanonicalID("\(kind == .pullRequest ? "pr" : "issue"):abraham/right-meow#\(number)"),
+            repoOwner: "abraham",
+            repoName: "right-meow",
+            kind: kind,
+            number: number,
+            title: "Task",
+            url: URL(string: "https://github.com/abraham/right-meow/pull/\(number)")!,
+            authorLogin: "abraham",
+            sources: sources,
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
         )
+    }
 
+    @Test(
+        "fetchFocusedTask loads a focused PR's branches, merge state, failing check runs, body, and comments in one request"
+    )
+    func focusedPullRequestInOneRequest() async throws {
+        let json = """
+            {
+              "data": {
+                "rateLimit": { "cost": 1, "remaining": 4999, "resetAt": "2026-12-06T15:00:00Z" },
+                "repository": {
+                  "pullRequest": {
+                    "body": "Fixes pagination race.",
+                    "headRefName": "fix/org-switch-race",
+                    "baseRefName": "main",
+                    "headRefOid": "abc123def456",
+                    "mergeable": "CONFLICTING",
+                    "mergeStateStatus": "DIRTY",
+                    "author": { "login": "abraham", "__typename": "User", "avatarUrl": null },
+                    "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "contexts": { "nodes": [
+                      { "__typename": "CheckRun", "name": "swift-test (macOS 26)", "status": "COMPLETED",
+                        "conclusion": "FAILURE", "detailsUrl": null, "url": "https://github.com/abraham/right-meow/runs/1" },
+                      { "__typename": "CheckRun", "name": "lint-check", "status": "COMPLETED", "conclusion": "TIMED_OUT",
+                        "detailsUrl": "https://github.com/abraham/right-meow/runs/2", "url": null },
+                      { "__typename": "CheckRun", "name": "build-archive", "status": "COMPLETED", "conclusion": "SUCCESS" },
+                      { "__typename": "StatusContext" }
+                    ] } } } }] },
+                    "comments": { "nodes": [
+                      { "databaseId": 11, "body": "Coverage report", "updatedAt": "2026-12-06T14:00:00Z",
+                        "url": "https://github.com/abraham/right-meow/pull/418#issuecomment-11",
+                        "author": { "login": "codecov", "__typename": "Bot", "avatarUrl": null } },
+                      { "databaseId": 10, "body": "Cancel the prior Task before swap.", "updatedAt": "2026-12-06T14:05:00Z",
+                        "url": "https://github.com/abraham/right-meow/pull/418#issuecomment-10",
+                        "author": { "login": "octocat", "__typename": "User", "avatarUrl": null } }
+                    ] },
+                    "reviews": { "nodes": [] },
+                    "timelineItems": { "nodes": [] }
+                  }
+                }
+              }
+            }
+            """
+        let transport = FakeHTTPTransport(response: HTTPResponse(statusCode: 200, body: Data(json.utf8)))
+        let client = makeClient(transport: transport)
+
+        let enrichment = try await client.fetchFocusedTask(
+            Self.task(.pullRequest, 418, sources: [.authoredPR]), currentUserLogin: "abraham", includeComments: true)
+
+        let requests = await transport.requests
+        #expect(requests.count == 1)
+        let query = Self.graphQLQuery(of: try #require(requests.first))
+        #expect(query.contains("query FocusedPullRequest"))
+        #expect(query.contains("pullRequest(number: 418)"))
+        let details = try #require(enrichment.pullRequest)
         #expect(details.headRefName == "fix/org-switch-race")
         #expect(details.baseRefName == "main")
         #expect(details.headSHA == "abc123def456")
         #expect(details.mergeableState == .known(.conflicting))
         #expect(details.body == "Fixes pagination race.")
         #expect(details.failingChecks.map(\.name) == ["swift-test (macOS 26)", "lint-check"])
-        #expect(details.recentComments.count == 2)
-        #expect(details.recentComments[0].authorLogin == "octocat")
-        #expect(details.recentComments[0].isAuthorBot == false)
-        #expect(details.recentComments[1].isAuthorBot == true)
+        #expect(
+            details.failingChecks.map(\.detailsURL?.absoluteString)
+                == ["https://github.com/abraham/right-meow/runs/1", "https://github.com/abraham/right-meow/runs/2"])
+        #expect(details.failingChecks.map(\.conclusion) == ["failure", "timed_out"])
+        #expect(enrichment.recentComments.map(\.id) == [11, 10])
+        // GraphQL drops the `[bot]` suffix; it's restored so logins match REST and github.com.
+        #expect(enrichment.recentComments.map(\.authorLogin) == ["codecov[bot]", "octocat"])
+        #expect(enrichment.recentComments.map(\.isAuthorBot) == [true, false])
+        #expect(enrichment.actors.author?.login == "abraham")
     }
 
-    @Test("fetchFocusedPRDetails skips PR endpoint when headSHA is already known")
-    func focusedPRDetailsWithKnownHeadSHA() async throws {
-        let transport = FakeHTTPTransport { request in
-            if request.url.path.hasSuffix("/check-runs") {
-                return HTTPResponse(statusCode: 200, body: Data(#"{"check_runs":[]}"#.utf8))
-            }
-            if request.url.path.hasSuffix("/comments") {
-                return HTTPResponse(statusCode: 200, body: Data("[]".utf8))
-            }
-            return HTTPResponse(statusCode: 500)
-        }
+    @Test(
+        "Focused merge state maps GraphQL mergeable/mergeStateStatus exactly like REST mergeable/mergeable_state",
+        arguments: [
+            ("MERGEABLE", "CLEAN", MergeableStateCase.clean),
+            ("CONFLICTING", "UNKNOWN", .conflicting),
+            ("MERGEABLE", "DIRTY", .conflicting),
+            ("MERGEABLE", "BEHIND", .behind),
+            ("MERGEABLE", "BLOCKED", .blocked),
+            ("MERGEABLE", "UNSTABLE", .clean),
+            ("MERGEABLE", "HAS_HOOKS", .clean),
+            ("MERGEABLE", "UNKNOWN", .clean),
+            ("UNKNOWN", "UNKNOWN", .computing),
+        ] as [(String, String, MergeableStateCase)]
+    )
+    func focusedMergeStateMapping(mergeable: String, status: String, expected: MergeableStateCase) async throws {
+        let json = """
+            { "data": { "repository": { "pullRequest": {
+              "mergeable": "\(mergeable)", "mergeStateStatus": "\(status)", "headRefOid": "sha"
+            } } } }
+            """
+        let client = makeClient(
+            transport: FakeHTTPTransport(response: HTTPResponse(statusCode: 200, body: Data(json.utf8))))
+        let enrichment = try await client.fetchFocusedTask(
+            Self.task(.pullRequest, 1, sources: [.authoredPR]), currentUserLogin: "abraham", includeComments: false)
+        #expect(enrichment.pullRequest?.mergeableState == expected.value)
+    }
 
+    @Test("fetchFocusedTask selects issue comments only when asked")
+    func focusedIssueCommentsAreOptional() async throws {
+        let json = """
+            { "data": { "repository": { "issue": {
+              "author": { "login": "sara", "__typename": "User", "avatarUrl": null }, "body": "Bug",
+              "timelineItems": { "nodes": [] }
+            } } } }
+            """
+        let transport = FakeHTTPTransport(response: HTTPResponse(statusCode: 200, body: Data(json.utf8)))
         let client = makeClient(transport: transport)
-        let details = try await client.fetchFocusedPRDetails(
-            owner: "abraham",
-            repo: "right-meow",
-            number: 418,
-            headSHA: "known-sha-1"
-        )
-        #expect(details.headSHA == "known-sha-1")
-        #expect(await transport.requests.count == 2)
-        #expect(await transport.requests.allSatisfy { !$0.url.path.hasSuffix("/pulls/418") })
+        let issue = Self.task(.issue, 77, sources: [.assignedIssue])
+
+        let enrichment = try await client.fetchFocusedTask(issue, currentUserLogin: "abraham", includeComments: false)
+        _ = try await client.fetchFocusedTask(issue, currentUserLogin: "abraham", includeComments: true)
+
+        #expect(enrichment.pullRequest == nil)
+        #expect(enrichment.actors.body == "Bug")
+        let queries = await transport.requests.map(Self.graphQLQuery(of:))
+        #expect(queries.map { $0.contains("query FocusedIssue") } == [true, true])
+        #expect(queries.map { $0.contains("comments(last: 10)") } == [false, true])
     }
 
     @Test("fetchRepoCopilotCapability detects copilot-swe-agent and parses .github/agents custom agent slugs")
@@ -339,7 +379,7 @@ struct GitHubEnrichmentTests {
         )
     }
 
-    @Test("fetchFocusedTaskActors resolves PR author, review requester initiator, and Issue assigner")
+    @Test("fetchFocusedTask resolves PR author, review requester initiator, and Issue assigner")
     func focusedTaskActorsAndAvatarFetchSecurity() async throws {
         let prActorsJSON = """
             {
@@ -428,7 +468,8 @@ struct GitHubEnrichmentTests {
             sources: [.reviewRequestedDirectly],
             updatedAt: Date()
         )
-        let prActors = try await client.fetchFocusedTaskActors(task: prTask, currentUserLogin: "abraham")
+        let prActors = try await client.fetchFocusedTask(prTask, currentUserLogin: "abraham", includeComments: false)
+            .actors
         #expect(
             prActors.author
                 == TaskActor(login: "alice", avatarURL: URL(string: "https://avatars.githubusercontent.com/u/10?s=64")))
@@ -453,7 +494,9 @@ struct GitHubEnrichmentTests {
             sources: [.assignedIssue],
             updatedAt: Date()
         )
-        let issueActors = try await client.fetchFocusedTaskActors(task: issueTask, currentUserLogin: "abraham")
+        let issueActors = try await client.fetchFocusedTask(
+            issueTask, currentUserLogin: "abraham", includeComments: false
+        ).actors
         #expect(issueActors.author?.login == "sara")
         #expect(issueActors.initiator?.role == .assigned)
         #expect(issueActors.initiator?.actor.login == "alex")
@@ -470,4 +513,21 @@ struct GitHubEnrichmentTests {
             _ = try await client.fetchAvatarData(url: URL(string: "https://evil.example.com/avatar.png")!)
         }
     }
+}
+
+/// `SignalAvailability<MergeableState>` cases as test arguments.
+enum MergeableStateCase: Sendable, CustomTestStringConvertible {
+    case clean, conflicting, behind, blocked, computing
+
+    var value: SignalAvailability<MergeableState> {
+        switch self {
+        case .clean: .known(.clean)
+        case .conflicting: .known(.conflicting)
+        case .behind: .known(.behind)
+        case .blocked: .known(.blocked)
+        case .computing: .unknown(reason: "computing")
+        }
+    }
+
+    var testDescription: String { "\(self)" }
 }

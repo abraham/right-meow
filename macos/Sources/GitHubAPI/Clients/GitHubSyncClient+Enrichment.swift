@@ -4,151 +4,19 @@ package import Foundation
 // MARK: - Lazy focused-#1 enrichment & Copilot delegation pickers
 
 extension GitHubSyncClient {
-    package func fetchFocusedPRDetails(
-        owner: String,
-        repo: String,
-        number: Int,
-        headSHA: String?
-    ) async throws -> FocusedPRDetails {
-        assertNotMainThread()
-        let baseURL = await executor.baseURL
-
-        var resolvedSHA = headSHA
-        var headRefName: String?
-        var baseRefName: String?
-        var mergeableState: SignalAvailability<MergeableState> = .unknown(reason: "unavailable")
-        var body: String?
-
-        if resolvedSHA == nil {
-            let prURL = baseURL.appendingPathComponent("repos/\(owner)/\(repo)/pulls/\(number)")
-            let prResponse = try await executor.execute(
-                method: "GET",
-                url: prURL,
-                operation: "GET /repos/\(owner)/\(repo)/pulls/\(number)",
-                isIdempotentRead: true
-            )
-            let prDTO: PullRequestDetailDTO
-            do {
-                prDTO = try JSONDecoder().decode(PullRequestDetailDTO.self, from: prResponse.body)
-            } catch {
-                throw GitHubAPIError.decoding(
-                    endpoint: "GET /repos/\(owner)/\(repo)/pulls/\(number)",
-                    message: error.localizedDescription
-                )
-            }
-            resolvedSHA = prDTO.head.sha
-            headRefName = prDTO.head.ref
-            baseRefName = prDTO.base.ref
-            body = prDTO.body
-            mergeableState = Self.mapRESTMergeable(mergeable: prDTO.mergeable, state: prDTO.mergeableState)
-        }
-
-        let finalSHA = resolvedSHA
-        async let commentsTask = fetchRecentComments(owner: owner, repo: repo, number: number)
-        async let checksTask: [CheckRunDetail] = {
-            guard let sha = finalSHA, !sha.isEmpty else { return [] }
-            return try await self.fetchFailingCheckRuns(owner: owner, repo: repo, headSHA: sha)
-        }()
-
-        let (comments, failingChecks) = try await (commentsTask, checksTask)
-        return FocusedPRDetails(
-            headRefName: headRefName,
-            baseRefName: baseRefName,
-            headSHA: finalSHA,
-            mergeableState: mergeableState,
-            failingChecks: failingChecks,
-            recentComments: comments,
-            body: body
-        )
-    }
-
-    private func fetchFailingCheckRuns(owner: String, repo: String, headSHA: String) async throws -> [CheckRunDetail] {
-        var components = URLComponents(
-            url: await executor.baseURL.appendingPathComponent("repos/\(owner)/\(repo)/commits/\(headSHA)/check-runs"),
-            resolvingAgainstBaseURL: false
-        )!
-        components.queryItems = [URLQueryItem(name: "per_page", value: "30")]
-        let response = try await executor.execute(
-            method: "GET",
-            url: components.url!,
-            operation: "GET /repos/\(owner)/\(repo)/commits/check-runs",
-            isIdempotentRead: true
-        )
-
-        let dto: CheckRunsResponseDTO
-        do {
-            dto = try JSONDecoder().decode(CheckRunsResponseDTO.self, from: response.body)
-        } catch {
-            throw GitHubAPIError.decoding(endpoint: "GET check-runs", message: error.localizedDescription)
-        }
-
-        let failingConclusions: Set<String> = [
-            "failure", "timed_out", "cancelled", "action_required", "startup_failure",
-        ]
-        return dto.checkRuns.compactMap { run in
-            guard let conclusion = run.conclusion?.lowercased(), failingConclusions.contains(conclusion) else {
-                return nil
-            }
-            let url = (run.detailsURL ?? run.htmlURL).flatMap(URL.init(string:))
-            return CheckRunDetail(name: run.name, status: run.status, conclusion: run.conclusion, detailsURL: url)
-        }
-    }
-
-    package func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary] {
-        assertNotMainThread()
-        var components = URLComponents(
-            url: await executor.baseURL.appendingPathComponent("repos/\(owner)/\(repo)/issues/\(number)/comments"),
-            resolvingAgainstBaseURL: false
-        )!
-        components.queryItems = [
-            URLQueryItem(name: "per_page", value: "10"),
-            URLQueryItem(name: "sort", value: "updated"),
-            URLQueryItem(name: "direction", value: "desc"),
-        ]
-
-        let response = try await executor.execute(
-            method: "GET",
-            url: components.url!,
-            operation: "GET /repos/\(owner)/\(repo)/issues/\(number)/comments",
-            isIdempotentRead: true
-        )
-        let dtos: [IssueCommentDTO]
-        do {
-            dtos = try JSONDecoder().decode([IssueCommentDTO].self, from: response.body)
-        } catch {
-            throw GitHubAPIError.decoding(endpoint: "GET issue comments", message: error.localizedDescription)
-        }
-
-        return dtos.compactMap { comment in
-            guard let updatedAt = SyncMappers.parseISO8601(comment.updatedAt) else { return nil }
-            let login = comment.user?.login ?? "unknown"
-            let avatarURL = comment.user?.avatarURL.flatMap(URL.init(string:))
-            let isBot = (comment.user?.type?.lowercased() == "bot") || login.hasSuffix("[bot]")
-            return TaskCommentSummary(
-                id: comment.id,
-                authorLogin: login,
-                authorAvatarURL: avatarURL,
-                isAuthorBot: isBot,
-                body: comment.body ?? "",
-                updatedAt: updatedAt,
-                url: comment.htmlURL.flatMap(URL.init(string:))
-            )
-        }
-    }
-
-    package func fetchFocusedTaskActors(task: TaskItem, currentUserLogin: String) async throws -> FocusedTaskActors {
+    package func fetchFocusedTask(_ task: TaskItem, currentUserLogin: String, includeComments: Bool) async throws
+        -> FocusedTaskEnrichment
+    {
         assertNotMainThread()
         guard let number = task.number, task.kind == .pullRequest || task.kind == .issue else {
-            return FocusedTaskActors()
+            return FocusedTaskEnrichment()
         }
-        let query =
-            task.kind == .pullRequest
-            ? GitHubGraphQLQueries.focusedPullRequestActors(number: number)
-            : GitHubGraphQLQueries.focusedIssueActors(number: number)
-        let operation =
-            task.kind == .pullRequest ? "GraphQL FocusedPullRequestActors" : "GraphQL FocusedIssueActors"
+        let isPullRequest = task.kind == .pullRequest
+        let operation = isPullRequest ? "GraphQL FocusedPullRequest" : "GraphQL FocusedIssue"
         let payload = GraphQLRequestPayload(
-            query: query,
+            query: isPullRequest
+                ? GitHubGraphQLQueries.focusedPullRequest(number: number, includeComments: includeComments)
+                : GitHubGraphQLQueries.focusedIssue(number: number, includeComments: includeComments),
             variables: ["owner": task.repoOwner, "name": task.repoName]
         )
         let response = try await executor.execute(
@@ -158,49 +26,140 @@ extension GitHubSyncClient {
             body: try JSONEncoder().encode(payload),
             isIdempotentRead: true
         )
-        let decoded: FocusedItemActorsResponseDTO
+        let decoded: FocusedItemResponseDTO
         do {
-            decoded = try JSONDecoder().decode(FocusedItemActorsResponseDTO.self, from: response.body)
+            decoded = try JSONDecoder().decode(FocusedItemResponseDTO.self, from: response.body)
         } catch {
-            throw GitHubAPIError.decoding(
-                endpoint: operation,
-                message: GitHubAPIError.describeDecodingError(error)
-            )
+            throw GitHubAPIError.decoding(endpoint: operation, message: GitHubAPIError.describeDecodingError(error))
         }
-        guard let repo = decoded.data?.repository else {
-            if let first = SyncMappers.mapGraphQLErrors(decoded.errors ?? []).first {
+        let errors = await recordGraphQLErrors(
+            decoded.errors ?? [],
+            rateLimit: decoded.data?.rateLimit,
+            response: response,
+            scopeOrganization: task.repoOwner
+        )
+        let repository = decoded.data?.repository
+        guard isPullRequest ? repository?.pullRequest != nil : repository?.issue != nil else {
+            if let first = errors.first {
                 throw first
             }
-            return FocusedTaskActors()
+            return FocusedTaskEnrichment()
         }
 
-        let authorDTO: ActorDTO?
-        let timelineEvents: [FocusedItemActorsResponseDTO.DataDTO.RepositoryDTO.TimelineDTO.EventDTO]
-        let changesRequestedAuthors: [ActorDTO]
-        let body: String?
-
-        if task.kind == .pullRequest, let pr = repo.pullRequest {
-            authorDTO = pr.author
-            timelineEvents = pr.timelineItems?.nodes.compactMap { $0 } ?? []
-            changesRequestedAuthors = pr.reviews?.nodes.compactMap { $0?.author } ?? []
-            body = nil
-        } else if task.kind == .issue, let issue = repo.issue {
-            authorDTO = issue.author
-            timelineEvents = issue.timelineItems?.nodes.compactMap { $0 } ?? []
-            changesRequestedAuthors = []
-            body = issue.body
-        } else {
-            return FocusedTaskActors()
+        if isPullRequest, let pr = repository?.pullRequest {
+            let actors = Self.focusedActors(
+                for: task,
+                currentUserLogin: currentUserLogin,
+                author: pr.author,
+                timelineEvents: pr.timelineItems?.nodes.compactMap { $0 } ?? [],
+                changesRequestedAuthors: pr.reviews?.nodes.compactMap { $0?.author } ?? [],
+                body: nil
+            )
+            let details = FocusedPRDetails(
+                headRefName: pr.headRefName,
+                baseRefName: pr.baseRefName,
+                headSHA: pr.headRefOid,
+                mergeableState: Self.mapFocusedMergeable(mergeable: pr.mergeable, status: pr.mergeStateStatus),
+                failingChecks: Self.failingCheckRuns(in: pr.commits),
+                body: pr.body
+            )
+            return FocusedTaskEnrichment(
+                actors: actors, pullRequest: details, recentComments: Self.mapComments(pr.comments))
         }
-
-        let author = Self.makeTaskActor(from: authorDTO)
-        let initiator = Self.resolveInitiator(
+        let issue = repository?.issue
+        let actors = Self.focusedActors(
             for: task,
             currentUserLogin: currentUserLogin,
-            timelineEvents: timelineEvents,
-            changesRequestedAuthors: changesRequestedAuthors
+            author: issue?.author,
+            timelineEvents: issue?.timelineItems?.nodes.compactMap { $0 } ?? [],
+            changesRequestedAuthors: [],
+            body: issue?.body
         )
-        return FocusedTaskActors(author: author, initiator: initiator, body: body)
+        return FocusedTaskEnrichment(actors: actors, recentComments: Self.mapComments(issue?.comments))
+    }
+
+    private typealias FocusedRepositoryDTO = FocusedItemResponseDTO.DataDTO.RepositoryDTO
+
+    private static func focusedActors(
+        for task: TaskItem,
+        currentUserLogin: String,
+        author: ActorDTO?,
+        timelineEvents: [FocusedRepositoryDTO.TimelineDTO.EventDTO],
+        changesRequestedAuthors: [ActorDTO],
+        body: String?
+    ) -> FocusedTaskActors {
+        FocusedTaskActors(
+            author: makeTaskActor(from: author),
+            initiator: resolveInitiator(
+                for: task,
+                currentUserLogin: currentUserLogin,
+                timelineEvents: timelineEvents,
+                changesRequestedAuthors: changesRequestedAuthors
+            ),
+            body: body
+        )
+    }
+
+    /// Check runs that failed on the head commit, in rollup order. Commit statuses aren't listed (as with REST
+    /// `check-runs`).
+    private static func failingCheckRuns(in commits: FocusedRepositoryDTO.CommitsDTO?) -> [CheckRunDetail] {
+        let failingConclusions: Set<String> = [
+            "failure", "timed_out", "cancelled", "action_required", "startup_failure",
+        ]
+        let contexts = commits?.nodes.compactMap { $0 }.last?.commit?.statusCheckRollup?.contexts?.nodes ?? []
+        return contexts.compactMap { context in
+            guard let name = context?.name, let conclusion = context?.conclusion?.lowercased(),
+                failingConclusions.contains(conclusion)
+            else { return nil }
+            return CheckRunDetail(
+                name: name,
+                status: context?.status?.lowercased() ?? "completed",
+                conclusion: conclusion,
+                detailsURL: (context?.detailsUrl ?? context?.url).flatMap(URL.init(string:))
+            )
+        }
+    }
+
+    private static func mapComments(_ comments: FocusedRepositoryDTO.CommentsDTO?) -> [TaskCommentSummary] {
+        (comments?.nodes ?? []).compactMap { comment in
+            guard let comment, let id = comment.databaseId,
+                let updatedAt = SyncMappers.parseISO8601(comment.updatedAt)
+            else { return nil }
+            let isBot = comment.author?.typeName == "Bot"
+            var login = comment.author?.login ?? "unknown"
+            // GraphQL drops the `[bot]` suffix REST and github.com show (e.g. `dependabot` vs `dependabot[bot]`).
+            if isBot, !login.hasSuffix("[bot]") {
+                login += "[bot]"
+            }
+            return TaskCommentSummary(
+                id: id,
+                authorLogin: login,
+                authorAvatarURL: comment.author?.avatarUrl.flatMap(URL.init(string:)),
+                isAuthorBot: isBot || login.hasSuffix("[bot]"),
+                body: comment.body ?? "",
+                updatedAt: updatedAt,
+                url: comment.url.flatMap(URL.init(string:))
+            )
+        }
+    }
+
+    /// Mirrors REST `mergeable` / `mergeable_state`: `mergeable: null` is GraphQL `UNKNOWN`, and states that don't
+    /// block merging (`UNSTABLE`, `HAS_HOOKS`, `DRAFT`) count as clean.
+    static func mapFocusedMergeable(mergeable: String?, status: String?) -> SignalAvailability<MergeableState> {
+        let mergeable = mergeable?.uppercased()
+        let status = status?.uppercased()
+        if mergeable == "CONFLICTING" || status == "DIRTY" {
+            return .known(.conflicting)
+        }
+        switch status {
+        case "CLEAN": return .known(.clean)
+        case "BEHIND": return .known(.behind)
+        case "BLOCKED": return .known(.blocked)
+        case "UNKNOWN", nil:
+            return mergeable == "MERGEABLE" ? .known(.clean) : .unknown(reason: "computing")
+        default:
+            return .known(.clean)
+        }
     }
 
     package func fetchAvatarData(url: URL) async throws -> Data {
@@ -216,7 +175,7 @@ extension GitHubSyncClient {
     private static func resolveInitiator(
         for task: TaskItem,
         currentUserLogin: String,
-        timelineEvents: [FocusedItemActorsResponseDTO.DataDTO.RepositoryDTO.TimelineDTO.EventDTO],
+        timelineEvents: [FocusedRepositoryDTO.TimelineDTO.EventDTO],
         changesRequestedAuthors: [ActorDTO]
     ) -> TaskInitiator? {
         let teamSlugs: Set<String> = Set(
@@ -531,21 +490,6 @@ extension GitHubSyncClient {
             nextEligibleAt: currentDate.addingTimeInterval(900)
         )
         return .modified(dtos.map(\.name), validator: newValidator)
-    }
-
-    private static func mapRESTMergeable(mergeable: Bool?, state: String?) -> SignalAvailability<MergeableState> {
-        if mergeable == false || state?.lowercased() == "dirty" {
-            return .known(.conflicting)
-        }
-        switch state?.lowercased() {
-        case "clean": return .known(.clean)
-        case "behind": return .known(.behind)
-        case "blocked": return .known(.blocked)
-        case "unknown", nil:
-            return mergeable == nil ? .unknown(reason: "computing") : .known(.clean)
-        default:
-            return .known(.clean)
-        }
     }
 
     private static func parseCustomAgentSlugs(

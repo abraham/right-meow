@@ -224,7 +224,6 @@ package struct FocusedPRDetails: Equatable, Sendable {
     package let headSHA: String?
     package let mergeableState: SignalAvailability<MergeableState>
     package let failingChecks: [CheckRunDetail]
-    package let recentComments: [TaskCommentSummary]
     package let body: String?
 
     package init(
@@ -233,7 +232,6 @@ package struct FocusedPRDetails: Equatable, Sendable {
         headSHA: String? = nil,
         mergeableState: SignalAvailability<MergeableState> = .unknown(reason: "unavailable"),
         failingChecks: [CheckRunDetail] = [],
-        recentComments: [TaskCommentSummary] = [],
         body: String? = nil
     ) {
         self.headRefName = headRefName
@@ -241,8 +239,27 @@ package struct FocusedPRDetails: Equatable, Sendable {
         self.headSHA = headSHA
         self.mergeableState = mergeableState
         self.failingChecks = failingChecks
-        self.recentComments = recentComments
         self.body = body
+    }
+}
+
+/// Everything the focused card shows beyond the cached item, from one `FocusedPullRequest` / `FocusedIssue` query
+/// (docs/github-fetch-redesign.md §9).
+package struct FocusedTaskEnrichment: Equatable, Sendable {
+    package let actors: FocusedTaskActors
+    /// Branches, head SHA, merge state, failing checks, and body; nil for issues.
+    package let pullRequest: FocusedPRDetails?
+    /// The newest comments (up to 10), oldest first; empty when not requested.
+    package let recentComments: [TaskCommentSummary]
+
+    package init(
+        actors: FocusedTaskActors = FocusedTaskActors(),
+        pullRequest: FocusedPRDetails? = nil,
+        recentComments: [TaskCommentSummary] = []
+    ) {
+        self.actors = actors
+        self.pullRequest = pullRequest
+        self.recentComments = recentComments
     }
 }
 
@@ -350,11 +367,10 @@ package protocol GitHubSyncProviding: Sendable {
     func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<
         PaginatedItems<TaskItem>
     >
-    func fetchFocusedPRDetails(owner: String, repo: String, number: Int, headSHA: String?) async throws
-        -> FocusedPRDetails
-    func fetchFocusedTaskActors(task: TaskItem, currentUserLogin: String) async throws -> FocusedTaskActors
+    /// Focused-card detail for a PR or issue in one GraphQL request (`includeComments` adds the newest 10 comments).
+    func fetchFocusedTask(_ task: TaskItem, currentUserLogin: String, includeComments: Bool) async throws
+        -> FocusedTaskEnrichment
     func fetchAvatarData(url: URL) async throws -> Data
-    func fetchRecentComments(owner: String, repo: String, number: Int) async throws -> [TaskCommentSummary]
     func fetchRepoCopilotCapability(owner: String, repo: String) async throws -> RepoCapability
     func fetchPullRequestMergeOptions(owner: String, repo: String, number: Int) async throws -> PullRequestMergeOptions
     func fetchPullRequestPendingWorkflows(owner: String, repo: String, number: Int) async throws

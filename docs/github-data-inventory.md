@@ -39,10 +39,7 @@ All REST paths are relative to `https://api.github.com`. `{o}/{r}` is `{owner}/{
 | GraphQL `SinglePullRequestRefresh` | `GitHubSyncClient.fetchPullRequest` | Event Streams event for a PR the latest discovery didn't find | One PR, incl. `mergeStateStatus` (§3) |
 | REST `GET /notifications` | `fetchNotifications` | Every sync (conditional, `304` free) | Unread notifications (§5) |
 | REST `GET /agents/tasks` | `fetchCopilotTasks` | Every sync (preview) | Copilot cloud agent sessions (§6) |
-| REST `GET /repos/{o}/{r}/pulls/{n}` | `fetchFocusedPRDetails` | Focused #1 PR | Branches, body, merge state (§7) |
-| REST `GET /repos/{o}/{r}/commits/{sha}/check-runs` | `fetchFocusedPRDetails` | Focused #1 PR | Failing check names (§7) |
-| REST `GET /repos/{o}/{r}/issues/{n}/comments` | `fetchRecentComments` | Focused #1 PR, or issue with a mention | Latest comment (§7) |
-| GraphQL `FocusedPullRequestActors` / `FocusedIssueActors` | `fetchFocusedTaskActors` | Focused #1 task | Author + initiator (§7) |
+| GraphQL `FocusedPullRequest` / `FocusedIssue` | `fetchFocusedTask` | Focused #1 task | Branches, merge state, failing check names, body, latest comments, author + initiator (§7) |
 | GraphQL `PullRequestMergeOptions` | `fetchPullRequestMergeOptions` | Merge sheet opens | Allowed methods, head SHA (§8) |
 | GraphQL `PullRequestPendingWorkflows` | `fetchPullRequestPendingWorkflows` | Approve Workflows | Run IDs to approve (§8) |
 | GraphQL `RepoCopilotCapability` | `fetchRepoCopilotCapability` | Copilot delegation sheet (24 h cache) | Copilot availability, agents (§8) |
@@ -166,40 +163,28 @@ Mapped by `SyncMappers.mapCopilotTask`. `POST /agents/repos/{o}/{r}/tasks` retur
 
 Fetched only for the focused card, never for queued tasks. Drives UI, not ranking (the Merge button's merge state is the only state it overrides).
 
-### 7.1 `GET /repos/{o}/{r}/pulls/{n}`
+One GraphQL request per card (`GitHubSyncClient.fetchFocusedTask`), replacing a REST PR read, REST check runs, REST comments, and a GraphQL actors query ([fetch redesign §9](./github-fetch-redesign.md#9-other-request-consolidation)).
 
-| Used today (REST) | Domain property | Drives | GraphQL equivalent |
+### 7.1 `FocusedPullRequest` (PRs only)
+
+| Field (GraphQL) | Domain property | Drives | REST equivalent |
 | :--- | :--- | :--- | :--- |
-| `head.ref`, `base.ref` | `FocusedPRDetails.headRefName`, `baseRefName` | UI: `Branch: fix/race → main` bullet | `headRefName`, `baseRefName` |
-| `head.sha` | `FocusedPRDetails.headSHA` | Keys the check-runs request | `headRefOid` |
-| `mergeable`, `mergeable_state` | `FocusedTaskDetailCore.mergeableState` | UI: **Merge** button (`canMerge` requires `clean`); overrides the search's unresolved state | `mergeable`, `mergeStateStatus` |
+| `headRefName`, `baseRefName` | `FocusedPRDetails.headRefName`, `baseRefName` | UI: `Branch: fix/race → main` bullet | `head.ref`, `base.ref` on `GET /pulls/{n}` |
+| `headRefOid` | `FocusedPRDetails.headSHA` | Kept with the card's detail | `head.sha` |
+| `mergeable`, `mergeStateStatus` | `FocusedTaskDetailCore.mergeableState` | UI: **Merge** button (`canMerge` requires `clean`); overrides the search's unresolved state. Mapped like REST: `CONFLICTING`/`DIRTY` → conflicting; `BEHIND`, `BLOCKED` as-is; `UNSTABLE`/`HAS_HOOKS`/`DRAFT` → clean; `UNKNOWN` → computing unless `MERGEABLE` | `mergeable`, `mergeable_state` |
 | `body` | `FocusedTaskDetailCore.bodyMarkdown` | UI: Markdown snippet | `body` |
-
-### 7.2 `GET /repos/{o}/{r}/commits/{sha}/check-runs?per_page=30`
-
-| Used today (REST) | Domain property | Drives | GraphQL equivalent |
-| :--- | :--- | :--- | :--- |
-| `check_runs[].name` + `conclusion` (`failure`, `timed_out`, `cancelled`, `action_required`, `startup_failure`) | `CheckRunDetail.name` → `failingCheckNames` | UI: `Failing: swift-test, lint-check` | `statusCheckRollup.contexts { ... on CheckRun { name conclusion } }` |
-| `details_url` (or `html_url`), `status` | `CheckRunDetail.detailsURL`, `status` | Carried with each failing check | `detailsUrl`, `status` |
-
-### 7.3 `GET /repos/{o}/{r}/issues/{n}/comments?per_page=10`
-
-| Used today (REST) | Domain property | Drives | GraphQL equivalent |
-| :--- | :--- | :--- | :--- |
-| `user.login`, `user.type`, `user.avatar_url` | `TaskCommentSummary` author / `isAuthorBot` / avatar | UI: latest human comment; **mentioned** initiator (a comment mentioning the viewer) | `comments(last:) { author { login __typename avatarUrl } }` |
-| `body` | `latestCommentBody` | UI: comment preview; `@login` mention detection | `body` |
-| `updated_at` | `latestCommentUpdatedAt` | UI: comment time | `updatedAt` |
-| `html_url` | Comment URL | UI: link | `url` |
-
-### 7.4 GraphQL `FocusedPullRequestActors` / `FocusedIssueActors`
-
-| Used today (GraphQL) | Domain property | Drives | REST equivalent |
-| :--- | :--- | :--- | :--- |
-| `author { login __typename avatarUrl(size: 64) }` | `FocusedTaskActors.author` | UI: author chip + avatar | `user` on `GET /pulls/{n}` / `GET /issues/{n}` |
+| `commits(last: 1) { commit { statusCheckRollup { contexts(first: 50) { ... on CheckRun { name status conclusion detailsUrl url } } } } }`, filtered to `FAILURE` / `TIMED_OUT` / `CANCELLED` / `ACTION_REQUIRED` / `STARTUP_FAILURE` | `CheckRunDetail` → `failingCheckNames` | UI: `Failing: swift-test, lint-check` | `GET /commits/{sha}/check-runs` (`name`, `conclusion`, `details_url` / `html_url`) |
 | `reviews(last: 10, states: [CHANGES_REQUESTED]) { author }` | Initiator `changesRequested` | UI: "Changes requested by @x" | `GET /pulls/{n}/reviews` filtered by `state == CHANGES_REQUESTED` |
 | `timelineItems(REVIEW_REQUESTED_EVENT) { actor requestedReviewer { User.login Team.slug } }` | Initiator `reviewRequested` | UI: "Review requested by @x" | `GET /issues/{n}/timeline` → `review_requested` events (`actor`, `requested_reviewer`, `requested_team`) |
+
+### 7.2 Shared by `FocusedPullRequest` and `FocusedIssue`
+
+| Field (GraphQL) | Domain property | Drives | REST equivalent |
+| :--- | :--- | :--- | :--- |
+| `author { login __typename avatarUrl(size: 64) }` | `FocusedTaskActors.author` | UI: author chip + avatar | `user` on `GET /pulls/{n}` / `GET /issues/{n}` |
 | `timelineItems(ASSIGNED_EVENT) { actor assignee { User.login } }` | Initiator `assigned` | UI: "Assigned by @x" | `GET /issues/{n}/timeline` → `assigned` events (`actor`, `assignee`) |
 | `body` (issues) | `bodyMarkdown` | UI: Markdown snippet | `body` on `GET /issues/{n}` |
+| `comments(last: 10) { databaseId body updatedAt url author { login __typename avatarUrl } }` (always for PRs; issues only for direct mentions) | `TaskCommentSummary` (bots get the REST `[bot]` login suffix back) | UI: latest human comment, preview, time, link; **mentioned** initiator (a comment mentioning the viewer) | `GET /issues/{n}/comments`, which returns the *oldest* comments first and ignores `sort`/`direction` |
 | `avatarUrl` values | Avatar image bytes | UI: avatars (fetched without `Authorization`) | `avatar_url` |
 
 ---

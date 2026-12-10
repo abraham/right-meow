@@ -99,7 +99,7 @@ Owns workspace selection, Stale-While-Revalidate (SWR) sync orchestration, epoch
    - If manual refresh (`trigger == .manual`) or post-action advance (`trigger == .postAction`): commits the new top-ranked task immediately.
 4. **Focused-#1 Lazy Enrichment:**
    - Whenever the focused `#1` task changes (and is a PR or issue with stale/missing detail), launches a cancellable `enrichmentTask` for `#1` only:
-     - Failing check run names (`fetchFocusedPRDetails`) when `checksState == .failing` or `mergeable == .unknown`.
+     - One GraphQL request (`fetchFocusedTask`: `FocusedPullRequest` / `FocusedIssue`) for branches, merge state, failing check run names, body, the latest comment (always for PRs, mentions only for issues), and the author/initiator. Avatars are then fetched from GitHub's public avatar hosts.
      - Cached `repo_capabilities` check (`fetchRepoCopilotCapability`) when opening or preparing Copilot delegation.
 5. **Fast-Follow AI Hook (Non-Blocking):**
    - After deterministic results are published, optionally dispatches a cancellable background call to `AIPipelineExecuting` (when enabled in `PreferencesStore`), strictly respecting `epoch` and `isFocusPinned`.

@@ -16,6 +16,7 @@ This document is the architectural backbone of **Right Meow**. Every subsystem h
 | **[core.md](./core.md)** | `AppCore` | Coordinators (`Auth`, `Workspace`, `Action`, `SyncScheduler`, `Activity`), SWR orchestration, polling, `401` recovery |
 | **[prioritization-engine.md](./prioritization-engine.md)** | `Domain` | Canonical task models, deduplication, `Personal`/Org scoping, rule scoring, tie-breakers, focus hysteresis |
 | **[github-api.md](./github-api.md)** | `GitHubAPI` | OAuth Device Flow, concurrent GraphQL work searches, conditional REST, Copilot cloud agent APIs, write actions |
+| **[github-data-inventory.md](./github-data-inventory.md)** | `GitHubAPI` → `Domain` | Every GitHub data field read, the signal or UI it drives, and its REST/GraphQL availability |
 | **[storage.md](./storage.md)** | `Storage` | Keychain secrets, durable `user-state.sqlite`, rebuildable `github-cache.sqlite` + `blobs/`, write-through cache, redaction |
 | **[ai.md](./ai.md)** | `AI` | Feature-agnostic tiered model access (Apple Foundation Models / isolated Copilot SDK), 7-stage pipeline, security hardening |
 | **[ui.md](./ui.md)** | `UI` (Engineering) | Zero-non-rendering-work `@MainActor`, off-main `DisplaySnapshotBuilder`, exhaustive `AsyncState`/`ActionState`, `Motion` tokens & flourishes |

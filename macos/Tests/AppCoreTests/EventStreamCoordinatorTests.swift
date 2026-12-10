@@ -923,6 +923,7 @@ struct EventStreamCoordinatorTests {
             )
         )
         let pr1 = makeRankedPR(number: 1).item
+        let enrichment = EnrichmentPublished()
         let syncClient = StubGitHubSyncClient(workHandler: { _, _ in WorkspaceWorkBatch(authoredPRs: [pr1]) })
         let channels = StreamChannelHub()
         let streamClient = StubGitHubEventStreamClient(
@@ -946,7 +947,12 @@ struct EventStreamCoordinatorTests {
             tokenStore: tokenStore,
             urlOpener: RecordingSystemIO(),
             clipboardCopier: RecordingSystemIO(),
-            now: { now }
+            now: { now },
+            onStateChange: { snapshot in
+                if snapshot.workspace.focusedDetail != nil {
+                    await enrichment.markPublished()
+                }
+            }
         )
 
         await container.start()
@@ -956,6 +962,9 @@ struct EventStreamCoordinatorTests {
             return status == .live(connectedCount: 1)
         }
         #expect(connected)
+        // Focused-card enrichment publishes its own workspace update (which re-reads both stores) on its own task.
+        // Wait until that publish has fully landed, so only the stream transitions below are counted.
+        #expect(await waitUntil { await enrichment.isPublished })
 
         // Reset counters after initial startup, then cycle stream pause/resume via offline/online.
         await countingActivityStore.resetReadCount()
@@ -1238,4 +1247,12 @@ private struct SwitchingTestAuthClient: GitHubAuthProviding {
     }
 
     func fetchOrganizations(token: String) async throws -> [WorkspaceSummary] { [] }
+}
+
+private actor EnrichmentPublished {
+    private(set) var isPublished = false
+
+    func markPublished() {
+        isPublished = true
+    }
 }

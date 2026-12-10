@@ -1,7 +1,7 @@
 # Static Website & Lightning-Talk Slideshow — Living Specification
 
 > **Status:** Living Spec · v5
-> **Scope:** Zero-dependency static HTML/CSS/JS slideshow website in `website/` showcasing Right Meow's features in a 5-minute lightning-talk format (15 slides × 20 seconds), plus monorepo CI/CD and GitHub Pages deployment contracts
+> **Scope:** Zero-dependency static HTML/CSS/JS slideshow website in `website/` showcasing Right Meow's features in a 5-minute lightning-talk format (13 slides × 23 seconds), plus monorepo CI/CD and GitHub Pages deployment contracts
 > **Related:** [monorepo.md](./monorepo.md) · [design.md](./design.md) · [ui.md](./ui.md) · [ci-cd.md](./ci-cd.md)
 
 ---
@@ -12,7 +12,7 @@ The Right Meow website serves dual duty as both the **project landing page** and
 
 ### Non-Negotiable Principles
 1. **Pure static HTML, CSS, and vanilla ES-module JavaScript:** Zero frameworks, zero bundlers, zero npm packages / `node_modules`, and zero external CDN requests (no third-party fonts, scripts, or trackers). Opens instantaneously online or offline from a static host or local file server.
-2. **Strict 1-idea-per-slide / 5-minute budget:** The deck contains **15 slides** (capped at `≤ 20`), each designed around one clear idea to be spoken in **20 seconds** (~40–55 spoken words, scannable from the back of a room).
+2. **Strict 1-idea-per-slide / 5-minute budget:** The deck contains **13 slides** (capped at `≤ 20`), each designed around one clear idea to be spoken in **23 seconds** (~40–55 spoken words, scannable from the back of a room).
 3. **Faithful to Right Meow's macOS craft:** Mirrors the native macOS aesthetic from [design.md](./design.md) and [ui.md](./ui.md) — system typography (`SF Pro` / `SF Mono`), crisp window chrome mockups built in pure HTML/CSS, light and dark mode support, snappy transitions, and `prefers-reduced-motion` compliance.
 4. **Monorepo isolation:** Lives entirely inside `website/` per [monorepo.md](./monorepo.md), validates on `ubuntu-latest` in CI, and deploys to GitHub Pages without touching macOS builds or GitHub Releases.
 
@@ -38,27 +38,25 @@ website/
 
 ---
 
-## 3. Slide Deck Blueprint (15 Slides · 20 s Each · 5:00 Total)
+## 3. Slide Deck Blueprint (13 Slides · 23 s Each · 5:00 Total)
 
 Every slide occupies one full viewport (`16:9` centered stage with fluid scaling), presents **one single idea**, pairs a concise headline and one short sentence with a focused visual, and includes optional collapsible speaker notes (`N`).
 
 | # | Window | Slide Title | Key Message & Visual |
 | :-: | :-: | :--- | :--- |
-| **1** | `0:00–0:20` | **Focus on One GitHub Task. Right Meow.** | **Title Hook:** Clean centered opener with `/\_/\ ( o.o )` cat mark, Native macOS Swift 6 + SwiftUI badge, and Homebrew CTA. |
-| **2** | `0:20–0:40` | **GitHub Scatters Your Day** | **The Problem:** Reviews, failing CI, mentions, notifications, and Copilot runs pull engineers in seven directions. **Visual:** Noise pills funneling into `1 Task on Stage`. |
-| **3** | `0:40–1:00` | **One Task on Stage** | **First Focus Reveal:** Only `#1` commands the screen with status, diff, and top-3 reasons. **Visual:** macOS Focus Card window (`#248` + `Next Up: #255`). |
-| **4** | `1:00–1:20` | **Explainable Prioritization** | **Deterministic Ranking:** 7 GitHub feeds merge into one transparent queue; `#1` never jumps while you type. **Visual:** Wide centered 3-step pipeline (`Fetch 7 Feeds → Dedupe → Score & Pin`) + Top Boosts. |
-| **5** | `1:20–1:40` | **Act Without Leaving the App** | **Keyboard-First Triage:** Comment, review, merge, approve CI, or close with undo, then hit `⌘↩` to advance to `#2`. **Visual:** Interactive keycap grid. |
-| **6** | `1:40–2:00` | **Snooze & Skip Without Losing Flow** | **Session Pacing:** `S` defers with smart presets + wake boosts; `→` skips for this session only. **Visual:** Reversed layout with clean Snooze/Skip popover. |
-| **7** | `2:00–2:20` | **Instant Multi-Workspace Switching** | **Multi-Org Workspaces:** `⌘K` flips between `Personal` and GitHub Orgs in `< 10 ms`. **Visual:** `< 10 ms` stat badge + Workspace Switcher popover. |
-| **8** | `2:20–2:40` | **Delegate in One Sheet** | **Copilot Delegation:** `D` assigns issues or starts repo tasks with branch, optional model, and `.github/agents` custom-agent pickers. **Visual:** Clean macOS delegation sheet. |
-| **9** | `2:40–3:00` | **Pulled Back When Copilot Needs You** | **Follow Through:** `15 s` active sync promotes Copilot PRs straight to `#1` when waiting for review. **Visual:** Reversed layout with `15 s` badge + `"Copilot waiting for you"` + Focus Card. |
-| **10** | `3:00–3:20` | **Live PR Event Streams** | **Real-Time Updates:** Watches top 5 open PRs in real time and auto-pauses on sleep, lock, or offline. **Visual:** Real `EventStreamsPopover` card (`● 5 / 5`, `Focused` badge). |
-| **11** | `3:20–3:40` | **Calm Under Partial Outages** | **Resilience:** Rate limits or SSO gates never blank your screen—cached work stays actionable behind a calm warning. **Visual:** Reversed macOS window with warning strip + actionable cached card. |
-| **12** | `3:40–4:00` | **Transparent Activity Log** | **Transparency:** `⌘L` inspects every GraphQL, REST, and SSE call with secrets redacted automatically. **Visual:** Clean Activity Log drawer card. |
-| **13** | `4:00–4:20` | **Zero Main-Thread Bloat** | **Under the Hood (Swift 6):** Keeps networking, SQLite, and Markdown off `@MainActor` for `120 Hz` responsiveness. **Visual:** Wide centered two-lane diagram. |
-| **14** | `4:20–4:40` | **Private by Design** | **Security & Privacy:** Direct Mac-to-GitHub OAuth Device Flow, macOS Keychain only, strict cache & stream wipe on sign-out. **Visual:** Centered 3-pillar grid. |
-| **15** | `4:40–5:00` | **Try It Right Meow** | **Call to Action:** Accurate two-line Homebrew Cask install with `[ Copy ]`, macOS 26+ Apple Silicon note, GitHub link, `/\_/\` mark, and Replay button. |
+| **1** | `0:00–0:23` | **Focus on One GitHub Task. Right Meow.** | **Title Hook:** Clean centered opener with `/\_/\ ( o.o )` cat mark, Native macOS Swift 6 + SwiftUI badge, and Homebrew CTA. |
+| **2** | `0:23–0:46` | **GitHub Scatters Your Day** | **The Problem:** Reviews, failing CI, mentions, notifications, and Copilot runs pull engineers in seven directions. **Visual:** Noise pills funneling into `1 Task on Stage`. |
+| **3** | `0:46–1:09` | **One Task on Stage** | **First Focus Reveal:** Only `#1` commands the screen with status, diff, and top-3 reasons. **Visual:** macOS Focus Card window (`#248` + `Next Up: #255`). |
+| **4** | `1:09–1:32` | **Explainable Prioritization** | **Deterministic Ranking:** 7 GitHub feeds merge into one transparent queue; `#1` never jumps while you type. **Visual:** Wide centered 3-step pipeline (`Fetch 7 Feeds → Dedupe → Score & Pin`) + Top Boosts. |
+| **5** | `1:32–1:55` | **What Rises to #1** | **Prioritized States:** Actionable blockers (Copilot waiting `+95`, merge conflicts `+90`, workflow approvals `+88`, failing CI `+85`, changes requested `+80`, direct reviews `+75`, ready to merge `+62`) rise above dampened drafts, blocked/parked items, and bots. **Visual:** Reversed layout with ranked states ladder card. |
+| **6** | `1:55–2:18` | **Act Without Leaving the App** | **Keyboard-First Triage:** Comment, review, merge, approve CI, or close with undo, then hit `⌘↩` to advance to `#2`. **Visual:** Interactive keycap grid. |
+| **7** | `2:18–2:41` | **Snooze & Skip Without Losing Flow** | **Session Pacing:** `S` defers with smart presets + wake boosts; `→` skips for this session only. **Visual:** Reversed layout with clean Snooze/Skip popover. |
+| **8** | `2:41–3:04` | **Delegate in One Sheet** | **Copilot Delegation:** `D` assigns issues or starts repo tasks with branch, optional model, and `.github/agents` custom-agent pickers. **Visual:** Clean macOS delegation sheet. |
+| **9** | `3:04–3:27` | **Pulled Back When Copilot Needs You** | **Follow Through:** `15 s` active sync promotes Copilot PRs straight to `#1` when waiting for review. **Visual:** Reversed layout with `15 s` badge + `"Copilot waiting for you"` + Focus Card. |
+| **10** | `3:27–3:50` | **Live PR Event Streams** | **Real-Time Updates:** Watches top 5 open PRs in real time and auto-pauses on sleep, lock, or offline. **Visual:** Real `EventStreamsPopover` card (`● 5 / 5`, `Focused` badge). |
+| **11** | `3:50–4:13` | **Transparent Activity Log** | **Transparency:** `⌘L` inspects every GraphQL, REST, and SSE call with secrets redacted automatically. **Visual:** Clean Activity Log drawer card. |
+| **12** | `4:13–4:36` | **Instant Multi-Workspace Switching** | **Multi-Org Workspaces:** `⌘K` flips between `Personal` and GitHub Orgs in `< 10 ms`. **Visual:** Reversed layout with `< 10 ms` stat badge + Workspace Switcher popover. |
+| **13** | `4:36–5:00` | **Try It Right Meow** | **Call to Action:** Accurate two-line Homebrew Cask install with `[ Copy ]`, macOS 26+ Apple Silicon note, GitHub link, `/\_/\` mark, and Replay button. |
 
 ### Slide Content Guardrails
 - **Concise copy, zero bullet walls:** Each slide pairs a bold headline and one concise sentence with a single clear visual; deeper implementation details live in speaker notes (`N`).

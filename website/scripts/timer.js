@@ -1,6 +1,6 @@
-const SLIDE_DURATION_MS = 20_000;
+const SLIDE_DURATION_MS = 23_000;
 const TALK_DURATION_MS = 300_000;
-const WARNING_THRESHOLD_MS = 4_000;
+const WARNING_THRESHOLD_MS = 5_000;
 
 const timerPanel = document.querySelector('#timer-panel');
 const timerButton = document.querySelector('[data-action="timer"]');
@@ -20,7 +20,7 @@ let totalElapsedMs = 0;
 let lastTickAt = 0;
 let rafId = 0;
 let currentSlideIndex = 0;
-let slideCount = document.querySelectorAll('.slide[data-slide]').length || 15;
+let slideCount = document.querySelectorAll('.slide[data-slide]').length || 13;
 
 function formatSeconds(totalSeconds) {
   const safe = Math.max(0, totalSeconds);
@@ -82,7 +82,7 @@ function advanceClock(now) {
 
   if (autoAdvance && slideElapsedMs >= SLIDE_DURATION_MS) {
     if (currentSlideIndex >= slideCount - 1) {
-      // Stop cleanly on Slide 10 without looping.
+      // Stop cleanly on the last slide without looping.
       slideElapsedMs = SLIDE_DURATION_MS;
       pause();
       return;

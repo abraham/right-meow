@@ -68,6 +68,21 @@ struct WorkspaceWorkGraphQLResponseDTO: Decodable {
     let errors: [GraphQLResponseErrorDTO]?
 }
 
+struct PullRequestMergeStatesGraphQLResponseDTO: Decodable {
+    struct NodeDTO: Decodable {
+        let id: String?
+        let mergeStateStatus: String?
+    }
+
+    struct DataDTO: Decodable {
+        let nodes: [NodeDTO?]?
+        let rateLimit: GraphQLRateLimitDTO?
+    }
+
+    let data: DataDTO?
+    let errors: [GraphQLResponseErrorDTO]?
+}
+
 struct ActorDTO: Decodable {
     let login: String?
     let typeName: String?
@@ -213,6 +228,7 @@ final class ParentIssueDTO: Decodable {
 
 struct WorkNodeDTO: Decodable {
     let typeName: String?
+    let id: String?
     let number: Int?
     let title: String?
     let url: String?
@@ -224,7 +240,8 @@ struct WorkNodeDTO: Decodable {
     let repository: RepositoryRefDTO?
     let author: ActorDTO?
     let mergeable: String?
-    let mergeStateStatus: String?
+    /// Omitted from work searches (too slow); filled in afterwards for merge-ready candidates.
+    var mergeStateStatus: String?
     let reviewDecision: String?
     let reviewRequests: ReviewRequestConnectionDTO?
     let commits: CommitChecksConnectionDTO?
@@ -239,7 +256,7 @@ struct WorkNodeDTO: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case typeName = "__typename"
-        case number, title, url, state, isDraft, updatedAt, additions, deletions
+        case id, number, title, url, state, isDraft, updatedAt, additions, deletions
         case repository, author, mergeable, mergeStateStatus, reviewDecision
         case reviewRequests, commits, reviews, reviewThreads, comments
         case labels, projectItems, issueType, issueDependenciesSummary, parent

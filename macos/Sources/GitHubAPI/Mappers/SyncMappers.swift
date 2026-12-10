@@ -291,6 +291,8 @@ enum SyncMappers {
             case "DIRTY": mergeableState = .known(.conflicting)
             case "BEHIND": mergeableState = .known(.behind)
             case "BLOCKED": mergeableState = .known(.blocked)
+            // Work searches omit `mergeStateStatus`; unresolved PRs must not look mergeable.
+            case nil: mergeableState = .unknown(reason: "merge_state_unresolved")
             default: mergeableState = .known(.clean)
             }
         default:

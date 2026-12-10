@@ -2,7 +2,7 @@ package import Domain
 package import Foundation
 
 /// Implements scoped GitHub workspace reads:
-/// 1. Batched 5-alias GraphQL work query (`user:<login>` / `org:<org>`) with inline `PRHealth`
+/// 1. Concurrent single-search GraphQL work queries (`user:<login>` / `org:<org>`) with inline `PRHealth`
 /// 2. Conditional REST `GET /notifications` (`If-Modified-Since` / `304` + `X-Poll-Interval`)
 /// 3. REST `GET /agents/tasks` for Copilot cloud agent sessions
 ///
@@ -21,8 +21,8 @@ package actor GitHubSyncClient: GitHubSyncProviding {
 
     package init(
         executor: GitHubRequestExecutor,
-        maxGraphQLPages: Int = 4,
-        maxNamespacePages: Int = 1,
+        maxGraphQLPages: Int = 5,
+        maxNamespacePages: Int = 2,
         maxRESTPages: Int = 5,
         now: @escaping @Sendable () -> Date = Date.init,
         grantedScopes: @escaping @Sendable () async -> [String] = { [] }
@@ -176,18 +176,22 @@ package actor GitHubSyncClient: GitHubSyncProviding {
         let document = GitHubGraphQLQueries.workSearchPage(
             alias: search.slice.graphQLField, includeProjectStatus: includeProjectStatus)
         var cursor: String?
-        var collected: [TaskItem] = []
+        var collectedNodes: [WorkNodeDTO] = []
         var errors: [GitHubAPIError] = []
         var cost: Int?
         var remaining: Int?
 
-        func result(isTruncated: Bool) -> WorkSearchResult {
-            WorkSearchResult(
-                items: collected,
+        func result(isTruncated: Bool) async throws -> WorkSearchResult {
+            let resolved = try await resolveMergeStates(of: collectedNodes, graphqlURL: graphqlURL)
+            let totalCost: Int? = resolved.cost.map { $0 + (cost ?? 0) } ?? cost
+            return WorkSearchResult(
+                items: resolved.nodes.compactMap {
+                    SyncMappers.mapWorkNode($0, slice: search.slice, currentUserLogin: currentUserLogin)
+                },
                 isTruncated: isTruncated,
                 partialErrors: errors,
-                rateLimitCost: cost,
-                rateLimitRemaining: remaining
+                rateLimitCost: totalCost,
+                rateLimitRemaining: resolved.remaining ?? remaining
             )
         }
 
@@ -238,10 +242,10 @@ package actor GitHubSyncClient: GitHubSyncProviding {
                 }
             }
             guard let data = decoded.data else {
-                if collected.isEmpty, let firstError = pageErrors.first {
+                if collectedNodes.isEmpty, let firstError = pageErrors.first {
                     throw firstError
                 }
-                return result(isTruncated: true)
+                return try await result(isTruncated: true)
             }
             if let rateLimit = data.rateLimit {
                 cost = (cost ?? 0) + (rateLimit.cost ?? 0)
@@ -253,29 +257,92 @@ package actor GitHubSyncClient: GitHubSyncProviding {
                 )
             }
             guard let connection = data.connection(for: search.slice) else {
-                return result(isTruncated: true)
+                return try await result(isTruncated: true)
             }
-            collected.append(contentsOf: mapConnection(connection, slice: search.slice, user: currentUserLogin))
+            collectedNodes.append(contentsOf: connection.nodes.compactMap { $0 })
             if hitRateLimit {
-                return result(isTruncated: true)
+                return try await result(isTruncated: true)
             }
             guard connection.pageInfo.hasNextPage, let next = connection.pageInfo.endCursor else {
-                return result(isTruncated: false)
+                return try await result(isTruncated: false)
             }
             cursor = next
         }
-        return result(isTruncated: true)
+        return try await result(isTruncated: true)
     }
 
-    private func mapConnection(
-        _ connection: SearchConnectionDTO?,
-        slice: WorkSearchSlice,
-        user: String
-    ) -> [TaskItem] {
-        guard let nodes = connection?.nodes else { return [] }
-        return nodes.compactMap { $0 }.compactMap { node in
-            SyncMappers.mapWorkNode(node, slice: slice, currentUserLogin: user)
+    /// Fills in `mergeStateStatus` for PRs it can change the outcome for: open, non-draft, conflict-free, approved,
+    /// with passing checks (the "Ready to merge" signal). Best effort: on failure those PRs stay unresolved.
+    private func resolveMergeStates(
+        of nodes: [WorkNodeDTO],
+        graphqlURL: URL
+    ) async throws -> (nodes: [WorkNodeDTO], cost: Int?, remaining: Int?) {
+        let candidateIDs = nodes.filter(Self.needsMergeState).compactMap(\.id).filter(Self.isValidNodeID)
+        guard !candidateIDs.isEmpty else { return (nodes, nil, nil) }
+
+        var statuses: [String: String] = [:]
+        var cost: Int?
+        var remaining: Int?
+        let batchSize = GitHubGraphQLQueries.mergeStateBatchSize
+        for start in stride(from: 0, to: candidateIDs.count, by: batchSize) {
+            let ids = Array(candidateIDs[start..<min(start + batchSize, candidateIDs.count)])
+            let decoded: PullRequestMergeStatesGraphQLResponseDTO
+            do {
+                let body = try JSONEncoder().encode(
+                    GraphQLRequestPayload(query: GitHubGraphQLQueries.pullRequestMergeStates(ids: ids), variables: [:]))
+                let response = try await executor.execute(
+                    method: "POST",
+                    url: graphqlURL,
+                    operation: "GraphQL PullRequestMergeStates (\(ids.count))",
+                    body: body,
+                    isIdempotentRead: true
+                )
+                decoded = try JSONDecoder().decode(PullRequestMergeStatesGraphQLResponseDTO.self, from: response.body)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                break
+            }
+            if let rateLimit = decoded.data?.rateLimit {
+                cost = (cost ?? 0) + (rateLimit.cost ?? 0)
+                remaining = rateLimit.remaining
+                await executor.recordGraphQLRateLimit(
+                    cost: rateLimit.cost,
+                    remaining: rateLimit.remaining,
+                    resetAt: SyncMappers.parseISO8601(rateLimit.resetAt)
+                )
+            }
+            for node in decoded.data?.nodes ?? [] {
+                if let id = node?.id, let status = node?.mergeStateStatus {
+                    statuses[id] = status
+                }
+            }
         }
+
+        let resolved = nodes.map { node -> WorkNodeDTO in
+            guard let id = node.id, let status = statuses[id] else { return node }
+            var updated = node
+            updated.mergeStateStatus = status
+            return updated
+        }
+        return (resolved, cost, remaining)
+    }
+
+    static func needsMergeState(_ node: WorkNodeDTO) -> Bool {
+        node.typeName == "PullRequest"
+            && node.mergeStateStatus == nil
+            && node.state?.uppercased() == "OPEN"
+            && node.isDraft != true
+            && node.mergeable?.uppercased() == "MERGEABLE"
+            && node.reviewDecision?.uppercased() == "APPROVED"
+            && node.commits?.nodes.compactMap { $0 }.last?.commit?.statusCheckRollup?.state?.uppercased() == "SUCCESS"
+    }
+
+    private static func isValidNodeID(_ id: String) -> Bool {
+        !id.isEmpty
+            && id.unicodeScalars.allSatisfy {
+                ($0.isASCII && CharacterSet.alphanumerics.contains($0)) || $0 == "_" || $0 == "-"
+            }
     }
 
     static func scopeSearchQualifier(for scope: WorkspaceScope) -> String {

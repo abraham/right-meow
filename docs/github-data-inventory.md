@@ -2,7 +2,7 @@
 
 > **Status:** Living Spec (Field-Level Reference)
 > **Scope:** Every GitHub API data field Right Meow reads: the request that returns it, the `Domain` property it maps to, the ranking signal or UI it drives, and where the same data is available across GitHub's REST and GraphQL APIs
-> **Related:** [github-api.md](./github-api.md) · [prioritization-engine.md](./prioritization-engine.md) · [design.md](./design.md) · [github-auth.md](./github-auth.md) · [storage.md](./storage.md)
+> **Related:** [github-api.md](./github-api.md) · [github-fetch-redesign.md](./github-fetch-redesign.md) · [prioritization-engine.md](./prioritization-engine.md) · [design.md](./design.md) · [github-auth.md](./github-auth.md) · [storage.md](./storage.md)
 
 ---
 

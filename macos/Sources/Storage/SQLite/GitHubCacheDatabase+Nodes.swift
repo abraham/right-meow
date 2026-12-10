@@ -39,6 +39,11 @@ extension GitHubCacheDatabase: NodeCacheStore {
                     sql: "DELETE FROM node_memberships WHERE scope_key = ? AND source_kind = ?",
                     arguments: [scopeKey, sourceKind.rawValue]
                 )
+                // Supersedes any per-source copies this slice left in the legacy table.
+                try db.execute(
+                    sql: "DELETE FROM cached_source_entities WHERE scope_key = ? AND source_kind = ?",
+                    arguments: [scopeKey, sourceKind.rawValue]
+                )
             }
             for (canonicalID, sources) in sourcesByID {
                 let sourcesJSON =
@@ -138,7 +143,7 @@ extension GitHubCacheDatabase: NodeCacheStore {
 
     // MARK: - Writes
 
-    private static func upsertIdentity(
+    static func upsertIdentity(
         db: Database,
         identity: NodeIdentity,
         accountLogin: String,
@@ -186,14 +191,14 @@ extension GitHubCacheDatabase: NodeCacheStore {
         )
     }
 
-    private static func writeContent(db: Database, item: TaskItem, fetchedAt: Double) throws {
+    static func writeContent(db: Database, item: TaskItem, fetchedAt: Double) throws {
         let labels = item.workflow?.labels ?? item.issueMetadata?.labels ?? []
         try db.execute(
             sql: """
                     UPDATE nodes SET
                         title = ?, url = ?, author_login = ?, author_avatar_url = ?, is_author_bot = ?,
                         last_human_activity_at = ?, last_activity_by_current_user = ?, labels_json = ?,
-                        review_decision = ?, additions = ?, deletions = ?, issue_type = ?,
+                        additions = ?, deletions = ?, issue_type = ?,
                         content_updated_at = ?, content_fetched_at = ?
                     WHERE canonical_id = ?
                 """,
@@ -206,7 +211,6 @@ extension GitHubCacheDatabase: NodeCacheStore {
                 item.lastHumanActivityAt?.timeIntervalSince1970,
                 item.lastActivityByCurrentUser ? 1 : 0,
                 NodeColumnCoding.encodeStrings(labels),
-                item.prHealth.map { NodeColumnCoding.encode($0.reviewDecision, \.rawValue) },
                 item.prHealth?.additions,
                 item.prHealth?.deletions,
                 item.issueMetadata?.issueType,
@@ -217,17 +221,19 @@ extension GitHubCacheDatabase: NodeCacheStore {
         )
     }
 
-    private static func writeVolatile(db: Database, item: TaskItem, fetchedAt: Double) throws {
+    static func writeVolatile(db: Database, item: TaskItem, fetchedAt: Double) throws {
         let health = item.prHealth
         let checks = health.map { NodeColumnCoding.encodeChecks($0.checksState) }
         try db.execute(
             sql: """
                     UPDATE nodes SET
-                        checks_state = ?, checks_failing_count = ?, mergeable_state = ?, unresolved_threads = ?,
-                        workflows_awaiting_approval = ?, open_blocker_count = ?, volatile_fetched_at = ?
+                        review_decision = ?, checks_state = ?, checks_failing_count = ?, mergeable_state = ?,
+                        unresolved_threads = ?, workflows_awaiting_approval = ?, open_blocker_count = ?,
+                        volatile_fetched_at = ?
                     WHERE canonical_id = ?
                 """,
             arguments: [
+                health.map { NodeColumnCoding.encode($0.reviewDecision, \.rawValue) },
                 checks?.state,
                 checks?.failingCount,
                 health.map { NodeColumnCoding.encode($0.mergeableState, \.rawValue) },
@@ -240,7 +246,7 @@ extension GitHubCacheDatabase: NodeCacheStore {
         )
     }
 
-    private static func writeSlowMetadata(db: Database, item: TaskItem, fetchedAt: Double) throws {
+    static func writeSlowMetadata(db: Database, item: TaskItem, fetchedAt: Double) throws {
         try db.execute(
             sql: "UPDATE nodes SET project_statuses_json = ?, slow_metadata_fetched_at = ? WHERE canonical_id = ?",
             arguments: [
@@ -267,7 +273,7 @@ extension GitHubCacheDatabase: NodeCacheStore {
     }
 
     /// Nodes in no slice are ghosts; parent links are kept while they're still reachable from a node.
-    private static func deleteUnreferencedNodes(db: Database) throws {
+    static func deleteUnreferencedNodes(db: Database) throws {
         try db.execute(
             sql: "DELETE FROM nodes WHERE canonical_id NOT IN (SELECT canonical_id FROM node_memberships)"
         )
@@ -333,7 +339,7 @@ extension GitHubCacheDatabase: NodeCacheStore {
         return chain
     }
 
-    private static func decodeNode(_ row: Row, sources: Set<TaskSource>, ancestors: [TaskCanonicalID]) -> TaskItem? {
+    static func decodeNode(_ row: Row, sources: Set<TaskSource>, ancestors: [TaskCanonicalID]) -> TaskItem? {
         guard let canonicalID: String = row["canonical_id"],
             let kindRaw: String = row["kind"],
             let kind = TaskKind(rawValue: kindRaw),
@@ -436,5 +442,94 @@ enum NodeColumnCoding {
 
     static func decodeStrings(_ stored: String?) -> [String] {
         stored.flatMap { $0.data(using: .utf8) }.flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []
+    }
+}
+
+// MARK: - Write-through patches on nodes
+
+extension GitHubCacheDatabase {
+    /// Applies an optimistic patch to `nodes` / `node_memberships` (the legacy table is patched separately for
+    /// notification and Copilot observations). Bumping `updated_at` also marks the content stale for the next sync.
+    static func applyNodePatch(db: Database, patch: CacheMutationPatch) throws {
+        switch patch {
+        case .markNotificationDone:
+            return
+        case .setOpenState(let canonicalID, let isOpen, let updatedAt):
+            try db.execute(
+                sql: "UPDATE nodes SET is_open = ?, updated_at = MAX(updated_at, ?) WHERE canonical_id = ?",
+                arguments: [isOpen ? 1 : 0, updatedAt.timeIntervalSince1970, canonicalID.rawValue]
+            )
+        case .markReviewed(let canonicalID, let scope, let decision, let updatedAt):
+            try db.execute(
+                sql: "DELETE FROM node_memberships WHERE scope_key = ? AND source_kind = ? AND canonical_id = ?",
+                arguments: [scope.scopeKey, SourceKind.reviewRequested.rawValue, canonicalID.rawValue]
+            )
+            try db.execute(
+                sql: "UPDATE nodes SET review_decision = ?, updated_at = MAX(updated_at, ?) WHERE canonical_id = ?",
+                arguments: [decision.rawValue, updatedAt.timeIntervalSince1970, canonicalID.rawValue]
+            )
+            try deleteUnreferencedNodes(db: db)
+        case .markWorkflowsApproved(let canonicalID, let updatedAt):
+            try db.execute(
+                sql: """
+                        UPDATE nodes SET
+                            workflows_awaiting_approval = 0,
+                            checks_state = CASE WHEN checks_state = 'failing' THEN checks_state ELSE 'pending' END,
+                            updated_at = MAX(updated_at, ?)
+                        WHERE canonical_id = ?
+                    """,
+                arguments: [updatedAt.timeIntervalSince1970, canonicalID.rawValue]
+            )
+        case .recordCommented(let canonicalID, let updatedAt):
+            try db.execute(
+                sql: """
+                        UPDATE nodes SET last_activity_by_current_user = 1, updated_at = MAX(updated_at, ?)
+                        WHERE canonical_id = ?
+                    """,
+                arguments: [updatedAt.timeIntervalSince1970, canonicalID.rawValue]
+            )
+        case .recordCopilotAssigned:
+            // Adds a Copilot observation to the legacy table; see `applyOptimisticPatch`.
+            return
+        }
+    }
+
+    /// The cached node for `canonicalID` as a task item without sources, if its content was ever fetched.
+    static func loadNodeItem(db: Database, canonicalID: TaskCanonicalID) throws -> (
+        item: TaskItem, accountLogin: String
+    )? {
+        guard
+            let row = try Row.fetchOne(
+                db,
+                sql: "SELECT * FROM nodes WHERE canonical_id = ? AND content_fetched_at IS NOT NULL",
+                arguments: [canonicalID.rawValue]
+            ),
+            let item = decodeNode(row, sources: [], ancestors: [])
+        else { return nil }
+        return (item, row["account_login"])
+    }
+
+    /// Event Streams single-PR refresh: updates every tier of an already-cached node (never creates one, so a PR
+    /// outside every slice doesn't reappear).
+    static func updateNode(db: Database, with item: TaskItem, fetchedAt: Double) throws {
+        guard
+            let accountLogin = try String.fetchOne(
+                db, sql: "SELECT account_login FROM nodes WHERE canonical_id = ?",
+                arguments: [item.canonicalID.rawValue])
+        else { return }
+        let identity = NodeIdentity(
+            canonicalID: item.canonicalID,
+            nodeID: nil,
+            repoOwner: item.repoOwner,
+            repoName: item.repoName,
+            kind: item.kind,
+            number: item.number,
+            isOpen: item.isOpen,
+            isDraft: item.prHealth?.isDraft ?? false,
+            updatedAt: item.updatedAt
+        )
+        try upsertIdentity(db: db, identity: identity, accountLogin: accountLogin, fetchedAt: fetchedAt)
+        try writeContent(db: db, item: item, fetchedAt: fetchedAt)
+        try writeVolatile(db: db, item: item, fetchedAt: fetchedAt)
     }
 }

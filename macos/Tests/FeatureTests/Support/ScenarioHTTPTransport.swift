@@ -79,6 +79,28 @@ package actor ScenarioHTTPTransport: HTTPTransport {
         recordedCalls
     }
 
+    private func allWorkNodes() -> [String] {
+        authoredPRNodes + assignedPRNodes + reviewPRNodes + assignedIssueNodes + mentionedNodes + namespaceItemNodes
+    }
+
+    private static func nodeID(of nodeJSON: String) -> String? {
+        let object = try? JSONSerialization.jsonObject(with: Data(nodeJSON.utf8)) as? [String: Any]
+        return object?["id"] as? String
+    }
+
+    private static func requestedNodeIDs(in bodyText: String) -> [String] {
+        guard
+            let payload = try? JSONSerialization.jsonObject(with: Data(bodyText.utf8)) as? [String: Any],
+            let query = payload["query"] as? String,
+            let open = query.range(of: "nodes(ids: ["),
+            let close = query.range(of: "]", range: open.upperBound..<query.endIndex)
+        else { return [] }
+        return query[open.upperBound..<close.lowerBound]
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\" ")) }
+            .filter { !$0.isEmpty }
+    }
+
     package func send(_ request: HTTPRequest) async throws -> HTTPResponse {
         let bodyText = String(decoding: request.body ?? Data(), as: UTF8.self)
         recordedCalls.append(
@@ -117,6 +139,12 @@ package actor ScenarioHTTPTransport: HTTPTransport {
                 await withCheckedContinuation { cont in
                     self.heldWorkRequests.append(cont)
                 }
+            }
+            // Hydration and merge-state follow-ups look nodes up by ID; discovery and legacy searches get every slice.
+            if bodyText.contains("nodes(ids:") {
+                let requested = Set(Self.requestedNodeIDs(in: bodyText))
+                let nodes = allWorkNodes().filter { Self.nodeID(of: $0).map(requested.contains) ?? false }
+                return HTTPResponse(statusCode: 200, body: Data(FixtureBuilder.nodesGraphQLJSON(nodes).utf8))
             }
             let json = FixtureBuilder.workspaceWorkGraphQLJSON(
                 authoredPRs: authoredPRNodes,

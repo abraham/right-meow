@@ -36,7 +36,11 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
     private let mergeOptionsHandler: MergeOptionsHandler
     private let pendingWorkflowsHandler: PendingWorkflowsHandler
 
+    /// Counts work fetches through either path (`fetchWorkspaceWork` or `discoverWork`).
     package private(set) var workCallCount = 0
+    package private(set) var hydrationRequests: [WorkHydrationRequest] = []
+    /// Latest work batch per scope, served back by `hydrateWork` (the stub's view of what GitHub has).
+    private var latestWorkItems: [TaskCanonicalID: TaskItem] = [:]
     package private(set) var singlePullRequestCallCount = 0
     package private(set) var notificationsCallCount = 0
     package private(set) var copilotCallCount = 0
@@ -96,6 +100,81 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
     {
         workCallCount += 1
         return try await workHandler(scope, currentUserLogin)
+    }
+
+    /// Discovery derived from the work handler's batch: each slice's items become identity-only nodes.
+    package func discoverWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkDiscovery {
+        workCallCount += 1
+        let batch = try await workHandler(scope, currentUserLogin)
+        for item in TaskDeduplicator().deduplicate(batch.allItems) {
+            latestWorkItems[item.canonicalID] = item
+        }
+        var slices: [(WorkSearchSlice, [TaskItem])] = [
+            (.authoredPR, batch.authoredPRs),
+            (.assignedPR, batch.assignedPRs),
+            (.reviewRequested, batch.reviewRequestedPRs),
+            (.assignedIssue, batch.assignedIssues),
+            (.mention, batch.mentionedItems),
+        ]
+        if case .personal = scope {
+            slices.append((.ownedRepo, batch.namespaceItems))
+        }
+        var nodesBySlice: [WorkSearchSlice: [DiscoveredWorkNode]] = [:]
+        for (slice, items) in slices {
+            nodesBySlice[slice] = items.compactMap { item in
+                guard let number = item.number, item.kind == .pullRequest || item.kind == .issue else { return nil }
+                return DiscoveredWorkNode(
+                    canonicalID: item.canonicalID,
+                    nodeID: item.canonicalID.rawValue,
+                    repoOwner: item.repoOwner,
+                    repoName: item.repoName,
+                    kind: item.kind,
+                    number: number,
+                    isOpen: item.isOpen,
+                    isDraft: item.prHealth?.isDraft ?? false,
+                    updatedAt: item.updatedAt,
+                    sources: item.sources
+                )
+            }
+        }
+        return WorkDiscovery(
+            nodesBySlice: nodesBySlice,
+            isTruncatedBySlice: batch.isTruncatedBySource,
+            partialErrors: batch.partialErrors
+        )
+    }
+
+    /// Serves the latest discovered batch's full items; storage keeps only the requested tiers' fields.
+    package func hydrateWork(
+        _ requests: [WorkHydrationRequest],
+        currentUserLogin: String,
+        onBatch: @escaping @Sendable (WorkHydrationBatch) async -> Void
+    ) async throws -> WorkHydrationResult {
+        hydrationRequests.append(contentsOf: requests)
+        var byTiers: [Set<FieldTier>: [WorkHydrationRequest]] = [:]
+        for request in requests {
+            byTiers[request.tiers, default: []].append(request)
+        }
+        var hydrated = 0
+        var remaining = requests.count
+        for (tiers, group) in byTiers {
+            remaining -= group.count
+            let items = group.compactMap { latestWorkItems[$0.canonicalID] }
+            guard !items.isEmpty else { continue }
+            hydrated += items.count
+            await onBatch(
+                WorkHydrationBatch(
+                    items: items,
+                    tiers: tiers,
+                    nodeIDs: Dictionary(group.map { ($0.canonicalID, $0.nodeID) }, uniquingKeysWith: { a, _ in a }),
+                    remainingRequestCount: remaining
+                ))
+        }
+        return WorkHydrationResult(hydratedCount: hydrated, requestCount: byTiers.count)
+    }
+
+    package func resetHydrationRequests() {
+        hydrationRequests = []
     }
 
     package func fetchPullRequest(owner: String, repo: String, number: Int, currentUserLogin: String) async throws

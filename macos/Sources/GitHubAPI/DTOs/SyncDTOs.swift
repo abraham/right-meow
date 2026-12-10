@@ -68,6 +68,16 @@ struct WorkspaceWorkGraphQLResponseDTO: Decodable {
     let errors: [GraphQLResponseErrorDTO]?
 }
 
+struct NodesGraphQLResponseDTO: Decodable {
+    struct DataDTO: Decodable {
+        let nodes: [WorkNodeDTO?]?
+        let rateLimit: GraphQLRateLimitDTO?
+    }
+
+    let data: DataDTO?
+    let errors: [GraphQLResponseErrorDTO]?
+}
+
 struct PullRequestMergeStatesGraphQLResponseDTO: Decodable {
     struct NodeDTO: Decodable {
         let id: String?
@@ -212,7 +222,7 @@ struct IssueTypeDTO: Decodable {
     let name: String
 }
 
-final class ParentIssueDTO: Decodable {
+final class ParentIssueDTO: Decodable, Sendable {
     let number: Int
     let repository: RepositoryRefDTO
     let parent: ParentIssueDTO?

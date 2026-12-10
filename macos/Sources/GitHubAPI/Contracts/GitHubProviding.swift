@@ -337,6 +337,14 @@ package protocol GitHubEventStreamProviding: Sendable {
 
 package protocol GitHubSyncProviding: Sendable {
     func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
+    /// Identity-only work searches (one request per search). Throws only when every search fails or on `401`.
+    func discoverWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkDiscovery
+    /// Fetches the requested tiers for each node in `nodes(ids:)` batches, calling `onBatch` as each batch lands.
+    func hydrateWork(
+        _ requests: [WorkHydrationRequest],
+        currentUserLogin: String,
+        onBatch: @escaping @Sendable (WorkHydrationBatch) async -> Void
+    ) async throws -> WorkHydrationResult
     func fetchPullRequest(owner: String, repo: String, number: Int, currentUserLogin: String) async throws -> TaskItem?
     func fetchNotifications(validator: HTTPValidator?) async throws -> ConditionalResponse<PaginatedItems<TaskItem>>
     func fetchCopilotTasks(scope: WorkspaceScope, validator: HTTPValidator?) async throws -> ConditionalResponse<

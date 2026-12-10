@@ -946,10 +946,11 @@ struct WorkspaceAndSchedulerTests {
         #expect(await scheduler.nextTickPlan().delaySeconds == 60)
 
         // Switching back to Personal with a snoozed PR whose Copilot session is inProgress still keeps fast polling on.
+        // Copilot state arrives from `/agents/tasks` (linked to the PR), never from work searches.
         let snoozedPR = makeTask(
             number: 99,
             title: "Snoozed PR with active Copilot",
-            sources: [.authoredPR, .copilotAgentTask(taskID: "t-99")],
+            sources: [.authoredPR],
             prHealth: PRHealth(
                 isDraft: false,
                 mergeableState: .known(.clean),
@@ -957,9 +958,24 @@ struct WorkspaceAndSchedulerTests {
                 reviewDecision: .unknown(reason: "none"),
                 hasUnresolvedReviewThreads: .known(false)
             ),
-            copilotState: .inProgress,
             now: now
         )
+        func linkedCopilotSession(_ state: CopilotSessionState, updatedAt: Date) -> TaskItem {
+            TaskItem(
+                canonicalID: TaskCanonicalID("copilot:t-99"),
+                repoOwner: "abraham",
+                repoName: "right-meow",
+                kind: .copilotSession,
+                title: "Copilot session",
+                url: URL(string: "https://github.com/abraham/right-meow/copilot/tasks/t-99")!,
+                authorLogin: "copilot-swe-agent[bot]",
+                isAuthorBot: true,
+                sources: [.copilotAgentTask(taskID: "t-99")],
+                updatedAt: updatedAt,
+                copilotState: state,
+                linkedPRNumber: 99
+            )
+        }
         try await userDB.snooze(
             canonicalID: snoozedPR.canonicalID,
             scope: personal,
@@ -968,7 +984,7 @@ struct WorkspaceAndSchedulerTests {
             now: now
         )
         await syncClient.setWorkHandler { _, _ in WorkspaceWorkBatch(authoredPRs: [snoozedPR]) }
-        await copilotBox.set([])
+        await copilotBox.set([linkedCopilotSession(.inProgress, updatedAt: now)])
         await coordinator.selectWorkspace(personal, currentUserLogin: "abraham")
         await coordinator.waitForActiveSync()
         if case .success(let queue, _) = await coordinator.currentState().loadState {
@@ -977,15 +993,7 @@ struct WorkspaceAndSchedulerTests {
         #expect(await coordinator.hasActiveCopilotSession() == true)
 
         // Once Copilot finishes (waitingForUser), fast polling turns off.
-        let waitingPR = makeTask(
-            number: 99,
-            title: "Snoozed PR with active Copilot",
-            sources: [.authoredPR, .copilotAgentTask(taskID: "t-99")],
-            prHealth: snoozedPR.prHealth,
-            copilotState: .waitingForUser,
-            now: now.addingTimeInterval(60)
-        )
-        await syncClient.setWorkHandler { _, _ in WorkspaceWorkBatch(authoredPRs: [waitingPR]) }
+        await copilotBox.set([linkedCopilotSession(.waitingForUser, updatedAt: now.addingTimeInterval(60))])
         await coordinator.refresh(trigger: .manual)
         await coordinator.waitForActiveSync()
         #expect(await coordinator.hasActiveCopilotSession() == false)

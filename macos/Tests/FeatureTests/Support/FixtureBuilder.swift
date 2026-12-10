@@ -34,6 +34,7 @@ package enum FixtureBuilder {
         return """
             {
               "__typename": "PullRequest",
+              "id": "\(nodeID(prefix: "PR", owner: owner, repo: repo, number: number))",
               "number": \(number),
               "title": "\(escape(title))",
               "url": "https://github.com/\(owner)/\(repo)/pull/\(number)",
@@ -86,6 +87,7 @@ package enum FixtureBuilder {
         return """
             {
               "__typename": "Issue",
+              "id": "\(nodeID(prefix: "I", owner: owner, repo: repo, number: number))",
               "number": \(number),
               "title": "\(escape(title))",
               "url": "https://github.com/\(owner)/\(repo)/issues/\(number)",
@@ -99,6 +101,11 @@ package enum FixtureBuilder {
               "comments": { "nodes": [] }
             }
             """
+    }
+
+    /// Deterministic stand-in for GitHub's opaque node ID, so discovery and `nodes(ids:)` hydration line up.
+    private static func nodeID(prefix: String, owner: String, repo: String, number: Int) -> String {
+        "\(prefix)_\(owner)_\(repo)_\(number)".replacingOccurrences(of: ".", with: "-")
     }
 
     private static func buildParentJSON(_ chain: [(owner: String, repo: String, number: Int)]) -> String {
@@ -132,6 +139,17 @@ package enum FixtureBuilder {
               }\(errorsFragment)
             }
             """
+    }
+
+    package static func nodesGraphQLJSON(_ nodes: [String]) -> String {
+        """
+        {
+          "data": {
+            "rateLimit": { "cost": 1, "remaining": 4997, "resetAt": "2026-12-06T13:00:00Z" },
+            "nodes": [\(nodes.joined(separator: ","))]
+          }
+        }
+        """
     }
 
     package static func copilotTasksEnvelopeJSON(tasks: [String]) -> String {

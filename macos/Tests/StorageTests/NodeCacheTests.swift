@@ -123,16 +123,22 @@ struct NodeCacheTests {
         try await hydrate(database, [pullRequest(1, checks: .known(.failing(count: 2)))], tiers: [.content])
 
         var item = try #require(try await database.loadWorkspaceSnapshot(scope: scope).items.first)
-        #expect(item.prHealth?.reviewDecision == .known(.approved))
+        #expect(item.title == "PR 1")
         #expect(item.prHealth?.checksState == .unknown(reason: "not_fetched"))
+        #expect(item.prHealth?.reviewDecision == .unknown(reason: "not_fetched"))
         #expect(item.workflow?.projectStatuses == [])
 
-        // A volatile-only write updates checks but ignores the item's content fields.
-        let laterCI = pullRequest(1, checks: .known(.failing(count: 3)), review: .known(.changesRequested))
+        // A volatile write updates checks and the review decision but ignores the item's content fields.
+        var laterCI = pullRequest(1, checks: .known(.failing(count: 3)), review: .known(.changesRequested))
+        laterCI = TaskItem(
+            canonicalID: laterCI.canonicalID, repoOwner: "acme", repoName: "api", kind: .pullRequest, number: 1,
+            title: "Renamed", url: laterCI.url, authorLogin: account, sources: [], updatedAt: base,
+            prHealth: laterCI.prHealth, workflow: laterCI.workflow)
         try await hydrate(database, [laterCI], tiers: [.volatile, .slowMetadata])
         item = try #require(try await database.loadWorkspaceSnapshot(scope: scope).items.first)
         #expect(item.prHealth?.checksState == .known(.failing(count: 3)))
-        #expect(item.prHealth?.reviewDecision == .known(.approved))
+        #expect(item.prHealth?.reviewDecision == .known(.changesRequested))
+        #expect(item.title == "PR 1")
         #expect(item.workflow?.projectStatuses == ["In progress"])
 
         var state = try #require(try await database.nodeFetchStates(canonicalIDs: [prID(1)])[prID(1)])

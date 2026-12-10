@@ -52,6 +52,18 @@ package actor GitHubClient: GitHubAuthProviding, GitHubSyncProviding, GitHubActi
         try await syncClient.fetchWorkspaceWork(scope: scope, currentUserLogin: currentUserLogin)
     }
 
+    package func discoverWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkDiscovery {
+        try await syncClient.discoverWork(scope: scope, currentUserLogin: currentUserLogin)
+    }
+
+    package func hydrateWork(
+        _ requests: [WorkHydrationRequest],
+        currentUserLogin: String,
+        onBatch: @escaping @Sendable (WorkHydrationBatch) async -> Void
+    ) async throws -> WorkHydrationResult {
+        try await syncClient.hydrateWork(requests, currentUserLogin: currentUserLogin, onBatch: onBatch)
+    }
+
     package func fetchPullRequest(owner: String, repo: String, number: Int, currentUserLogin: String) async throws
         -> TaskItem?
     {

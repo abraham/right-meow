@@ -36,6 +36,27 @@ package enum GitHubGraphQLQueries {
             """
     }
 
+    /// Identity-only discovery pages are cheap (~2 s for up to 100 results in a large org), so one page covers most
+    /// users. Review requests also select `reviewRequests`, so they use a smaller page.
+    static func discoveryPageSize(for slice: WorkSearchSlice) -> Int {
+        slice == .reviewRequested ? 50 : 100
+    }
+
+    /// One page of one discovery search (identity fields only), under the slice's alias.
+    package static func discoverySearchPage(slice: WorkSearchSlice) -> String {
+        """
+        query WorkspaceDiscovery($searchQuery: String!, $afterCursor: String) {
+          rateLimit { cost remaining resetAt }
+          \(slice.graphQLField): search(query: $searchQuery, type: ISSUE, first: \(discoveryPageSize(for: slice)), after: $afterCursor) {
+            pageInfo { hasNextPage endCursor }
+            nodes {
+        \(selection(for: .discovery(slice)))
+            }
+          }
+        }
+        """
+    }
+
     /// Fetches specific nodes by ID. IDs are interpolated because request variables are string-typed; callers must
     /// pass only GitHub node IDs (`[A-Za-z0-9_-]`).
     package static func nodes(ids: [String], profile: WorkFieldProfile, operationName: String) -> String {

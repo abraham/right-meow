@@ -303,7 +303,12 @@
                         )
                     }
 
-                    // Workspace batched work search query
+                    // Hydration and merge-state lookups carry node IDs but no scope, so search both payloads.
+                    if bodyText.contains("nodes(ids:") {
+                        return jsonResponse(statusCode: 200, json: nodesPayload(for: scenario, bodyText: bodyText))
+                    }
+
+                    // Workspace discovery (and legacy work) searches
                     let isOrgQuery = bodyText.contains("org:acme-org")
                     return jsonResponse(
                         statusCode: 200,
@@ -316,6 +321,34 @@
                     message: "Unexpected unscripted --uitesting request: \(method) \(url)"
                 )
             }
+        }
+
+        private static func nodesPayload(for scenario: UITestingScenario, bodyText: String) -> String {
+            let payload = (try? JSONSerialization.jsonObject(with: Data(bodyText.utf8))) as? [String: Any]
+            let query = payload?["query"] as? String ?? ""
+            var requested: Set<String> = []
+            if let open = query.range(of: "nodes(ids: ["),
+                let close = query.range(of: "]", range: open.upperBound..<query.endIndex)
+            {
+                requested = Set(
+                    query[open.upperBound..<close.lowerBound].split(separator: ",")
+                        .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\" ")) })
+            }
+            var nodes: [Any] = []
+            for isOrgQuery in [false, true] {
+                let json = workspaceGraphQLPayload(for: scenario, isOrgQuery: isOrgQuery)
+                let object = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
+                let searches = (object?["data"] as? [String: Any])?.values.compactMap { $0 as? [String: Any] } ?? []
+                for search in searches {
+                    for case let node as [String: Any] in search["nodes"] as? [Any] ?? [] {
+                        if let id = node["id"] as? String, requested.remove(id) != nil {
+                            nodes.append(node)
+                        }
+                    }
+                }
+            }
+            let data = (try? JSONSerialization.data(withJSONObject: ["data": ["nodes": nodes]])) ?? Data()
+            return String(decoding: data, as: UTF8.self)
         }
 
         private static func workspaceGraphQLPayload(for scenario: UITestingScenario, isOrgQuery: Bool) -> String {
@@ -453,6 +486,7 @@
             return """
                 {
                   "__typename": "PullRequest",
+                  "id": "PR_\(owner)_\(repo)_\(number)",
                   "number": \(number),
                   "title": "\(title)",
                   "url": "https://github.com/\(owner)/\(repo)/pull/\(number)",
@@ -491,6 +525,7 @@
             """
             {
               "__typename": "Issue",
+              "id": "I_\(owner)_\(repo)_\(number)",
               "number": \(number),
               "title": "\(title)",
               "url": "https://github.com/\(owner)/\(repo)/issues/\(number)",

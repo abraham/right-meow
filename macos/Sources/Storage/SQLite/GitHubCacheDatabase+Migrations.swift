@@ -233,6 +233,17 @@ extension GitHubCacheDatabase {
                         );
                     """)
         }
+        // Fetch redesign Phase 3 cutover: work searches now write `nodes`, so their per-source copies go. Notification
+        // and Copilot observations stay in `cached_source_entities`.
+        migrator.registerMigration("v8_work_searches_to_nodes") { db in
+            try db.execute(
+                sql: """
+                        DELETE FROM cached_source_entities
+                        WHERE source_kind IN (
+                            'authored_pr', 'assigned_pr', 'review_requested', 'assigned_issue', 'mention', 'owned_repo'
+                        );
+                    """)
+        }
         return migrator
     }
 }

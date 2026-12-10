@@ -28,11 +28,11 @@ package enum WorkField: String, CaseIterable, Sendable {
     case author
     case labels
     case latestActivity
-    case reviewDecision
     case reviewRequests
     case diffStats
     case issueType
     // Volatile
+    case reviewDecision
     case checks
     case checkSuites
     case mergeable
@@ -48,9 +48,11 @@ package enum WorkField: String, CaseIterable, Sendable {
         switch self {
         case .typeName, .nodeID, .number, .state, .isDraft, .updatedAt, .repository:
             .identity
-        case .title, .url, .author, .labels, .latestActivity, .reviewDecision, .reviewRequests, .diffStats, .issueType:
+        case .title, .url, .author, .labels, .latestActivity, .reviewRequests, .diffStats, .issueType:
             .content
-        case .checks, .checkSuites, .mergeable, .mergeStateStatus, .reviewThreads, .blockers:
+        // `reviewDecision` decides ready-to-merge candidacy with the CI and mergeability fields, and approvals
+        // aren't confirmed to advance `updatedAt`, so it refreshes with them.
+        case .reviewDecision, .checks, .checkSuites, .mergeable, .mergeStateStatus, .reviewThreads, .blockers:
             .volatile
         case .viewerPermission, .projectStatus, .parentChain:
             .slowMetadata
@@ -67,6 +69,22 @@ package enum WorkField: String, CaseIterable, Sendable {
             [.pullRequest]
         case .issueType, .blockers, .parentChain:
             [.issue]
+        }
+    }
+
+    /// Seed per-node cost in a `nodes(ids:)` batch, from Phase 0 measurements in a large org (github-api.md §5.4).
+    /// The hydrator replaces these with observed costs per profile.
+    var estimatedCostMs: Double {
+        switch self {
+        case .typeName, .nodeID, .number, .state, .isDraft, .updatedAt, .repository: 2
+        case .title, .url, .issueType, .blockers, .viewerPermission: 4
+        case .author, .labels, .projectStatus: 8
+        case .diffStats, .parentChain: 15
+        case .mergeable, .reviewThreads, .reviewRequests, .checkSuites: 25
+        case .checks: 40
+        case .latestActivity: 70
+        case .reviewDecision: 100
+        case .mergeStateStatus: 450
         }
     }
 
@@ -148,7 +166,7 @@ package enum WorkField: String, CaseIterable, Sendable {
 }
 
 /// The fields one request needs, per node kind.
-package struct WorkFieldProfile: Equatable, Sendable {
+package struct WorkFieldProfile: Hashable, Sendable {
     package let pullRequest: Set<WorkField>
     package let issue: Set<WorkField>
 
@@ -198,6 +216,40 @@ package struct WorkFieldProfile: Equatable, Sendable {
                 pullRequest: pullRequestBase.union(pullRequestOwnerHealth).union(projects),
                 issue: issueBase.union(projects)
             )
+        }
+    }
+
+    /// Discovery search for one slice: identity only, plus `reviewRequests` for review requests so membership can
+    /// tell a direct request from a team request.
+    package static func discovery(_ slice: WorkSearchSlice) -> Self {
+        let reviewRequests: Set<WorkField> = slice == .reviewRequested ? [.reviewRequests] : []
+        switch slice {
+        case .authoredPR, .assignedPR, .reviewRequested:
+            return Self(pullRequest: identity.union(reviewRequests))
+        case .assignedIssue:
+            return Self(issue: identity)
+        case .mention, .ownedRepo:
+            return Self(pullRequest: identity, issue: identity)
+        }
+    }
+
+    /// Hydration of one node: identity plus, for each requested tier, the union of what its slices' searches read.
+    /// `reviewRequests` is left to discovery (it only decides membership sources) and `mergeStateStatus` to the
+    /// ready-to-merge follow-up.
+    package static func hydration(
+        kind: WorkNodeKind,
+        slices: Set<WorkSearchSlice>,
+        tiers: Set<FieldTier>,
+        includeProjectStatus: Bool
+    ) -> Self {
+        var fields = identity
+        for slice in slices {
+            let searched = search(slice, includeProjectStatus: includeProjectStatus).fields(for: kind)
+            fields.formUnion(searched.filter { tiers.contains($0.tier) && $0 != .reviewRequests })
+        }
+        switch kind {
+        case .pullRequest: return Self(pullRequest: fields)
+        case .issue: return Self(issue: fields)
         }
     }
 

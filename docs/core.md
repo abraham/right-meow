@@ -85,7 +85,10 @@ Owns workspace selection, Stale-While-Revalidate (SWR) sync orchestration, epoch
    - Launches background revalidation for `epoch`.
 2. **Concurrent Source Sync (`TaskGroup` with Isolated Error Handling):**
    - Runs three independent child tasks so a failure in one never cancels siblings:
-     1. **GraphQL Work Batch** (`fetchWorkspaceWork(scope, currentUserLogin)`): applies atomic `applySourceSync` per alias (`authoredPR`, `assignedPR`, `reviewDirect`/`reviewTeam`, `assignedIssue`, `mention`).
+     1. **GraphQL Work (discover → plan → hydrate)**, per [github-fetch-redesign.md](./github-fetch-redesign.md#3-core-model-discover--plan--hydrate--refresh):
+        - `discoverWork(scope, currentUserLogin)` runs the identity-only searches; each search that succeeded replaces its slice's memberships with `NodeCacheStore.applyDiscovery` (a failed search keeps its cached membership).
+        - `HydrationPlanner.requests(...)` diffs the discovered nodes against `nodeFetchStates`: new nodes get every tier; a node whose `updatedAt` advanced gets content + volatile; volatile and slow-metadata tiers refetch on `HydrationPolicy` TTLs; a manual refresh forces them. Requests are ordered with direct review requests and the viewer's PRs first.
+        - `hydrateWork(requests, ...)` fetches those tiers with `nodes(ids:)` batches, and each batch is written with `upsertNodes` as it lands. On a cold start (no cached items), the queue is re-ranked and published after each batch except the last, so the first card appears before hydration finishes.
      2. **Notifications** (`fetchNotifications(validator)`): respects `next_eligible_at` on background refreshes (manual `[↻]` bypasses soft TTL while still sending `If-Modified-Since`); handles `.notModified` (`304`) cleanly.
      3. **Copilot Cloud Agent Tasks** (`fetchCopilotTasks(scope, validator)`): treats `403`/`404` as an isolated non-fatal source warning in `source_sync_state`.
    - Note: `CancellationError` from a newer workspace switch exits silently without logging an error or mutating `source_sync_state`.

@@ -149,6 +149,7 @@ extension GitHubCacheDatabase {
             try? String(data: encoder.encode(CodableWorkflowMetadata(workflow)), encoding: .utf8)
         }
         try await writer.write { db in
+            try Self.updateNode(db: db, with: item, fetchedAt: fetchedAt.timeIntervalSince1970)
             let match = Self.entityMatchFilter(for: item.canonicalID)
             // Update every slice row for this PR in `scope` while preserving `sources_json`,
             // `copilot_state`, `notification_thread_id`, and `source_sync_state`.
@@ -187,6 +188,7 @@ extension GitHubCacheDatabase {
     package func applyOptimisticPatch(_ patch: CacheMutationPatch) async throws {
         assertNotMainThread()
         try await writer.write { db in
+            try Self.applyNodePatch(db: db, patch: patch)
             switch patch {
             case .markNotificationDone(let canonicalID, let scope):
                 let match = Self.entityMatchFilter(for: canonicalID)
@@ -366,9 +368,17 @@ extension GitHubCacheDatabase {
                         """,
                     arguments: StatementArguments([scope.scopeKey] + match.arguments)
                 )
-                guard let accountLogin: String = rows.first?["account_login"],
-                    let existing = Self.deduplicator.deduplicate(rows.compactMap(Self.decodeEntity)).first
-                else {
+                let existing: TaskItem
+                let accountLogin: String
+                if let legacy = Self.deduplicator.deduplicate(rows.compactMap(Self.decodeEntity)).first,
+                    let legacyLogin: String = rows.first?["account_login"]
+                {
+                    existing = legacy
+                    accountLogin = legacyLogin
+                } else if let node = try Self.loadNodeItem(db: db, canonicalID: canonicalID) {
+                    existing = node.item
+                    accountLogin = node.accountLogin
+                } else {
                     return
                 }
                 let optimisticCopilotItem = TaskItem(

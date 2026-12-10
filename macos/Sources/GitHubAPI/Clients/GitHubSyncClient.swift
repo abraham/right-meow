@@ -10,14 +10,16 @@ package import Foundation
 /// and GraphQL documents live in `GitHubGraphQLQueries`.
 package actor GitHubSyncClient: GitHubSyncProviding {
     let executor: GitHubRequestExecutor
-    private let maxGraphQLPages: Int
+    let maxGraphQLPages: Int
     /// Page cap for Personal's "everything open in my repos" search. Its pages run sequentially and those items are
     /// low-priority filler, so the most recently updated ones are enough and keep the sync quick.
-    private let maxNamespacePages: Int
+    let maxNamespacePages: Int
     let maxRESTPages: Int
     let now: @Sendable () -> Date
     /// OAuth scopes granted to the current token; project board columns are only requested with `read:project`.
     let grantedScopes: @Sendable () async -> [String]
+    /// Observed `nodes(ids:)` cost per node for each hydration profile (EWMA), so batch sizes adapt across syncs.
+    var hydrationPerNodeMs: [String: Double] = [:]
 
     package init(
         executor: GitHubRequestExecutor,
@@ -37,7 +39,7 @@ package actor GitHubSyncClient: GitHubSyncProviding {
 
     // MARK: - GraphQL Work Searches (one concurrent request per search)
 
-    private struct WorkSearch: Sendable {
+    struct WorkSearch: Sendable {
         let slice: WorkSearchSlice
         let query: String
     }
@@ -53,30 +55,7 @@ package actor GitHubSyncClient: GitHubSyncProviding {
     package func fetchWorkspaceWork(scope: WorkspaceScope, currentUserLogin: String) async throws -> WorkspaceWorkBatch
     {
         assertNotMainThread()
-        let qualifier = Self.scopeSearchQualifier(for: scope)
-        var searches = [
-            WorkSearch(
-                slice: .authoredPR,
-                query: "is:pr is:open archived:false author:@me \(qualifier) sort:updated-desc"),
-            WorkSearch(
-                slice: .assignedPR,
-                query: "is:pr is:open archived:false assignee:@me \(qualifier) sort:updated-desc"),
-            WorkSearch(
-                slice: .reviewRequested,
-                query: "is:pr is:open archived:false review-requested:@me \(qualifier) sort:updated-desc"),
-            WorkSearch(
-                slice: .assignedIssue,
-                query: "is:issue is:open archived:false assignee:@me \(qualifier) sort:updated-desc"),
-            WorkSearch(
-                slice: .mention,
-                query: "is:open archived:false mentions:@me \(qualifier) sort:updated-desc"),
-        ]
-        if case .personal = scope {
-            searches.append(
-                WorkSearch(
-                    slice: .ownedRepo,
-                    query: "is:open archived:false \(qualifier) sort:updated-desc"))
-        }
+        let searches = Self.workSearches(for: scope)
         let includeProjectStatus = GitHubAuthClient.canReadProjects(grantedScopes: await grantedScopes())
         let graphqlURL = await executor.baseURL.appendingPathComponent("graphql")
         let scopeOrganization: String? =
@@ -163,9 +142,7 @@ package actor GitHubSyncClient: GitHubSyncProviding {
         )
     }
 
-    /// Fetches up to `maxGraphQLPages` pages of one search. A page without `data` fails the search when nothing was
-    /// collected yet; a missing or `null` search, or running out of pages, returns what was collected as truncated so
-    /// the cached slice isn't pruned.
+    /// Fetches up to `maxGraphQLPages` pages of one search and maps its nodes to task items.
     private func fetchWorkSearch(
         _ search: WorkSearch,
         currentUserLogin: String,
@@ -173,26 +150,53 @@ package actor GitHubSyncClient: GitHubSyncProviding {
         includeProjectStatus: Bool,
         scopeOrganization: String?
     ) async throws -> WorkSearchResult {
-        let document = GitHubGraphQLQueries.workSearchPage(
-            slice: search.slice, includeProjectStatus: includeProjectStatus)
+        let page = try await fetchSearchNodes(
+            search,
+            document: GitHubGraphQLQueries.workSearchPage(
+                slice: search.slice, includeProjectStatus: includeProjectStatus),
+            operation: "GraphQL WorkspaceWork \(search.slice.graphQLField)",
+            graphqlURL: graphqlURL,
+            scopeOrganization: scopeOrganization
+        )
+        let resolved = try await resolveMergeStates(of: page.nodes, graphqlURL: graphqlURL)
+        return WorkSearchResult(
+            items: resolved.nodes.compactMap {
+                SyncMappers.mapWorkNode($0, slice: search.slice, currentUserLogin: currentUserLogin)
+            },
+            isTruncated: page.isTruncated,
+            partialErrors: page.errors,
+            rateLimitCost: resolved.cost.map { $0 + (page.cost ?? 0) } ?? page.cost,
+            rateLimitRemaining: resolved.remaining ?? page.remaining
+        )
+    }
+
+    struct SearchNodesPage: Sendable {
+        let nodes: [WorkNodeDTO]
+        let isTruncated: Bool
+        let errors: [GitHubAPIError]
+        let cost: Int?
+        let remaining: Int?
+    }
+
+    /// Fetches up to `maxGraphQLPages` pages of one search document. A page without `data` fails the search when
+    /// nothing was collected yet; a missing or `null` search, or running out of pages, returns what was collected as
+    /// truncated so the cached slice isn't pruned.
+    func fetchSearchNodes(
+        _ search: WorkSearch,
+        document: String,
+        operation: String,
+        graphqlURL: URL,
+        scopeOrganization: String?
+    ) async throws -> SearchNodesPage {
         var cursor: String?
         var collectedNodes: [WorkNodeDTO] = []
         var errors: [GitHubAPIError] = []
         var cost: Int?
         var remaining: Int?
 
-        func result(isTruncated: Bool) async throws -> WorkSearchResult {
-            let resolved = try await resolveMergeStates(of: collectedNodes, graphqlURL: graphqlURL)
-            let totalCost: Int? = resolved.cost.map { $0 + (cost ?? 0) } ?? cost
-            return WorkSearchResult(
-                items: resolved.nodes.compactMap {
-                    SyncMappers.mapWorkNode($0, slice: search.slice, currentUserLogin: currentUserLogin)
-                },
-                isTruncated: isTruncated,
-                partialErrors: errors,
-                rateLimitCost: totalCost,
-                rateLimitRemaining: resolved.remaining ?? remaining
-            )
+        func page(isTruncated: Bool) -> SearchNodesPage {
+            SearchNodesPage(
+                nodes: collectedNodes, isTruncated: isTruncated, errors: errors, cost: cost, remaining: remaining)
         }
 
         let pageLimit = search.slice == .ownedRepo ? min(maxNamespacePages, maxGraphQLPages) : maxGraphQLPages
@@ -205,7 +209,7 @@ package actor GitHubSyncClient: GitHubSyncProviding {
             let response = try await executor.execute(
                 method: "POST",
                 url: graphqlURL,
-                operation: "GraphQL WorkspaceWork \(search.slice.graphQLField)",
+                operation: operation,
                 body: body,
                 isIdempotentRead: true
             )
@@ -218,67 +222,84 @@ package actor GitHubSyncClient: GitHubSyncProviding {
                     message: GitHubAPIError.describeDecodingError(error)
                 )
             }
-            let responseResetAt =
-                decoded.data?.rateLimit.flatMap { SyncMappers.parseISO8601($0.resetAt) }
-                ?? GitHubRequestExecutor.parseRateLimitReset(headers: response.headers, now: now())
-            let headerSSO = GitHubRequestExecutor.headerValue("X-GitHub-SSO", in: response.headers)
-                .map(GitHubRequestExecutor.parseSSOHeader)
-            let pageErrors = SyncMappers.mapGraphQLErrors(
+            let pageErrors = await recordGraphQLErrors(
                 decoded.errors ?? [],
-                rateLimitResetAt: responseResetAt,
-                ssoOrganization: headerSSO?.organization ?? scopeOrganization,
-                ssoAuthorizationURL: headerSSO?.authorizationURL
+                rateLimit: decoded.data?.rateLimit,
+                response: response,
+                scopeOrganization: scopeOrganization
             )
             errors.append(contentsOf: pageErrors)
-            var hitRateLimit = false
-            for error in pageErrors {
-                if case .rateLimited(let resource, let resetAt, let isSecondary) = error {
-                    hitRateLimit = true
-                    await executor.recordRateLimited(
-                        resource: resource,
-                        resetAt: resetAt,
-                        isSecondary: isSecondary
-                    )
-                }
+            let hitRateLimit = pageErrors.contains {
+                if case .rateLimited = $0 { return true }
+                return false
             }
             guard let data = decoded.data else {
                 if collectedNodes.isEmpty, let firstError = pageErrors.first {
                     throw firstError
                 }
-                return try await result(isTruncated: true)
+                return page(isTruncated: true)
             }
             if let rateLimit = data.rateLimit {
                 cost = (cost ?? 0) + (rateLimit.cost ?? 0)
                 remaining = rateLimit.remaining
-                await executor.recordGraphQLRateLimit(
-                    cost: rateLimit.cost,
-                    remaining: rateLimit.remaining,
-                    resetAt: SyncMappers.parseISO8601(rateLimit.resetAt)
-                )
             }
             guard let connection = data.connection(for: search.slice) else {
-                return try await result(isTruncated: true)
+                return page(isTruncated: true)
             }
             collectedNodes.append(contentsOf: connection.nodes.compactMap { $0 })
             if hitRateLimit {
-                return try await result(isTruncated: true)
+                return page(isTruncated: true)
             }
             guard connection.pageInfo.hasNextPage, let next = connection.pageInfo.endCursor else {
-                return try await result(isTruncated: false)
+                return page(isTruncated: false)
             }
             cursor = next
         }
-        return try await result(isTruncated: true)
+        return page(isTruncated: true)
+    }
+
+    /// Maps GraphQL `errors[]` (SSO, rate limits) and records rate-limit cooldowns and the points budget.
+    func recordGraphQLErrors(
+        _ rawErrors: [GraphQLResponseErrorDTO],
+        rateLimit: GraphQLRateLimitDTO?,
+        response: HTTPResponse,
+        scopeOrganization: String?
+    ) async -> [GitHubAPIError] {
+        let responseResetAt =
+            rateLimit.flatMap { SyncMappers.parseISO8601($0.resetAt) }
+            ?? GitHubRequestExecutor.parseRateLimitReset(headers: response.headers, now: now())
+        let headerSSO = GitHubRequestExecutor.headerValue("X-GitHub-SSO", in: response.headers)
+            .map(GitHubRequestExecutor.parseSSOHeader)
+        let errors = SyncMappers.mapGraphQLErrors(
+            rawErrors,
+            rateLimitResetAt: responseResetAt,
+            ssoOrganization: headerSSO?.organization ?? scopeOrganization,
+            ssoAuthorizationURL: headerSSO?.authorizationURL
+        )
+        for error in errors {
+            if case .rateLimited(let resource, let resetAt, let isSecondary) = error {
+                await executor.recordRateLimited(resource: resource, resetAt: resetAt, isSecondary: isSecondary)
+            }
+        }
+        if let rateLimit {
+            await executor.recordGraphQLRateLimit(
+                cost: rateLimit.cost,
+                remaining: rateLimit.remaining,
+                resetAt: SyncMappers.parseISO8601(rateLimit.resetAt)
+            )
+        }
+        return errors
     }
 
     /// Fills in `mergeStateStatus` for PRs it can change the outcome for: open, non-draft, conflict-free, approved,
     /// with passing checks (the "Ready to merge" signal). Best effort: on failure those PRs stay unresolved.
-    private func resolveMergeStates(
+    func resolveMergeStates(
         of nodes: [WorkNodeDTO],
         graphqlURL: URL
-    ) async throws -> (nodes: [WorkNodeDTO], cost: Int?, remaining: Int?) {
+    ) async throws -> (nodes: [WorkNodeDTO], cost: Int?, remaining: Int?, requestCount: Int) {
         let candidateIDs = nodes.filter(Self.needsMergeState).compactMap(\.id).filter(Self.isValidNodeID)
-        guard !candidateIDs.isEmpty else { return (nodes, nil, nil) }
+        guard !candidateIDs.isEmpty else { return (nodes, nil, nil, 0) }
+        var requestCount = 0
 
         var statuses: [String: String] = [:]
         var cost: Int?
@@ -287,6 +308,7 @@ package actor GitHubSyncClient: GitHubSyncProviding {
         for start in stride(from: 0, to: candidateIDs.count, by: batchSize) {
             let ids = Array(candidateIDs[start..<min(start + batchSize, candidateIDs.count)])
             let decoded: PullRequestMergeStatesGraphQLResponseDTO
+            requestCount += 1
             do {
                 let body = try JSONEncoder().encode(
                     GraphQLRequestPayload(query: GitHubGraphQLQueries.pullRequestMergeStates(ids: ids), variables: [:]))
@@ -325,7 +347,7 @@ package actor GitHubSyncClient: GitHubSyncProviding {
             updated.mergeStateStatus = status
             return updated
         }
-        return (resolved, cost, remaining)
+        return (resolved, cost, remaining, requestCount)
     }
 
     static func needsMergeState(_ node: WorkNodeDTO) -> Bool {
@@ -338,11 +360,40 @@ package actor GitHubSyncClient: GitHubSyncProviding {
             && node.commits?.nodes.compactMap { $0 }.last?.commit?.statusCheckRollup?.state?.uppercased() == "SUCCESS"
     }
 
-    private static func isValidNodeID(_ id: String) -> Bool {
+    static func isValidNodeID(_ id: String) -> Bool {
         !id.isEmpty
             && id.unicodeScalars.allSatisfy {
                 ($0.isASCII && CharacterSet.alphanumerics.contains($0)) || $0 == "_" || $0 == "-"
             }
+    }
+
+    /// One search per slice, scoped with `user:<login>` (Personal) or `org:<org>`.
+    static func workSearches(for scope: WorkspaceScope) -> [WorkSearch] {
+        let qualifier = scopeSearchQualifier(for: scope)
+        var searches = [
+            WorkSearch(
+                slice: .authoredPR,
+                query: "is:pr is:open archived:false author:@me \(qualifier) sort:updated-desc"),
+            WorkSearch(
+                slice: .assignedPR,
+                query: "is:pr is:open archived:false assignee:@me \(qualifier) sort:updated-desc"),
+            WorkSearch(
+                slice: .reviewRequested,
+                query: "is:pr is:open archived:false review-requested:@me \(qualifier) sort:updated-desc"),
+            WorkSearch(
+                slice: .assignedIssue,
+                query: "is:issue is:open archived:false assignee:@me \(qualifier) sort:updated-desc"),
+            WorkSearch(
+                slice: .mention,
+                query: "is:open archived:false mentions:@me \(qualifier) sort:updated-desc"),
+        ]
+        if case .personal = scope {
+            searches.append(
+                WorkSearch(
+                    slice: .ownedRepo,
+                    query: "is:open archived:false \(qualifier) sort:updated-desc"))
+        }
+        return searches
     }
 
     static func scopeSearchQualifier(for scope: WorkspaceScope) -> String {

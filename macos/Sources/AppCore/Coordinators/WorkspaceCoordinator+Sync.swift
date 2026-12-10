@@ -107,7 +107,9 @@ extension WorkspaceCoordinator {
                 return await self.syncGraphQLWork(
                     scope: scope,
                     currentUserLogin: currentUserLogin,
-                    nextRetryAt: graphQLRetryAt
+                    nextRetryAt: graphQLRetryAt,
+                    capturedEpoch: capturedEpoch,
+                    trigger: trigger
                 )
             }
             for source in [Self.notificationsSource(syncClient), Self.copilotTasksSource(syncClient, scope: scope)] {
@@ -228,51 +230,80 @@ extension WorkspaceCoordinator {
         scheduleFocusedEnrichmentIfNeeded(for: updated.loadState, expectedEpoch: capturedEpoch)
     }
 
+    /// Discover → plan → hydrate (docs/github-fetch-redesign.md §3): identity-only searches update slice membership,
+    /// then only nodes that are new, changed, or past their tier TTLs are fetched with `nodes(ids:)`.
     private func syncGraphQLWork(
         scope: WorkspaceScope,
         currentUserLogin: String,
-        nextRetryAt: Date?
+        nextRetryAt: Date?,
+        capturedEpoch: UInt64,
+        trigger: SyncTrigger
     ) async -> SourceSyncOutcome {
         if let nextRetryAt, now() < nextRetryAt {
             return .skippedCooldown
         }
         do {
-            let batch = try await syncClient.fetchWorkspaceWork(scope: scope, currentUserLogin: currentUserLogin)
+            let discovery = try await syncClient.discoverWork(scope: scope, currentUserLogin: currentUserLogin)
             let timestamp = now()
-            var slices: [(slice: WorkSearchSlice, items: [TaskItem])] = [
-                (.authoredPR, batch.authoredPRs),
-                (.assignedPR, batch.assignedPRs),
-                (.reviewRequested, batch.reviewRequestedPRs),
-                (.assignedIssue, batch.assignedIssues),
-                (.mention, batch.mentionedItems),
-            ]
+            var slices: [WorkSearchSlice] = [.authoredPR, .assignedPR, .reviewRequested, .assignedIssue, .mention]
             if case .personal = scope {
-                slices.append((.ownedRepo, batch.namespaceItems))
+                slices.append(.ownedRepo)
             }
-            for entry in slices {
-                let truncated = batch.isTruncatedBySource[entry.slice] ?? false
-                try await cacheStore.applySourceSync(
+            var planned: [TaskCanonicalID: PlannedWorkNode] = [:]
+            for slice in slices {
+                // A failed search has no entry, so its cached membership is kept until it succeeds again.
+                guard let nodes = discovery.nodesBySlice[slice] else { continue }
+                try await cacheStore.applyDiscovery(
                     accountLogin: currentUserLogin,
                     scope: scope,
-                    sourceKind: Self.storageSourceKind(for: entry.slice),
-                    items: entry.items,
+                    sourceKind: Self.storageSourceKind(for: slice),
+                    members: nodes.map { NodeMembership(identity: Self.nodeIdentity($0), sources: $0.sources) },
                     syncMeta: SourceSyncMetadata(
                         status: .ok,
                         attemptedAt: timestamp,
                         succeededAt: timestamp,
                         httpStatus: 200,
                         pagesFetched: 1,
-                        isTruncated: truncated
+                        isTruncated: discovery.isTruncatedBySlice[slice] ?? false
                     )
                 )
+                for node in nodes {
+                    planned[node.canonicalID] = Self.merging(planned[node.canonicalID], node, slice: slice)
+                }
             }
+
+            let states = try await cacheStore.nodeFetchStates(canonicalIDs: Array(planned.keys))
+            let requests = HydrationPlanner.requests(
+                for: Array(planned.values),
+                states: states,
+                now: timestamp,
+                forceRefresh: trigger == .manual
+            )
+            let isColdStart: Bool =
+                if case .success(let queue, _) = state.loadState { queue.rankedTasks.isEmpty } else { true }
+            let cacheStore = self.cacheStore
+            let hydration = try await syncClient.hydrateWork(requests, currentUserLogin: currentUserLogin) {
+                [weak self] batch in
+                try? await cacheStore.upsertNodes(
+                    accountLogin: currentUserLogin,
+                    items: batch.items,
+                    nodeIDs: batch.nodeIDs,
+                    tiers: batch.tiers,
+                    at: timestamp
+                )
+                if isColdStart, batch.remainingRequestCount > 0 {
+                    await self?.publishHydrationProgress(
+                        scope: scope, currentUserLogin: currentUserLogin, capturedEpoch: capturedEpoch)
+                }
+            }
+            let partialErrors = discovery.partialErrors + hydration.partialErrors
             resetSourceFailureCount(scope: scope, sourceKind: .graphQLWork)
             try? await cacheStore.clearSourceFailure(scope: scope, sourceKind: .graphQLWork, at: timestamp)
-            let hasSSOPartial = batch.partialErrors.contains {
+            let hasSSOPartial = partialErrors.contains {
                 if case .ssoRequired = $0 { return true }
                 return false
             }
-            if let partial = batch.partialErrors.first {
+            if let partial = partialErrors.first {
                 let (status, httpCode, msg, retryAt, actionURL) = Self.describeFailure(
                     partial, sourceName: "GraphQL work", scope: scope)
                 try? await cacheStore.recordSourceFailure(
@@ -313,6 +344,63 @@ extension WorkspaceCoordinator {
     }
 
     private static let graphQLWorkEndpoint = "GraphQL WorkspaceWork"
+
+    private static func nodeIdentity(_ node: DiscoveredWorkNode) -> NodeIdentity {
+        NodeIdentity(
+            canonicalID: node.canonicalID,
+            nodeID: node.nodeID,
+            repoOwner: node.repoOwner,
+            repoName: node.repoName,
+            kind: node.kind,
+            number: node.number,
+            isOpen: node.isOpen,
+            isDraft: node.isDraft,
+            updatedAt: node.updatedAt
+        )
+    }
+
+    private static func merging(
+        _ existing: PlannedWorkNode?,
+        _ node: DiscoveredWorkNode,
+        slice: WorkSearchSlice
+    ) -> PlannedWorkNode {
+        guard let existing else { return PlannedWorkNode(node: node, slices: [slice]) }
+        let merged = DiscoveredWorkNode(
+            canonicalID: node.canonicalID,
+            nodeID: node.nodeID,
+            repoOwner: node.repoOwner,
+            repoName: node.repoName,
+            kind: node.kind,
+            number: node.number,
+            isOpen: node.isOpen,
+            isDraft: node.isDraft,
+            updatedAt: max(node.updatedAt, existing.node.updatedAt),
+            sources: node.sources.union(existing.node.sources)
+        )
+        return PlannedWorkNode(node: merged, slices: existing.slices.union([slice]))
+    }
+
+    /// Cold start only: re-rank after each hydrated batch so the first card shows before every node is fetched.
+    private func publishHydrationProgress(scope: WorkspaceScope, currentUserLogin: String, capturedEpoch: UInt64) async
+    {
+        guard capturedEpoch == epoch, !Task.isCancelled else { return }
+        let updated = await buildRankedLoadState(
+            scope: scope,
+            currentUserLogin: currentUserLogin,
+            isRefreshing: true,
+            isFromCache: false,
+            trigger: .background
+        )
+        guard capturedEpoch == epoch, !Task.isCancelled, case .success = updated.loadState else { return }
+        hasActiveCopilotSessionInScope = updated.hasActiveCopilotSession
+        state = WorkspaceCoreState(
+            activeScope: scope,
+            workspaces: state.workspaces,
+            loadState: updated.loadState,
+            focusedDetail: currentFocusedDetail(for: updated.loadState)
+        )
+        await observer(state)
+    }
 
     private static func storageSourceKind(for slice: WorkSearchSlice) -> SourceKind {
         switch slice {

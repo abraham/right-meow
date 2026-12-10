@@ -55,11 +55,23 @@ package struct NodeFetchState: Equatable, Sendable {
     /// `updatedAt` the cached content tier was fetched at; content is stale when `updatedAt` has moved past it.
     package let contentUpdatedAt: Date?
     package let fetchedAt: [FieldTier: Date]
+    /// GraphQL node ID for `nodes(ids:)` hydration (nil for rows written before discovery stored one).
+    package let nodeID: String?
+    /// Cached CI rollup is pending, so the volatile tier refreshes sooner for the viewer's own PRs.
+    package let isChecksPending: Bool
 
-    package init(updatedAt: Date, contentUpdatedAt: Date?, fetchedAt: [FieldTier: Date]) {
+    package init(
+        updatedAt: Date,
+        contentUpdatedAt: Date?,
+        fetchedAt: [FieldTier: Date],
+        nodeID: String? = nil,
+        isChecksPending: Bool = false
+    ) {
         self.updatedAt = updatedAt
         self.contentUpdatedAt = contentUpdatedAt
         self.fetchedAt = fetchedAt
+        self.nodeID = nodeID
+        self.isChecksPending = isChecksPending
     }
 
     /// Content was never fetched, or `updatedAt` advanced since it was.

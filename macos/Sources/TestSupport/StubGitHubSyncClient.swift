@@ -173,6 +173,11 @@ package actor StubGitHubSyncClient: GitHubSyncProviding {
         return WorkHydrationResult(hydratedCount: hydrated, requestCount: byTiers.count)
     }
 
+    /// Changes what GitHub returns for `item` on later hydrations (e.g. CI finishing before an Event Streams event).
+    package func setRemoteItem(_ item: TaskItem) {
+        latestWorkItems[item.canonicalID] = item
+    }
+
     package func resetHydrationRequests() {
         hydrationRequests = []
     }

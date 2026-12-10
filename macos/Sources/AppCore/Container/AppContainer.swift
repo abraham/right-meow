@@ -131,18 +131,25 @@ package actor AppContainer: AppCoreDriving {
             consecutiveSyncFailures: {
                 await workspaceCoord.consecutiveSyncFailuresCount()
             },
+            nextVolatileRefreshDate: {
+                await workspaceCoord.nextVolatileRefreshDate()
+            },
+            onVolatileRefresh: {
+                await workspaceCoord.refreshVolatile()
+            },
             sleep: sleep,
             now: now
         )
 
         self.eventStreamCoordinator = EventStreamCoordinator(
             client: eventStreamClient,
-            onPullRequestRefresh: { owner, repo, number, canonicalID in
+            onPullRequestRefresh: { owner, repo, number, canonicalID, eventTypes in
                 await workspaceCoord.refreshPullRequest(
                     owner: owner,
                     repo: repo,
                     number: number,
-                    canonicalID: canonicalID
+                    canonicalID: canonicalID,
+                    eventTypes: eventTypes
                 )
             },
             onUnauthorized: { reason in
@@ -197,6 +204,10 @@ package actor AppContainer: AppCoreDriving {
         }
         await workspaceCoordinator.setFocusPinProvider { [weak self] in
             await self?.isActionFocusPinned() ?? false
+        }
+        let streams = eventStreamCoordinator
+        await workspaceCoordinator.setStreamedTasksProvider {
+            await streams.connectedTaskIDs()
         }
         let prefs = await preferencesStore.load()
         currentState.action = .idle

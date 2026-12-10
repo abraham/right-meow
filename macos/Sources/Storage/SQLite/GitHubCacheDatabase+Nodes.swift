@@ -110,8 +110,9 @@ extension GitHubCacheDatabase: NodeCacheStore {
                 let rows = try Row.fetchAll(
                     db,
                     sql: """
-                            SELECT canonical_id, updated_at, content_updated_at, identity_fetched_at,
-                                   content_fetched_at, volatile_fetched_at, slow_metadata_fetched_at
+                            SELECT canonical_id, node_id, checks_state, updated_at, content_updated_at,
+                                   identity_fetched_at, content_fetched_at, volatile_fetched_at,
+                                   slow_metadata_fetched_at
                             FROM nodes WHERE canonical_id IN (\(placeholders))
                         """,
                     arguments: StatementArguments(batch)
@@ -133,7 +134,10 @@ extension GitHubCacheDatabase: NodeCacheStore {
                     states[TaskCanonicalID(id)] = NodeFetchState(
                         updatedAt: Date(timeIntervalSince1970: row["updated_at"]),
                         contentUpdatedAt: (row["content_updated_at"] as Double?).map(Date.init(timeIntervalSince1970:)),
-                        fetchedAt: fetchedAt
+                        fetchedAt: fetchedAt,
+                        nodeID: row["node_id"],
+                        isChecksPending: (row["checks_state"] as String?)
+                            == NodeColumnCoding.encodeChecks(.known(.pending)).state
                     )
                 }
             }

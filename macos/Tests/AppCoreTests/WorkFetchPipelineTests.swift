@@ -206,28 +206,62 @@ struct WorkFetchPipelineTests {
         #expect(queries.count <= 6, "\(operations)")
         #expect(queries.allSatisfy { $0.contains("query WorkspaceDiscovery") }, "\(operations)")
 
-        // A bumped updatedAt refetches only that node.
+        // A bumped updatedAt refetches only that node (here: renamed, and a new commit restarted CI).
         github.set(
             "PR_3", slices: ["authoredPRs"],
             json: ScriptedGitHub.pullRequest(
-                3, title: "Renamed", reviewDecision: "APPROVED", updatedAt: "2026-12-06T12:00:20Z"))
-        clock.advance(by: 30)
+                3, title: "Renamed", checks: "PENDING", reviewDecision: "APPROVED", updatedAt: "2026-12-06T12:00:20Z"))
+        clock.advance(by: 15)
         start = await transport.requests.count
         await coordinator.refresh(trigger: .background)
         await coordinator.waitForActiveSync()
         queries = await graphQLQueries(transport, from: start)
         #expect(hydratedIDs(queries) == [["PR_3"]])
-        if case .success(let queue, _) = await coordinator.currentState().loadState {
-            #expect(queue.rankedTasks.first { $0.item.number == 3 }?.item.title == "Renamed")
+        guard case .success(let renamedQueue, _) = await coordinator.currentState().loadState,
+            let focused = renamedQueue.focusedTask?.item
+        else {
+            Issue.record("Expected a focused task")
+            return
         }
+        #expect(renamedQueue.rankedTasks.first { $0.item.number == 3 }?.item.title == "Renamed")
+        let focusedNodeID = "\(focused.kind == .pullRequest ? "PR" : "I")_\(focused.number ?? 0)"
 
-        // Past the own-work volatile TTL, only the viewer's PRs and Personal-repo items refresh volatile fields.
-        clock.advance(by: 150)
+        // §7 TTLs: two minutes on, the focused card (every sync) and the viewer's PR with pending checks refresh; the
+        // other viewer PRs (10 min), review requests and mentions (15 min), and issues (10 min) stay cached.
+        clock.advance(by: 115)
         start = await transport.requests.count
         await coordinator.refresh(trigger: .background)
         await coordinator.waitForActiveSync()
         queries = await graphQLQueries(transport, from: start)
-        #expect(hydratedIDs(queries).reduce(into: Set()) { $0.formUnion($1) } == ["PR_1", "PR_3", "I_6"])
+        #expect(hydratedIDs(queries).reduce(into: Set()) { $0.formUnion($1) } == ["PR_3", focusedNodeID])
+
+        // Between full syncs the scheduler runs a volatile-only refresh: no discovery searches, same due nodes.
+        clock.advance(by: 115)
+        let due = try #require(await coordinator.nextVolatileRefreshDate())
+        #expect(due <= clock.now())
+        start = await transport.requests.count
+        await coordinator.refreshVolatile()
+        queries = await graphQLQueries(transport, from: start).filter { !$0.contains("query Focused") }
+        #expect(!queries.contains { $0.contains("query WorkspaceDiscovery") })
+        #expect(hydratedIDs(queries).reduce(into: Set()) { $0.formUnion($1) } == ["PR_3", focusedNodeID])
+
+        // An Event Streams check-suite event is one `nodes(ids:)` request for that PR's volatile fields only.
+        github.set(
+            "PR_1", slices: ["authoredPRs", "assignedPRs"],
+            json: ScriptedGitHub.pullRequest(1, title: "Not refetched"))
+        start = await transport.requests.count
+        await coordinator.refreshPullRequest(
+            owner: "abraham", repo: "right-meow", number: 1, canonicalID: TaskCanonicalID("pr:abraham/right-meow#1"),
+            eventTypes: [.pullRequestCheckSuiteStatusChanged])
+        queries = await graphQLQueries(transport, from: start).filter { !$0.contains("query Focused") }
+        #expect(queries.count == 1)
+        #expect(hydratedIDs(queries) == [["PR_1"]])
+        #expect(!(queries.first ?? "").contains("title"))
+        if case .success(let queue, _) = await coordinator.currentState().loadState {
+            let pr1 = queue.rankedTasks.first { $0.item.number == 1 }?.item
+            #expect(pr1?.prHealth?.checksState == .known(.passing))
+            #expect(pr1?.title == "PR 1")
+        }
 
         await prefs.resetToDefaults()
     }

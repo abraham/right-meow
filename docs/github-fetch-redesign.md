@@ -1,6 +1,6 @@
 # GitHub Fetch Redesign — Plan
 
-> **Status:** In progress — Phases 0–3 implemented
+> **Status:** In progress — Phases 0–4 implemented
 > **Scope:** Rewrite how `GitHubAPI` groups, fetches, caches, and refreshes GitHub data for speed and efficiency: discovery vs. hydration, field tiers, query planning, incremental sync, and the storage/scheduler changes it needs
 > **Related:** [github-data-inventory.md](./github-data-inventory.md) · [github-api.md](./github-api.md) · [storage.md](./storage.md) · [core.md](./core.md) · [prioritization-engine.md](./prioritization-engine.md)
 
@@ -163,7 +163,13 @@ T2 fields change without bumping `updatedAt` (a CI run finishing or the base bra
 
 T2 refreshes for many nodes are batched like hydration (§6). `mergeStateStatus` stays limited to ready-to-merge candidates (open, not draft, `MERGEABLE`, `APPROVED`, checks `SUCCESS`).
 
-**Interim policy (Phase 3, `HydrationPolicy`):** T2 every 2 min for the viewer's PRs (authored, assigned, Personal-repo items) and every 10 min for everything else; T3 every 30 min; manual refresh forces T2 + T3. A node whose content changed also gets T2. Phase 4 adds the focused, pending-checks, and Event Streams rules above.
+**Implemented (Phase 4)** in `HydrationPolicy` / `HydrationPlanner` (`macos/Sources/AppCore/Support`), `SyncScheduler`, and `WorkspaceCoordinator+VolatileRefresh.swift`:
+
+- **TTL precedence:** focused #1 (60 s) → PRs with a *connected* Event Stream (10 min) → issues (10 min) → the viewer's PRs (authored, assigned, Personal-repo): 2 min while cached checks are `pending`, else 10 min → review-requested and mentioned PRs (15 min). Streams are capped at 5, not 10, by `EventStreamCoordinator`. A streamed PR with pending checks uses the 10 min TTL, since `check_suite.status.changed` reports CI finishing.
+- **Tolerance:** a tier is due 10 s before its TTL, so a 60 s sync that lands a moment early still refreshes the focused PR.
+- **Between syncs:** `SyncScheduler` asks for the earliest due tier and runs a volatile-only refresh (no discovery) when it lands at least 15 s before the next full sync. Ticks are ≥ 30 s apart and skipped during backoff, cooldown, or an in-flight full sync. Tiers never fetched don't schedule ticks; the next full sync retries them.
+- **Event Streams:** the 1 s debounce coalesces event types, and the PR re-hydrates only `.volatile` in one `nodes(ids:)` request, plus `.content` for `head.changed`. Every hydration also selects identity fields, so `state.changed` (closed/merged) needs nothing more, and a bumped `updatedAt` marks content stale for the next sync. PRs not in the latest discovery (e.g. notification-only) keep the full `SinglePullRequestRefresh`. A ready-to-merge candidate still adds the `PullRequestMergeStates` follow-up.
+- A node whose content changed also gets T2, and manual refresh forces T2 + T3 (unchanged from Phase 3).
 
 ---
 
@@ -218,7 +224,7 @@ Today `cached_source_entities` stores a **full copy of each item per `(scope_key
 | **1. Field model** ✅ | `FieldTier`, `WorkField`, and `WorkFieldProfile` (`WorkFields.swift`); generated documents for work searches, `nodes(ids:)` batches, and the single-PR refresh; DTO cleanup; cheaper selections (§4.2). Work searches use per-slice profiles now. | Done: `WorkFieldsTests` cover each slice's document, the `read:project` gate, and that every field is fetched; every generated document validated live against a large org and decoded by the app's mappers |
 | **2. Storage** ✅ | `nodes`, `node_memberships`, `node_ancestors` (migration `v7_normalized_nodes`); `NodeCacheStore` with tier-scoped writes and fetch state; snapshot reads merge nodes with notification/Copilot observations. Work-search rows leave `cached_source_entities` at the Phase 3 cutover (§8). | Done: `NodeCacheTests` cover atomic membership replacement, ghost pruning, truncation preservation, tier-scoped writes and stale-content detection, parent chains, and dedup with notifications/Copilot; migration verified on a copy of a real cache |
 | **3. Discovery + hydration** ✅ | T0 discovery, planner, batched fetcher with cost model, adaptive sizing, split-on-timeout, concurrency cap, progressive publish; cutover to the node cache (§5–§8 list deviations) | Done: `WorkFetchPipelineTests` rank the legacy search path and discover + hydrate identically, show a steady-state sync is discovery only (≤ 6 requests), and that changed or TTL-expired nodes alone re-hydrate; `WorkHydrationTests` and `HydrationPlannerTests` cover discovery mapping, split-on-timeout, TTLs, and priority. The old search path stays (golden reference) until Phase 7 |
-| **4. Volatile refresh** | T2/T3 TTL scheduler in `SyncScheduler`; Event Streams invalidation of T2 | Tests with `TestClock` for each TTL; event → single T2 refresh |
+| **4. Volatile refresh** ✅ | T2/T3 TTL policy (§7) in `HydrationPlanner`; volatile-only ticks in `SyncScheduler`; Event Streams events re-hydrate only the tiers they change | Done: `HydrationPlannerTests` check each TTL just before and at its due time, slow metadata, manual refresh, and the next due date; `schedulerVolatileRefreshTicks` uses `TestClock` to show volatile ticks run between full syncs without delaying them; `WorkFetchPipelineTests` shows pending-checks and focused TTLs, a volatile-only refresh with no discovery, and a check-suite event as exactly one `nodes(ids:)` request with no content fields |
 | **5. Focused consolidation** | `FocusedPullRequest` / `FocusedIssue` GraphQL queries replace 4 requests | Focused card renders identical detail from one request |
 | **6. Cross-workspace discovery** *(optional)* | Unscoped viewer searches partitioned by owner; per-org SSO fallback | Workspace switch renders from cache with 0 discovery requests |
 | **7. Cutover** | Remove old search fragment path, update [github-api.md](./github-api.md), [storage.md](./storage.md), [core.md](./core.md), [github-data-inventory.md](./github-data-inventory.md) | Budgets in §2 met against a large org with the bench script |
@@ -230,5 +236,5 @@ Phases 1–2 can proceed in parallel; 3 depends on both; 4 and 5 depend on 3; 6 
 ## 12. Decisions Needed
 
 1. **Cross-workspace discovery (Phase 6):** worth the SSO edge cases for instant workspace switching?
-2. **CI freshness:** is up to 10 minutes of staleness acceptable for non-focused PRs without an Event Stream, or should the pending-checks TTL apply more broadly?
+2. **CI freshness:** is up to 10 minutes of staleness acceptable for non-focused PRs without an Event Stream, or should the pending-checks TTL apply more broadly? Phase 4 implements the table as written (2 min only for the viewer's PRs with pending checks).
 3. **Progressive rendering:** should the queue re-rank as each hydration batch lands (faster first card, possible reordering), or publish once per sync? Phase 3 re-ranks per batch only on a cold start.

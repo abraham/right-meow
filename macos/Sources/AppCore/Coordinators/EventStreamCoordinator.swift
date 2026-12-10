@@ -12,8 +12,12 @@ package actor EventStreamCoordinator {
     package typealias SleepFunction = @Sendable (TimeInterval) async throws -> Void
     package typealias NowFunction = @Sendable () -> Date
     package typealias Observer = @Sendable (EventStreamsCoreState) async -> Void
+    /// `eventTypes` are every event coalesced into this refresh by the debounce.
     package typealias RefreshPullRequestHandler =
-        @Sendable (_ owner: String, _ repo: String, _ number: Int, _ canonicalID: TaskCanonicalID) async -> Void
+        @Sendable (
+            _ owner: String, _ repo: String, _ number: Int, _ canonicalID: TaskCanonicalID,
+            _ eventTypes: Set<GitHubEventType>
+        ) async -> Void
 
     package static let defaultMaxConcurrentStreams = 5
     package static let defaultMaxCachedSubscriptions = 10
@@ -73,6 +77,7 @@ package actor EventStreamCoordinator {
     var activeStreams: [TaskCanonicalID: ActiveStreamEntry] = [:]
     var cachedSubscriptions: [TaskCanonicalID: CachedSubscription] = [:]
     var debounceTasks: [TaskCanonicalID: Task<Void, Never>] = [:]
+    var pendingEventTypes: [TaskCanonicalID: Set<GitHubEventType>] = [:]
     var probeTask: Task<Void, Never>?
     var cleanupTasks: [UUID: Task<Void, Never>] = [:]
     var nextGeneration: UInt64 = 0
@@ -110,6 +115,12 @@ package actor EventStreamCoordinator {
 
     package func setObserver(_ observer: @escaping Observer) {
         self.observer = observer
+    }
+
+    /// PRs whose stream is connected, so their events (not polling) keep volatile fields fresh.
+    package func connectedTaskIDs() -> Set<TaskCanonicalID> {
+        assertNotMainThread()
+        return Set(activeStreams.filter { $0.value.state.connectionState.isConnected }.keys)
     }
 
     package func currentState() -> EventStreamsCoreState {
@@ -433,6 +444,7 @@ package actor EventStreamCoordinator {
             debounce.cancel()
         }
         debounceTasks.removeAll()
+        pendingEventTypes.removeAll()
         for entry in entries where entry.generation != excludingGeneration {
             await entry.task.value
         }

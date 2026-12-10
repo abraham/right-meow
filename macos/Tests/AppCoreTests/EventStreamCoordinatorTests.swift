@@ -66,7 +66,7 @@ struct EventStreamCoordinatorTests {
         let recorder = ActivityRecorder()
         let coordinator = EventStreamCoordinator(
             client: client,
-            onPullRequestRefresh: { _, _, _, _ in },
+            onPullRequestRefresh: { _, _, _, _, _ in },
             onActivityEntry: { entry in await recorder.append(entry) },
             sleep: { _ in }
         )
@@ -113,7 +113,7 @@ struct EventStreamCoordinatorTests {
             maxConcurrentStreams: 5,
             idleTimeoutSeconds: 60,
             eventDebounceSeconds: 0.05,
-            onPullRequestRefresh: { owner, repo, number, id in
+            onPullRequestRefresh: { owner, repo, number, id, _ in
                 await refreshes.record(owner: owner, repo: repo, number: number, id: id)
             },
             sleep: { seconds in try await Task.sleep(for: .seconds(seconds)) },
@@ -200,7 +200,7 @@ struct EventStreamCoordinatorTests {
             maxConcurrentStreams: 2,
             maxCachedSubscriptions: 3,
             idleTimeoutSeconds: 60,
-            onPullRequestRefresh: { _, _, _, _ in },
+            onPullRequestRefresh: { _, _, _, _, _ in },
             sleep: { seconds in try await Task.sleep(for: .seconds(seconds)) },
             now: { clock.now() },
             jitterFactor: { 0 }
@@ -289,7 +289,7 @@ struct EventStreamCoordinatorTests {
             maxConcurrentStreams: 1,
             idleTimeoutSeconds: 0.03,
             eventDebounceSeconds: 0.01,
-            onPullRequestRefresh: { owner, repo, number, id in
+            onPullRequestRefresh: { owner, repo, number, id, _ in
                 await refreshes.record(owner: owner, repo: repo, number: number, id: id)
             },
             sleep: { seconds in
@@ -334,7 +334,7 @@ struct EventStreamCoordinatorTests {
             client: client,
             maxConcurrentStreams: 2,
             idleTimeoutSeconds: 60,
-            onPullRequestRefresh: { _, _, _, _ in },
+            onPullRequestRefresh: { _, _, _, _, _ in },
             onUnauthorized: { _ in await unauthorizedCount.increment() },
             sleep: { seconds in try await Task.sleep(for: .seconds(seconds)) },
             jitterFactor: { 0 }
@@ -433,11 +433,17 @@ struct EventStreamCoordinatorTests {
         await coordinator.selectWorkspace(scope, currentUserLogin: "abraham")
         await coordinator.waitForActiveSync()
 
-        // While pinned on PR #1, refreshing PR #2 updates its cached health/title without yanking focus.
+        // While pinned on PR #1, a new-commit event on PR #2 re-hydrates its content and volatile tiers (one node,
+        // no full single-PR refetch) without yanking focus.
+        await syncClient.setRemoteItem(pr2NowFailing)
+        await syncClient.resetHydrationRequests()
         await coordinator.refreshPullRequest(
-            owner: "abraham", repo: "right-meow", number: 2, canonicalID: pr2.canonicalID
+            owner: "abraham", repo: "right-meow", number: 2, canonicalID: pr2.canonicalID,
+            eventTypes: [.pullRequestHeadChanged, .pullRequestCheckSuiteStatusChanged]
         )
-        #expect(await syncClient.singlePullRequestCallCount == 1)
+        #expect(await syncClient.singlePullRequestCallCount == 0)
+        #expect(await syncClient.hydrationRequests.map(\.canonicalID) == [pr2.canonicalID])
+        #expect(await syncClient.hydrationRequests.first?.tiers == [.content, .volatile])
         if case .success(let queue, _) = await coordinator.currentState().loadState {
             #expect(queue.focusedTask?.id == pr1.canonicalID)
             let updatedPR2 = try #require(queue.rankedTasks.first { $0.id == pr2.canonicalID })
@@ -448,16 +454,27 @@ struct EventStreamCoordinatorTests {
             Issue.record("Expected .success queue after refreshPullRequest")
         }
 
-        // Once unpinned, a subsequent live refresh promotes critical PR #2 to #1.
+        // Once unpinned, a check-suite event (volatile tier only) promotes critical PR #2 to #1.
         await pinState.setPinned(false)
+        await syncClient.resetHydrationRequests()
         await coordinator.refreshPullRequest(
-            owner: "abraham", repo: "right-meow", number: 2, canonicalID: pr2.canonicalID
+            owner: "abraham", repo: "right-meow", number: 2, canonicalID: pr2.canonicalID,
+            eventTypes: [.pullRequestCheckSuiteStatusChanged]
         )
+        #expect(await syncClient.hydrationRequests.first?.tiers == [.volatile])
         if case .success(let queue, _) = await coordinator.currentState().loadState {
             #expect(queue.focusedTask?.id == pr2.canonicalID)
         } else {
             Issue.record("Expected .success queue after unpinned refreshPullRequest")
         }
+
+        // A PR the latest discovery didn't find (e.g. notification-only) has no node ID: full single-PR refetch.
+        await coordinator.refreshPullRequest(
+            owner: "abraham", repo: "right-meow", number: 3,
+            canonicalID: TaskCanonicalID("pr:abraham/right-meow#3"),
+            eventTypes: [.pullRequestCheckSuiteStatusChanged]
+        )
+        #expect(await syncClient.singlePullRequestCallCount == 1)
     }
 
     @Test("Sleep pauses streams, background wake does not resume, and active wake recycles surviving sockets")
@@ -472,7 +489,7 @@ struct EventStreamCoordinatorTests {
         let coordinator = EventStreamCoordinator(
             client: client,
             idleTimeoutSeconds: 60,
-            onPullRequestRefresh: { _, _, _, _ in },
+            onPullRequestRefresh: { _, _, _, _, _ in },
             sleep: { seconds in try await Task.sleep(for: .seconds(seconds)) },
             jitterFactor: { 0 }
         )
@@ -665,7 +682,7 @@ struct EventStreamCoordinatorTests {
         let coordinator = EventStreamCoordinator(
             client: client,
             idleTimeoutSeconds: 60,
-            onPullRequestRefresh: { _, _, _, _ in },
+            onPullRequestRefresh: { _, _, _, _, _ in },
             sleep: { seconds in try await Task.sleep(for: .seconds(seconds)) },
             jitterFactor: { 0 }
         )
@@ -750,7 +767,7 @@ struct EventStreamCoordinatorTests {
             client: client,
             idleTimeoutSeconds: 60,
             eventDebounceSeconds: 0,
-            onPullRequestRefresh: { _, _, _, _ in },
+            onPullRequestRefresh: { _, _, _, _, _ in },
             sleep: { seconds in
                 if seconds < 50 {
                     await sleepRecorder.record(seconds)
@@ -821,7 +838,7 @@ struct EventStreamCoordinatorTests {
             client: client,
             idleTimeoutSeconds: 60,
             eventDebounceSeconds: 0.5,
-            onPullRequestRefresh: { _, _, _, _ in },
+            onPullRequestRefresh: { _, _, _, _, _ in },
             sleep: { seconds in
                 // Record reconnect backoff delays (>= 1s, < 50s); compress them for fast test execution.
                 if seconds >= 1 && seconds < 50 {
@@ -861,7 +878,7 @@ struct EventStreamCoordinatorTests {
         let coordinator = EventStreamCoordinator(
             client: client,
             idleTimeoutSeconds: 45,
-            onPullRequestRefresh: { _, _, _, _ in },
+            onPullRequestRefresh: { _, _, _, _, _ in },
             sleep: { seconds in try await watchdogSleep.sleep(seconds: seconds) },
             jitterFactor: { 0 }
         )

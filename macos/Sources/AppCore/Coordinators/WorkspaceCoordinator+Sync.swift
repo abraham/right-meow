@@ -19,14 +19,17 @@ extension WorkspaceCoordinator {
         case failed(GitHubAPIError)
     }
 
-    /// Targeted single-PR refresh triggered by a live Event Streams notification.
+    /// Targeted single-PR refresh triggered by a live Event Streams notification (coalesced `eventTypes`).
+    /// A discovered PR re-hydrates only the tiers those events can change (§7: one `nodes(ids:)` request); a PR the
+    /// latest discovery didn't find (e.g. notification-only) falls back to a full single-PR refetch.
     /// Does not bump `epoch` (so an in-flight full workspace sync is undisturbed), honors `isFocusPinned`
     /// and passive hysteresis, and refreshes focused-#1 enrichment if the focused PR changed.
     package func refreshPullRequest(
         owner: String,
         repo: String,
         number: Int,
-        canonicalID: TaskCanonicalID
+        canonicalID: TaskCanonicalID,
+        eventTypes: Set<GitHubEventType> = []
     ) async {
         assertNotMainThread()
         guard let scope = state.activeScope,
@@ -34,6 +37,21 @@ extension WorkspaceCoordinator {
             scope.matches(repoOwner: owner)
         else { return }
         let capturedEpoch = epoch
+
+        if plannedWorkScope == scope, let planned = plannedWorkNodes[canonicalID] {
+            let request = WorkHydrationRequest(
+                canonicalID: canonicalID,
+                nodeID: planned.node.nodeID,
+                kind: planned.node.kind,
+                slices: planned.slices,
+                tiers: Self.hydrationTiers(for: eventTypes)
+            )
+            guard await hydrateNodes([request], currentUserLogin: login, at: now()),
+                capturedEpoch == epoch, !Task.isCancelled
+            else { return }
+            await publishRefreshedQueue(scope: scope, currentUserLogin: login, capturedEpoch: capturedEpoch)
+            return
+        }
 
         let refreshedPR: TaskItem?
         do {
@@ -61,7 +79,12 @@ extension WorkspaceCoordinator {
         } catch {
             return
         }
+        await publishRefreshedQueue(scope: scope, currentUserLogin: login, capturedEpoch: capturedEpoch)
+    }
 
+    /// Re-ranks from cache after a targeted refresh, keeping the current refreshing indicator.
+    func publishRefreshedQueue(scope: WorkspaceScope, currentUserLogin login: String, capturedEpoch: UInt64) async {
+        guard capturedEpoch == epoch, !Task.isCancelled else { return }
         let existingRefreshing: Bool =
             if case .success(_, let meta) = state.loadState {
                 meta.isRefreshing
@@ -96,6 +119,12 @@ extension WorkspaceCoordinator {
         trigger: SyncTrigger
     ) async {
         assertNotMainThread()
+        syncInFlightEpoch = capturedEpoch
+        defer {
+            if syncInFlightEpoch == capturedEpoch {
+                syncInFlightEpoch = nil
+            }
+        }
 
         let nextRetryDates: [SourceKind: Date] =
             trigger == .manual ? [:] : ((try? await cacheStore.sourceNextRetryDates(scope: scope)) ?? [:])
@@ -272,11 +301,17 @@ extension WorkspaceCoordinator {
                 }
             }
 
+            if capturedEpoch == epoch {
+                plannedWorkNodes = planned
+                plannedWorkScope = scope
+            }
             let states = try await cacheStore.nodeFetchStates(canonicalIDs: Array(planned.keys))
             let requests = HydrationPlanner.requests(
                 for: Array(planned.values),
                 states: states,
                 now: timestamp,
+                policy: hydrationPolicy,
+                context: await hydrationContext(),
                 forceRefresh: trigger == .manual
             )
             let isColdStart: Bool =

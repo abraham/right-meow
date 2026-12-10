@@ -499,6 +499,7 @@ extension EventStreamCoordinator {
             )
         )
         await publishStateIfChanged()
+        pendingEventTypes[target.id, default: []].insert(event.type)
         scheduleDebouncedRefresh(for: target, generation: generation)
     }
 
@@ -518,16 +519,18 @@ extension EventStreamCoordinator {
                 }
             }
             guard !Task.isCancelled else { return }
-            let stillValid = await self?.shouldDispatchDebouncedRefresh(for: target.id, generation: generation) ?? false
-            guard stillValid else { return }
-            await refreshHandler(target.repoOwner, target.repoName, target.prNumber, target.id)
+            guard
+                let eventTypes = await self?.takeDebouncedEventTypes(for: target.id, generation: generation)
+            else { return }
+            await refreshHandler(target.repoOwner, target.repoName, target.prNumber, target.id, eventTypes)
         }
     }
 
-    private func shouldDispatchDebouncedRefresh(for id: TaskCanonicalID, generation: UInt64) -> Bool {
-        guard canRunStreams, isCurrentGeneration(generation, for: id) else { return false }
+    /// The events coalesced for `id`, or nil when the refresh should be dropped (stream stopped or superseded).
+    private func takeDebouncedEventTypes(for id: TaskCanonicalID, generation: UInt64) -> Set<GitHubEventType>? {
+        guard canRunStreams, isCurrentGeneration(generation, for: id) else { return nil }
         debounceTasks.removeValue(forKey: id)
-        return true
+        return pendingEventTypes.removeValue(forKey: id) ?? []
     }
 
     // MARK: - State Helpers

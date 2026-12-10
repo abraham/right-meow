@@ -32,9 +32,11 @@ All REST paths are relative to `https://api.github.com`. `{o}/{r}` is `{owner}/{
 
 | Request | Client method | When | Returns |
 | :--- | :--- | :--- | :--- |
-| GraphQL `WorkspaceWorkSearch` (one per search alias) | `GitHubSyncClient.fetchWorkspaceWork` | Every workspace sync | PR + Issue work items (§3, §4) |
-| GraphQL `PullRequestMergeStates` | `GitHubSyncClient` (after each search) | Only for "Ready to merge" candidates | `mergeStateStatus` (§3) |
-| GraphQL `SinglePullRequestRefresh` | `GitHubSyncClient.fetchPullRequest` | Event Streams event for a PR | One PR, incl. `mergeStateStatus` (§3) |
+| GraphQL `WorkspaceDiscovery` (one per search alias) | `GitHubSyncClient.discoverWork` | Every workspace sync | Identity fields + slice membership ([fetch redesign §5](./github-fetch-redesign.md#5-discovery-layer)) |
+| GraphQL `WorkHydration` (`nodes(ids:)`) | `GitHubSyncClient.hydrateWork` | New/changed nodes and due tiers each sync; volatile-only scheduler ticks; Event Streams events | The fields below (§3, §4) for the tiers requested ([fetch redesign §6–§7](./github-fetch-redesign.md#6-hydration-planner--batched-fetcher)) |
+| GraphQL `WorkspaceWorkSearch` (one per search alias) | `GitHubSyncClient.fetchWorkspaceWork` | Tests only (golden reference until the redesign cutover) | PR + Issue work items with every field (§3, §4) |
+| GraphQL `PullRequestMergeStates` | `GitHubSyncClient` (after each hydration batch with PR volatile fields) | Only for "Ready to merge" candidates | `mergeStateStatus` (§3) |
+| GraphQL `SinglePullRequestRefresh` | `GitHubSyncClient.fetchPullRequest` | Event Streams event for a PR the latest discovery didn't find | One PR, incl. `mergeStateStatus` (§3) |
 | REST `GET /notifications` | `fetchNotifications` | Every sync (conditional, `304` free) | Unread notifications (§5) |
 | REST `GET /agents/tasks` | `fetchCopilotTasks` | Every sync (preview) | Copilot cloud agent sessions (§6) |
 | REST `GET /repos/{o}/{r}/pulls/{n}` | `fetchFocusedPRDetails` | Focused #1 PR | Branches, body, merge state (§7) |
@@ -235,7 +237,7 @@ Fetched only for the focused card, never for queued tasks. Drives UI, not rankin
 | Request | Used today | Domain property | Drives | Other-API equivalent |
 | :--- | :--- | :--- | :--- | :--- |
 | REST `POST/GET/DELETE /event-subscriptions` | `id`, `resource_url`, `event_types`, `created_at`, `expires_at`, `url`, `events_url` | `GitHubEventSubscription` | Subscription lifecycle (renewed within 60 s of `expires_at`, cleaned up on sign-out and LRU eviction) | Repository/org **webhooks** (require a server) |
-| SSE `GET /event-subscriptions/{id}/events` | CloudEvent `id`, `type`, `time` | Stream event | Event type (`review.submitted`, `state.changed`, `head.changed`, `merge_conflict`, `check_suite.status.changed`) → targeted `SinglePullRequestRefresh` (§3) | Webhook `pull_request`, `pull_request_review`, `check_suite` events |
+| SSE `GET /event-subscriptions/{id}/events` | CloudEvent `id`, `type`, `time` | Stream event | Event type (`review.submitted`, `state.changed`, `head.changed`, `merge_conflict`, `check_suite.status.changed`) → re-hydrates that PR's volatile fields (plus content for `head.changed`) in one `WorkHydration` request (§3) | Webhook `pull_request`, `pull_request_review`, `check_suite` events |
 | | `data.api_url`, `data.conclusion` | Event target PR, check conclusion | Which PR to refetch; Activity Log text (`check suite failure on …`) | Webhook payload `pull_request.url`, `check_suite.conclusion` |
 
 ---

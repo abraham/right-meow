@@ -1,6 +1,6 @@
 cask "right-meow" do
   version "0.1.0"
-  sha256 :no_check # Updated with release SHA-256 by scripts/render-cask.sh on tag release
+  sha256 "d27ca1eec8b6eb4740adcdc75ce6e065cf66164f9850ef03ba6c3744a7326d2d"
 
   url "https://github.com/abraham/right-meow/releases/download/v#{version}/RightMeow-#{version}-macos.zip",
       verified: "github.com/abraham/right-meow/"

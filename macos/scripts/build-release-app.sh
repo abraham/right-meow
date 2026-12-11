@@ -43,10 +43,17 @@ BUILD_DIR="$MACOS_ROOT/build"
 APP_BUNDLE="$BUILD_DIR/RightMeow.app"
 APP_CONTENTS="$APP_BUNDLE/Contents"
 APP_MACOS="$APP_CONTENTS/MacOS"
+APP_RESOURCES="$APP_CONTENTS/Resources"
+APP_ICON_SRC="$MACOS_ROOT/Sources/RightMeowApp/Resources/AppIcon.icns"
 ZIP_NAME="RightMeow-${VERSION}-macos.zip"
 ZIP_PATH="$BUILD_DIR/$ZIP_NAME"
 SHA_PATH="$ZIP_PATH.sha256"
 GITHUB_CLIENT_ID="${RIGHT_MEOW_GITHUB_CLIENT_ID:-Ov23ctLPYoMlc3t2I4pm}"
+
+if [[ ! -f "$APP_ICON_SRC" ]]; then
+  echo "error: expected app icon at $APP_ICON_SRC" >&2
+  exit 1
+fi
 
 echo "==> Building RightMeow release binary (arm64, version ${VERSION}, build ${BUILD_NUMBER})..."
 swift build -c release --arch arm64 --product RightMeow
@@ -65,9 +72,10 @@ fi
 
 echo "==> Packaging $APP_BUNDLE..."
 rm -rf "$APP_BUNDLE" "$ZIP_PATH" "$SHA_PATH"
-mkdir -p "$APP_MACOS"
+mkdir -p "$APP_MACOS" "$APP_RESOURCES"
 cp "$BIN_PATH" "$APP_MACOS/RightMeow"
 chmod +x "$APP_MACOS/RightMeow"
+cp "$APP_ICON_SRC" "$APP_RESOURCES/AppIcon.icns"
 
 cat > "$APP_CONTENTS/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -78,6 +86,8 @@ cat > "$APP_CONTENTS/Info.plist" <<PLIST
   <string>en</string>
   <key>CFBundleExecutable</key>
   <string>RightMeow</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
   <string>com.abraham.right-meow</string>
   <key>CFBundleInfoDictionaryVersion</key>

@@ -28,6 +28,27 @@ final class RightMeowAppDelegate: NSObject, NSApplicationDelegate {
     var onTerminate: (@Sendable () async -> Void)?
     private var isTerminating = false
 
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Self.applyDevelopmentDockIconIfNeeded()
+    }
+
+    /// Packaged `.app` bundles get their icon from `Info.plist` (`CFBundleIconFile`).
+    /// When launched directly via `swift run` / `make run`, load `AppIcon.icns` from the
+    /// adjacent SwiftPM resource bundle so the Dock and switcher show the app icon.
+    private static func applyDevelopmentDockIconIfNeeded() {
+        guard Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") == nil else {
+            return
+        }
+        let resourceBundleURL = Bundle.main.bundleURL.appendingPathComponent("RightMeow_RightMeowApp.bundle")
+        guard let resourceBundle = Bundle(url: resourceBundleURL),
+            let iconURL = resourceBundle.url(forResource: "AppIcon", withExtension: "icns"),
+            let icon = NSImage(contentsOf: iconURL)
+        else {
+            return
+        }
+        NSApplication.shared.applicationIconImage = icon
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !isTerminating, let onTerminate else {
             return .terminateNow

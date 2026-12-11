@@ -24,7 +24,7 @@ This document is the architectural backbone of **Right Meow**. Every subsystem h
 | **[testing.md](./testing.md)** | `Tests` & `Features` | Offline 3-tier test pyramid (`Swift Testing`, headless Cucumber `.feature` specs, lean `XCUITest` smoke) |
 | **[ci-cd.md](./ci-cd.md)** | `.github/workflows` | Least-privilege Actions, `gh-actions-lock`, `ci-required` gate, macOS `.app` packaging, Homebrew Cask distribution |
 | **[monorepo.md](./monorepo.md)** | Repository-wide | Monorepo topology (`macos/` & `website/` isolation, root `Casks/` invariant, path-aware CI, release/deploy boundaries) |
-| **[website.md](./website.md)** | `website/` | Static HTML/CSS/JS 10-slide lightning-talk website (30 s/slide pacing timer, visual mockups, a11y, GitHub Pages CI/CD) |
+| **[website.md](./website.md)** | `website/` | Astro static 13-slide lightning-talk website (23 s/slide pacing timer, visual mockups, a11y, Prettier, GitHub Pages CI/CD) |
 
 ---
 

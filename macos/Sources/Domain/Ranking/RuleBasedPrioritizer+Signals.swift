@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - Stage 4: Typed Per-Channel Signal Extractors & Shared Facts
+// MARK: - Stage 4: Typed Per-Channel Signal Extractors
 
 extension RuleBasedPrioritizer {
     struct SignalMatch {
@@ -11,79 +11,32 @@ extension RuleBasedPrioritizer {
         let category: SignalCategory
     }
 
-    /// Precomputed per-item facts shared cleanly across signal extraction, modifiers, and time dynamics.
-    struct EvaluatedFacts {
-        let item: TaskItem
-        let isUserPR: Bool
-        let isDraft: Bool
-        let hasDirectReview: Bool
-        let hasTeamReview: Bool
-        let matchedPRBlocker: Bool
-        let matchedWorkflowApproval: Bool
-        let matchedReadyToMerge: Bool
-        let matchedDraftReadyForReview: Bool
-        let isEpicSubIssue: Bool
-        let securityOrBounty: SecurityOrBountyMatch?
-
-        var isOpenNonDraftReviewRequest: Bool {
-            (hasDirectReview || hasTeamReview) && item.kind == .pullRequest && !isDraft
-        }
-    }
-
-    func extractSignals(
-        for item: TaskItem,
-        context: RankingContext,
-        policy: RankingPolicy,
-        epicHierarchy: EpicHierarchyIndex
-    ) -> (signals: [SignalMatch], facts: EvaluatedFacts) {
-        let isUserPR = isAuthoredOrAssignedPR(item, currentUserLogin: context.currentUserLogin)
-        let isDraft = item.prHealth?.isDraft ?? false
-        let hasDirectReview = item.sources.contains(.reviewRequestedDirectly)
-        let hasTeamReview = item.sources.contains {
-            if case .reviewRequestedViaTeam = $0 { return true }
-            return false
-        }
-
+    /// Matched signals ordered by resolved weight (then ID), so the first one is the primary signal.
+    func extractSignals(from facts: TaskFacts, policy: RankingPolicy) -> [SignalMatch] {
         var signals: [SignalMatch] = []
-        extractCopilotSignals(for: item, policy: policy, into: &signals)
+        func append(_ signalID: RankingSignalID, badgeText: String) {
+            guard let definition = signalID.definition else {
+                assertionFailure("Signal \(signalID.rawValue) has no definition")
+                return
+            }
+            signals.append(
+                SignalMatch(
+                    signalID: signalID,
+                    weight: Self.resolvedSignalWeight(for: signalID, policy: policy),
+                    badgeText: badgeText,
+                    severity: definition.severity,
+                    category: definition.category
+                )
+            )
+        }
 
-        let prFlags = extractPRSignals(
-            for: item,
-            isUserPR: isUserPR,
-            isDraft: isDraft,
-            policy: policy,
-            into: &signals
-        )
-
-        extractReviewSignals(
-            for: item,
-            isDraft: isDraft,
-            hasDirectReview: hasDirectReview,
-            hasTeamReview: hasTeamReview,
-            policy: policy,
-            into: &signals
-        )
-        extractMentionSignals(for: item, policy: policy, into: &signals)
-        extractOwnershipSignals(
-            for: item,
-            isDraft: isDraft,
-            matchedPRBlocker: prFlags.matchedPRBlocker,
-            matchedReadyToMerge: prFlags.matchedReadyToMerge,
-            matchedDraftReadyForReview: prFlags.matchedDraftReadyForReview,
-            policy: policy,
-            into: &signals
-        )
-        extractRepositorySignals(
-            for: item,
-            matchedPRBlocker: prFlags.matchedPRBlocker,
-            matchedReadyToMerge: prFlags.matchedReadyToMerge,
-            matchedDraftReadyForReview: prFlags.matchedDraftReadyForReview,
-            hasDirectReview: hasDirectReview,
-            hasTeamReview: hasTeamReview,
-            policy: policy,
-            into: &signals
-        )
-        extractNotificationSignals(for: item, policy: policy, into: &signals)
+        appendCopilotSignals(facts, append)
+        appendPRSignals(facts, append)
+        appendReviewSignals(facts, append)
+        appendMentionSignals(facts, append)
+        appendOwnershipSignals(facts, append)
+        appendRepositorySignals(facts, append)
+        appendNotificationSignals(facts, append)
 
         signals.sort { lhs, rhs in
             let lWeight = RankedTaskComparator.scoreKey(lhs.weight)
@@ -93,343 +46,104 @@ extension RuleBasedPrioritizer {
             }
             return lhs.signalID < rhs.signalID
         }
-
-        let facts = EvaluatedFacts(
-            item: item,
-            isUserPR: isUserPR,
-            isDraft: isDraft,
-            hasDirectReview: hasDirectReview,
-            hasTeamReview: hasTeamReview,
-            matchedPRBlocker: prFlags.matchedPRBlocker,
-            matchedWorkflowApproval: prFlags.matchedWorkflowApproval,
-            matchedReadyToMerge: prFlags.matchedReadyToMerge,
-            matchedDraftReadyForReview: prFlags.matchedDraftReadyForReview,
-            isEpicSubIssue: epicHierarchy.isSubIssueOfAssignedEpic(item),
-            securityOrBounty: Self.securityOrBountyMarker(for: item)
-        )
-        return (signals, facts)
+        return signals
     }
 
-    private struct PRSignalFlags {
-        var matchedPRBlocker = false
-        var matchedWorkflowApproval = false
-        var matchedReadyToMerge = false
-        var matchedDraftReadyForReview = false
-    }
+    private typealias AppendSignal = (_ signalID: RankingSignalID, _ badgeText: String) -> Void
 
-    private func appendSignal(
-        _ signalID: RankingSignalID,
-        badgeText: String,
-        severity: ReasonSeverity,
-        category: SignalCategory,
-        policy: RankingPolicy,
-        into signals: inout [SignalMatch]
-    ) {
-        signals.append(
-            SignalMatch(
-                signalID: signalID,
-                weight: Self.resolvedSignalWeight(for: signalID, policy: policy),
-                badgeText: badgeText,
-                severity: severity,
-                category: category
-            )
-        )
-    }
-
-    private func extractCopilotSignals(
-        for item: TaskItem,
-        policy: RankingPolicy,
-        into signals: inout [SignalMatch]
-    ) {
-        guard let copilotState = item.copilotState else { return }
-        switch copilotState {
+    private func appendCopilotSignals(_ facts: TaskFacts, _ append: AppendSignal) {
+        switch facts.item.copilotState {
         case .waitingForUser:
-            appendSignal(
-                .copilotWaitingForUser,
-                badgeText: "Copilot waiting for you",
-                severity: .critical,
-                category: .copilot,
-                policy: policy,
-                into: &signals
-            )
+            append(.copilotWaitingForUser, "Copilot waiting for you")
         case .completed:
-            appendSignal(
-                .copilotCompletedReview,
-                badgeText: "Copilot ready for review",
-                severity: .high,
-                category: .copilot,
-                policy: policy,
-                into: &signals
-            )
+            append(.copilotCompletedReview, "Copilot ready for review")
         case .failed, .timedOut:
-            appendSignal(
-                .copilotFailed,
-                badgeText: "Copilot task failed",
-                severity: .high,
-                category: .copilot,
-                policy: policy,
-                into: &signals
-            )
-        case .queued, .inProgress, .idle, .cancelled, .unknown:
+            append(.copilotFailed, "Copilot task failed")
+        case .queued, .inProgress, .idle, .cancelled, .unknown, nil:
             break
         }
     }
 
-    private func extractPRSignals(
-        for item: TaskItem,
-        isUserPR: Bool,
-        isDraft: Bool,
-        policy: RankingPolicy,
-        into signals: inout [SignalMatch]
-    ) -> PRSignalFlags {
-        var flags = PRSignalFlags()
-        guard item.kind == .pullRequest, item.isOpen, let health = item.prHealth else {
-            return flags
-        }
-
-        if health.workflowsAwaitingApprovalCount > 0 {
-            flags.matchedWorkflowApproval = true
-            flags.matchedPRBlocker = true
-            let count = health.workflowsAwaitingApprovalCount
-            let label = count == 1 ? "1 workflow awaiting approval" : "\(count) workflows awaiting approval"
-            appendSignal(
+    private func appendPRSignals(_ facts: TaskFacts, _ append: AppendSignal) {
+        guard let pr = facts.pr else { return }
+        if pr.isAwaitingWorkflowApproval {
+            let count = pr.workflowsAwaitingApproval
+            append(
                 .prWorkflowsAwaitingApproval,
-                badgeText: label,
-                severity: .critical,
-                category: .prBlocker,
-                policy: policy,
-                into: &signals
+                count == 1 ? "1 workflow awaiting approval" : "\(count) workflows awaiting approval"
             )
         }
-
-        if isUserPR {
-            if health.mergeableState == .known(.conflicting) {
-                flags.matchedPRBlocker = true
-                appendSignal(
-                    .prAuthoredMergeConflict,
-                    badgeText: "Merge conflict",
-                    severity: .critical,
-                    category: .prBlocker,
-                    policy: policy,
-                    into: &signals
-                )
-            }
-            if case .known(.failing(let count)) = health.checksState {
-                flags.matchedPRBlocker = true
-                let label = count == 1 ? "1 check failing" : "\(count) checks failing"
-                appendSignal(
-                    .prAuthoredCIFailing,
-                    badgeText: label,
-                    severity: .critical,
-                    category: .prBlocker,
-                    policy: policy,
-                    into: &signals
-                )
-            }
-            if health.reviewDecision == .known(.changesRequested) {
-                flags.matchedPRBlocker = true
-                appendSignal(
-                    .prAuthoredChangesRequested,
-                    badgeText: "Changes requested",
-                    severity: .high,
-                    category: .prBlocker,
-                    policy: policy,
-                    into: &signals
-                )
-            } else if health.hasUnresolvedReviewThreads == .known(true) {
-                flags.matchedPRBlocker = true
-                appendSignal(
-                    .prAuthoredUnresolvedThreads,
-                    badgeText: "Unresolved comments",
-                    severity: .high,
-                    category: .prBlocker,
-                    policy: policy,
-                    into: &signals
-                )
-            }
-            if !isDraft,
-                health.reviewDecision == .known(.approved),
-                health.mergeableState == .known(.clean),
-                health.checksState == .known(.passing),
-                health.hasUnresolvedReviewThreads != .known(true)
-            {
-                flags.matchedReadyToMerge = true
-                appendSignal(
-                    .prAuthoredReadyToMerge,
-                    badgeText: "Ready to merge",
-                    severity: .high,
-                    category: .prShip,
-                    policy: policy,
-                    into: &signals
-                )
-            }
+        if pr.hasMergeConflict {
+            append(.prAuthoredMergeConflict, "Merge conflict")
         }
-
-        if isDraft,
-            health.checksState == .known(.passing),
-            health.mergeableState != .known(.conflicting),
-            health.reviewDecision != .known(.changesRequested),
-            health.hasUnresolvedReviewThreads != .known(true),
-            !flags.matchedWorkflowApproval,
-            item.copilotState != .queued && item.copilotState != .inProgress,
-            isUserPR || item.copilotState != nil || item.sources.contains(.ownedRepository)
-        {
-            flags.matchedDraftReadyForReview = true
-            appendSignal(
-                .prDraftReadyForReview,
-                badgeText: "Draft CI passing",
-                severity: .high,
-                category: .prShip,
-                policy: policy,
-                into: &signals
-            )
+        if let count = pr.failingCheckCount {
+            append(.prAuthoredCIFailing, count == 1 ? "1 check failing" : "\(count) checks failing")
         }
-
-        return flags
-    }
-
-    private func extractReviewSignals(
-        for item: TaskItem,
-        isDraft: Bool,
-        hasDirectReview: Bool,
-        hasTeamReview: Bool,
-        policy: RankingPolicy,
-        into signals: inout [SignalMatch]
-    ) {
-        guard item.kind == .pullRequest, item.isOpen, !isDraft else { return }
-        if hasDirectReview {
-            appendSignal(
-                .prReviewRequestedDirect,
-                badgeText: "Review requested",
-                severity: .high,
-                category: .review,
-                policy: policy,
-                into: &signals
-            )
-        } else if hasTeamReview {
-            appendSignal(
-                .prReviewRequestedTeam,
-                badgeText: "Team review requested",
-                severity: .normal,
-                category: .review,
-                policy: policy,
-                into: &signals
-            )
+        if pr.hasChangesRequested {
+            append(.prAuthoredChangesRequested, "Changes requested")
+        }
+        if pr.hasUnresolvedThreads {
+            append(.prAuthoredUnresolvedThreads, "Unresolved comments")
+        }
+        if pr.isReadyToMerge {
+            append(.prAuthoredReadyToMerge, "Ready to merge")
+        }
+        if pr.isDraftReadyForReview {
+            append(.prDraftReadyForReview, "Draft CI passing")
         }
     }
 
-    private func extractMentionSignals(
-        for item: TaskItem,
-        policy: RankingPolicy,
-        into signals: inout [SignalMatch]
-    ) {
-        guard item.sources.contains(.directMention), !item.lastActivityByCurrentUser else { return }
-        appendSignal(
-            .mentionDirect,
-            badgeText: "Direct mention",
-            severity: .high,
-            category: .mention,
-            policy: policy,
-            into: &signals
-        )
+    private func appendReviewSignals(_ facts: TaskFacts, _ append: AppendSignal) {
+        guard facts.item.kind == .pullRequest, facts.item.isOpen, !facts.isDraft else { return }
+        switch facts.reviewRequest {
+        case .direct: append(.prReviewRequestedDirect, "Review requested")
+        case .team: append(.prReviewRequestedTeam, "Team review requested")
+        case nil: break
+        }
     }
 
-    private func extractOwnershipSignals(
-        for item: TaskItem,
-        isDraft: Bool,
-        matchedPRBlocker: Bool,
-        matchedReadyToMerge: Bool,
-        matchedDraftReadyForReview: Bool,
-        policy: RankingPolicy,
-        into signals: inout [SignalMatch]
-    ) {
+    private func appendMentionSignals(_ facts: TaskFacts, _ append: AppendSignal) {
+        guard facts.item.sources.contains(.directMention), !facts.item.lastActivityByCurrentUser else { return }
+        append(.mentionDirect, "Direct mention")
+    }
+
+    private func appendOwnershipSignals(_ facts: TaskFacts, _ append: AppendSignal) {
+        let item = facts.item
         guard item.isOpen else { return }
         if item.kind == .issue, item.sources.contains(.assignedIssue) {
-            appendSignal(
-                .issueAssigned,
-                badgeText: "Assigned to you",
-                severity: .normal,
-                category: .assigned,
-                policy: policy,
-                into: &signals
-            )
+            append(.issueAssigned, "Assigned to you")
         }
-        if item.kind == .pullRequest,
-            item.sources.contains(.assignedPR),
-            !matchedPRBlocker,
-            !matchedDraftReadyForReview
-        {
-            appendSignal(
-                .prAssignedOpen,
-                badgeText: "Assigned PR",
-                severity: .normal,
-                category: .assigned,
-                policy: policy,
-                into: &signals
-            )
-        } else if item.kind == .pullRequest,
-            !isDraft,
+        guard item.kind == .pullRequest else { return }
+        if item.sources.contains(.assignedPR), !facts.hasPRBlocker, !facts.isDraftReadyForReview {
+            append(.prAssignedOpen, "Assigned PR")
+        } else if !facts.isDraft,
             item.sources.contains(.authoredPR),
-            !matchedPRBlocker,
-            !matchedReadyToMerge,
+            !facts.hasPRBlocker,
+            !facts.isReadyToMerge,
             !item.sources.contains(.ownedRepository)
         {
-            appendSignal(
-                .prAuthoredOpen,
-                badgeText: "Authored PR",
-                severity: .info,
-                category: .prShip,
-                policy: policy,
-                into: &signals
-            )
+            append(.prAuthoredOpen, "Authored PR")
         }
     }
 
-    private func extractRepositorySignals(
-        for item: TaskItem,
-        matchedPRBlocker: Bool,
-        matchedReadyToMerge: Bool,
-        matchedDraftReadyForReview: Bool,
-        hasDirectReview: Bool,
-        hasTeamReview: Bool,
-        policy: RankingPolicy,
-        into signals: inout [SignalMatch]
-    ) {
+    private func appendRepositorySignals(_ facts: TaskFacts, _ append: AppendSignal) {
+        let item = facts.item
         guard item.isOpen, item.sources.contains(.ownedRepository) else { return }
         if item.kind == .pullRequest,
-            !matchedPRBlocker,
-            !matchedReadyToMerge,
-            !matchedDraftReadyForReview,
-            !hasDirectReview,
-            !hasTeamReview,
+            !facts.hasPRBlocker,
+            !facts.isReadyToMerge,
+            !facts.isDraftReadyForReview,
+            facts.reviewRequest == nil,
             !item.sources.contains(.assignedPR)
         {
-            appendSignal(
-                .repoOpenPR,
-                badgeText: "Open PR",
-                severity: .normal,
-                category: .repository,
-                policy: policy,
-                into: &signals
-            )
+            append(.repoOpenPR, "Open PR")
         } else if item.kind == .issue, !item.sources.contains(.assignedIssue) {
-            appendSignal(
-                .repoOpenIssue,
-                badgeText: "Open issue",
-                severity: .normal,
-                category: .repository,
-                policy: policy,
-                into: &signals
-            )
+            append(.repoOpenIssue, "Open issue")
         }
     }
 
-    private func extractNotificationSignals(
-        for item: TaskItem,
-        policy: RankingPolicy,
-        into signals: inout [SignalMatch]
-    ) {
-        let notifReasons: [NotificationReason] = item.sources.compactMap { source in
+    private func appendNotificationSignals(_ facts: TaskFacts, _ append: AppendSignal) {
+        let notifReasons: [NotificationReason] = facts.item.sources.compactMap { source in
             if case .unreadNotification(let reason) = source { return reason }
             return nil
         }
@@ -438,23 +152,9 @@ extension RuleBasedPrioritizer {
             .author, .comment, .ciActivity, .assign, .mention, .reviewRequested,
         ]
         if notifReasons.contains(where: { highValueReasons.contains($0) }) {
-            appendSignal(
-                .notifUnreadAuthorOrComment,
-                badgeText: "Unread activity",
-                severity: .normal,
-                category: .notification,
-                policy: policy,
-                into: &signals
-            )
+            append(.notifUnreadAuthorOrComment, "Unread activity")
         } else {
-            appendSignal(
-                .notifUnreadSubscribed,
-                badgeText: "Subscribed update",
-                severity: .info,
-                category: .notification,
-                policy: policy,
-                into: &signals
-            )
+            append(.notifUnreadSubscribed, "Subscribed update")
         }
     }
 }

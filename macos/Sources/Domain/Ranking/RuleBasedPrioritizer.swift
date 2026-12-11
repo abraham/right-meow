@@ -3,15 +3,12 @@ import Foundation
 /// Pure, deterministic, explainable max-primary + bounded-additive prioritization engine
 /// implementing `docs/prioritization-engine.md`.
 ///
-/// Policy weight resolution, per-channel signal extractors, and modifiers/time dynamics live in
-/// same-folder `RuleBasedPrioritizer+*.swift` extensions; deterministic tie-breaking is shared via
+/// Per-task facts, policy weight resolution, per-channel signal extractors, and modifiers/time dynamics
+/// live in same-folder `RuleBasedPrioritizer+*.swift` extensions; deterministic tie-breaking is shared via
 /// `RankedTaskComparator`.
 package struct RuleBasedPrioritizer: TaskPrioritizing {
     private static let secondaryScale: Double = 0.35
     private static let secondaryCap: Double = 35.0
-    /// Kanban labels and project columns that mean "not now", in `normalizedWorkflowTerm` form.
-    static let parkedTerms: Set<String> = ["backlog", "icebox", "someday", "later", "onhold"]
-    static let blockedTerms: Set<String> = ["blocked"]
 
     private let deduplicator: TaskDeduplicator
 
@@ -28,60 +25,19 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
 
         let deduplicated = deduplicator.deduplicate(items)
         let epicHierarchy = buildEpicHierarchy(from: deduplicated, scope: context.scope)
-        let eligible = deduplicated.filter { isEligible($0, context: context, policy: policy) }
 
         return
-            eligible
-            .map { evaluate($0, context: context, policy: policy, epicHierarchy: epicHierarchy) }
+            deduplicated
+            .map { makeFacts(for: $0, context: context, epicHierarchy: epicHierarchy) }
+            .filter { isEligible($0, context: context, policy: policy) }
+            .map { evaluate($0, context: context, policy: policy) }
             .sorted(by: RankedTaskComparator.areInIncreasingOrder)
-    }
-
-    struct EpicHierarchyIndex {
-        let assignedEpicKeys: Set<String>
-        let ancestorsByIssueKey: [String: [String]]
-
-        func isSubIssueOfAssignedEpic(_ item: TaskItem) -> Bool {
-            guard item.kind == .issue, item.isOpen, !assignedEpicKeys.isEmpty else { return false }
-            let selfKey = item.canonicalID.rawValue.lowercased()
-            var visited: Set<String> = [selfKey]
-            var queue: [String] = ancestorsByIssueKey[selfKey] ?? []
-            var index = 0
-            while index < queue.count {
-                let ancestorKey = queue[index]
-                index += 1
-                guard visited.insert(ancestorKey).inserted else { continue }
-                if assignedEpicKeys.contains(ancestorKey) {
-                    return true
-                }
-                if let higherAncestors = ancestorsByIssueKey[ancestorKey] {
-                    queue.append(contentsOf: higherAncestors)
-                }
-            }
-            return false
-        }
-    }
-
-    /// Indexes open assigned epics and issue ancestor chains within the active workspace scope
-    /// prior to snooze/skip filtering so snoozing or skipping an epic still boosts its sub-issues.
-    private func buildEpicHierarchy(from items: [TaskItem], scope: WorkspaceScope) -> EpicHierarchyIndex {
-        var assignedEpicKeys: Set<String> = []
-        var ancestorsByIssueKey: [String: [String]] = [:]
-
-        for item in items where item.kind == .issue && scope.matches(repoOwner: item.repoOwner) {
-            let key = item.canonicalID.rawValue.lowercased()
-            if item.isOpen, item.sources.contains(.assignedIssue), item.issueMetadata?.isEpic == true {
-                assignedEpicKeys.insert(key)
-            }
-            if let ancestors = item.issueMetadata?.ancestorIssueIDs, !ancestors.isEmpty {
-                ancestorsByIssueKey[key] = ancestors.map { $0.rawValue.lowercased() }
-            }
-        }
-        return EpicHierarchyIndex(assignedEpicKeys: assignedEpicKeys, ancestorsByIssueKey: ancestorsByIssueKey)
     }
 
     // MARK: - Stage 3: Eligibility Gate
 
-    private func isEligible(_ item: TaskItem, context: RankingContext, policy: RankingPolicy) -> Bool {
+    private func isEligible(_ facts: TaskFacts, context: RankingContext, policy: RankingPolicy) -> Bool {
+        let item = facts.item
         guard context.scope.matches(repoOwner: item.repoOwner) else { return false }
         guard !context.snoozedIDs.contains(item.canonicalID) else { return false }
         guard !context.skippedIDs.contains(item.canonicalID) else { return false }
@@ -101,9 +57,9 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
 
         // If draft PRs are excluded by policy, drop quiet drafts with no direct mention or active blocker.
         if !policy.includeDraftPRs,
-            item.prHealth?.isDraft == true,
+            facts.isDraft,
             !item.sources.contains(.directMention),
-            !hasActivePRBlocker(item)
+            !facts.prHealthShowsBlocker
         {
             return false
         }
@@ -113,18 +69,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
 
     // MARK: - Stage 4 & 5: Scoring Composition & Reason Selection
 
-    private func evaluate(
-        _ item: TaskItem,
-        context: RankingContext,
-        policy: RankingPolicy,
-        epicHierarchy: EpicHierarchyIndex
-    ) -> RankedTask {
-        let (signals, facts) = extractSignals(
-            for: item,
-            context: context,
-            policy: policy,
-            epicHierarchy: epicHierarchy
-        )
+    private func evaluate(_ facts: TaskFacts, context: RankingContext, policy: RankingPolicy) -> RankedTask {
+        let signals = extractSignals(from: facts, policy: policy)
 
         // Max-primary + bounded-additive secondary accumulation
         let primarySignal = signals.first
@@ -185,7 +131,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         let reasons = selectReasons(signals: signals, modifiers: modifiers)
 
         return RankedTask(
-            item: item,
+            item: facts.item,
             primarySignalID: primarySignal?.signalID,
             deterministicScore: totalScore,
             finalScore: totalScore,
@@ -242,23 +188,5 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             return [RankingReason(badgeText: "Needs attention", severity: .info, signalID: .fallbackOpen)]
         }
         return topReasons
-    }
-
-    // MARK: - Helpers
-
-    func isAuthoredOrAssignedPR(_ item: TaskItem, currentUserLogin: String) -> Bool {
-        item.sources.contains(.authoredPR)
-            || item.sources.contains(.assignedPR)
-            || item.authorLogin.caseInsensitiveCompare(currentUserLogin) == .orderedSame
-    }
-
-    private func hasActivePRBlocker(_ item: TaskItem) -> Bool {
-        guard let health = item.prHealth else { return false }
-        if health.workflowsAwaitingApprovalCount > 0 { return true }
-        if health.mergeableState == .known(.conflicting) { return true }
-        if case .known(.failing) = health.checksState { return true }
-        if health.reviewDecision == .known(.changesRequested) { return true }
-        if health.hasUnresolvedReviewThreads == .known(true) { return true }
-        return false
     }
 }

@@ -77,8 +77,17 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
         return minVal...maxVal
     }
 
-    /// Canonical metadata & base weight for user-configurable deterministic signals (`nil` for system/AI signals).
+    /// Canonical metadata, base weight, and policy wiring for user-configurable deterministic signals
+    /// (`nil` for system/AI signals).
     package var definition: RankingSignalDefinition? {
+        Self.definitions[self]
+    }
+
+    private static let definitions: [Self: RankingSignalDefinition] = Dictionary(
+        uniqueKeysWithValues: allCases.compactMap { id in id.makeDefinition().map { (id, $0) } }
+    )
+
+    private func makeDefinition() -> RankingSignalDefinition? {
         switch self {
         case .copilotWaitingForUser:
             RankingSignalDefinition(
@@ -86,7 +95,11 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Copilot waiting for you",
                 detail: "Copilot cloud agent session paused for your input",
                 weight: .fixed(95),
-                group: .copilot
+                group: .copilot,
+                category: .copilot,
+                severity: .critical,
+                presetBoosts: [.shipMyPRs: 10],
+                toggle: .copilotSessions
             )
         case .copilotCompletedReview:
             RankingSignalDefinition(
@@ -94,7 +107,11 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Copilot ready for review",
                 detail: "Copilot cloud agent finished and is ready to review",
                 weight: .fixed(70),
-                group: .copilot
+                group: .copilot,
+                category: .copilot,
+                severity: .high,
+                presetBoosts: [.shipMyPRs: 10],
+                toggle: .copilotSessions
             )
         case .copilotFailed:
             RankingSignalDefinition(
@@ -102,7 +119,11 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Copilot task failed",
                 detail: "Copilot cloud agent session failed or timed out",
                 weight: .fixed(68),
-                group: .copilot
+                group: .copilot,
+                category: .copilot,
+                severity: .high,
+                presetBoosts: [.shipMyPRs: 10],
+                toggle: .copilotSessions
             )
         case .prAuthoredMergeConflict:
             RankingSignalDefinition(
@@ -110,7 +131,11 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "PR merge conflict",
                 detail: "Your open PR has merge conflicts",
                 weight: .fixed(90),
-                group: .pullRequests
+                group: .pullRequests,
+                category: .prBlocker,
+                severity: .critical,
+                presetBoosts: [.shipMyPRs: 15],
+                toggle: .prBlockers
             )
         case .prWorkflowsAwaitingApproval:
             RankingSignalDefinition(
@@ -118,7 +143,11 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Workflows awaiting approval",
                 detail: "PR commits waiting for maintainer approval to run CI",
                 weight: .fixed(88),
-                group: .pullRequests
+                group: .pullRequests,
+                category: .prBlocker,
+                severity: .critical,
+                presetBoosts: [.unblockTeam: 10, .shipMyPRs: 10],
+                toggle: .prBlockers
             )
         case .prAuthoredCIFailing:
             RankingSignalDefinition(
@@ -126,7 +155,11 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "PR failing CI checks",
                 detail: "Your open PR has one or more failing checks",
                 weight: .fixed(85),
-                group: .pullRequests
+                group: .pullRequests,
+                category: .prBlocker,
+                severity: .critical,
+                presetBoosts: [.shipMyPRs: 15],
+                toggle: .prBlockers
             )
         case .prAuthoredChangesRequested:
             RankingSignalDefinition(
@@ -134,7 +167,11 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "PR changes requested",
                 detail: "A reviewer requested changes on your open PR",
                 weight: .fixed(80),
-                group: .pullRequests
+                group: .pullRequests,
+                category: .prBlocker,
+                severity: .high,
+                presetBoosts: [.shipMyPRs: 15],
+                toggle: .prBlockers
             )
         case .prAuthoredUnresolvedThreads:
             RankingSignalDefinition(
@@ -142,7 +179,11 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "PR unresolved review comments",
                 detail: "Your open PR has unresolved review threads to address",
                 weight: .fixed(72),
-                group: .pullRequests
+                group: .pullRequests,
+                category: .prBlocker,
+                severity: .high,
+                presetBoosts: [.shipMyPRs: 15],
+                toggle: .prBlockers
             )
         case .prAuthoredReadyToMerge:
             RankingSignalDefinition(
@@ -150,7 +191,10 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "PR ready to merge",
                 detail: "Approved, clean, and passing non-draft PR",
                 weight: .fixed(62),
-                group: .pullRequests
+                group: .pullRequests,
+                category: .prShip,
+                severity: .high,
+                presetBoosts: [.shipMyPRs: 15]
             )
         case .prDraftReadyForReview:
             RankingSignalDefinition(
@@ -158,7 +202,10 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Draft PR with passing CI",
                 detail: "Draft PR whose checks pass so it can be marked ready",
                 weight: .fixed(58),
-                group: .pullRequests
+                group: .pullRequests,
+                category: .prShip,
+                severity: .high,
+                presetBoosts: [.shipMyPRs: 15]
             )
         case .prAssignedOpen:
             RankingSignalDefinition(
@@ -166,7 +213,9 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Assigned PR",
                 detail: "Open PR assigned to you with no active blockers",
                 weight: .fixed(42),
-                group: .pullRequests
+                group: .pullRequests,
+                category: .assigned,
+                presetBoosts: [.inboxTriage: 10]
             )
         case .prAuthoredOpen:
             RankingSignalDefinition(
@@ -174,7 +223,10 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Authored open PR",
                 detail: "Your open non-draft PR waiting on review with no active blockers",
                 weight: .fixed(25),
-                group: .pullRequests
+                group: .pullRequests,
+                category: .prShip,
+                severity: .info,
+                presetBoosts: [.shipMyPRs: 10]
             )
         case .prReviewRequestedDirect:
             RankingSignalDefinition(
@@ -182,7 +234,11 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Direct review requested",
                 detail: "You were directly requested to review an open PR",
                 weight: .fixed(75),
-                group: .reviewsAndMentions
+                group: .reviewsAndMentions,
+                category: .review,
+                severity: .high,
+                presetBoosts: [.unblockTeam: 15],
+                toggle: .mentionsAndReviews
             )
         case .mentionDirect:
             RankingSignalDefinition(
@@ -190,7 +246,11 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Direct @mention",
                 detail: "Someone mentioned you and is waiting on your reply",
                 weight: .fixed(65),
-                group: .reviewsAndMentions
+                group: .reviewsAndMentions,
+                category: .mention,
+                severity: .high,
+                presetBoosts: [.unblockTeam: 10],
+                toggle: .mentionsAndReviews
             )
         case .prReviewRequestedTeam:
             RankingSignalDefinition(
@@ -198,7 +258,10 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Team review requested",
                 detail: "Review requested via a team you belong to",
                 weight: .fixed(45),
-                group: .reviewsAndMentions
+                group: .reviewsAndMentions,
+                category: .review,
+                presetBoosts: [.unblockTeam: 15],
+                toggle: .mentionsAndReviews
             )
         case .issueAssigned:
             RankingSignalDefinition(
@@ -206,7 +269,9 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Assigned issue",
                 detail: "Open issue assigned to you",
                 weight: .fixed(50),
-                group: .issuesAndRepos
+                group: .issuesAndRepos,
+                category: .assigned,
+                presetBoosts: [.inboxTriage: 10]
             )
         case .repoOpenPR:
             RankingSignalDefinition(
@@ -214,7 +279,8 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Open PR in owned repo",
                 detail: "Open PR in one of your Personal repositories",
                 weight: .fixed(40),
-                group: .issuesAndRepos
+                group: .issuesAndRepos,
+                category: .repository
             )
         case .repoOpenIssue:
             RankingSignalDefinition(
@@ -222,7 +288,8 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Open issue in owned repo",
                 detail: "Unassigned open issue in one of your Personal repositories",
                 weight: .fixed(30),
-                group: .issuesAndRepos
+                group: .issuesAndRepos,
+                category: .repository
             )
         case .notifUnreadAuthorOrComment:
             RankingSignalDefinition(
@@ -230,7 +297,9 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Unread activity notification",
                 detail: "Unread comment, author, assign, mention, review, or CI update",
                 weight: .fixed(35),
-                group: .notifications
+                group: .notifications,
+                category: .notification,
+                presetBoosts: [.inboxTriage: 15]
             )
         case .notifUnreadSubscribed:
             RankingSignalDefinition(
@@ -238,7 +307,10 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Subscribed notification",
                 detail: "Unread passive thread or state-change update",
                 weight: .fixed(15),
-                group: .notifications
+                group: .notifications,
+                category: .notification,
+                severity: .info,
+                presetBoosts: [.inboxTriage: 15]
             )
         case .modSecurityOrBounty:
             RankingSignalDefinition(
@@ -246,7 +318,9 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Security or bounty",
                 detail: "Task has a security or bounty label or project column",
                 weight: .fixed(25),
-                group: .boosts
+                group: .boosts,
+                category: .modifier,
+                severity: .high
             )
         case .modSnoozeWoke:
             RankingSignalDefinition(
@@ -254,7 +328,8 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Snooze expired",
                 detail: "Task recently woke from a local snooze",
                 weight: .fixed(15),
-                group: .boosts
+                group: .boosts,
+                category: .modifier
             )
         case .modEpicSubIssue:
             RankingSignalDefinition(
@@ -262,7 +337,8 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Epic sub-issue",
                 detail: "Sub-issue under an open epic assigned to you",
                 weight: .fixed(10),
-                group: .boosts
+                group: .boosts,
+                category: .modifier
             )
         case .modSmallPRQuickWin:
             RankingSignalDefinition(
@@ -270,7 +346,8 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Small PR quick win",
                 detail: "Review request with 150 or fewer changed lines",
                 weight: .fixed(8),
-                group: .boosts
+                group: .boosts,
+                category: .modifier
             )
         case .modMultiSource:
             RankingSignalDefinition(
@@ -278,7 +355,8 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Multiple sources",
                 detail: "Task appears across two or more independent channels",
                 weight: .range(min: 6, max: 12),
-                group: .boosts
+                group: .boosts,
+                category: .modifier
             )
         case .modReviewCIFailing:
             RankingSignalDefinition(
@@ -286,7 +364,8 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Review PR has failing CI",
                 detail: "Someone else's review request whose checks are failing",
                 weight: .fixed(-15),
-                group: .dampeners
+                group: .dampeners,
+                category: .modifier
             )
         case .modBotAuthor:
             RankingSignalDefinition(
@@ -294,7 +373,8 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Bot-authored task",
                 detail: "Automated bot PR or issue (excluding Copilot tasks)",
                 weight: .fixed(-20),
-                group: .dampeners
+                group: .dampeners,
+                category: .modifier
             )
         case .modSelfLastActor:
             RankingSignalDefinition(
@@ -302,7 +382,8 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Waiting on reply",
                 detail: "You were the last person to act with no active blocker",
                 weight: .fixed(-25),
-                group: .dampeners
+                group: .dampeners,
+                category: .modifier
             )
         case .modParked:
             RankingSignalDefinition(
@@ -310,7 +391,9 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Parked (Backlog / Icebox)",
                 detail: "Task is in a Backlog, Icebox, Later, or On Hold column/label",
                 weight: .fixed(-30),
-                group: .dampeners
+                group: .dampeners,
+                category: .modifier,
+                severity: .info
             )
         case .modBlocked:
             RankingSignalDefinition(
@@ -318,7 +401,9 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Blocked task",
                 detail: "Blocked by open issues or a Blocked column/label",
                 weight: .fixed(-30),
-                group: .dampeners
+                group: .dampeners,
+                category: .modifier,
+                severity: .info
             )
         case .modDraftPR:
             RankingSignalDefinition(
@@ -326,7 +411,8 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Draft PR",
                 detail: "WIP draft PR without passing CI or workflow approvals",
                 weight: .fixed(-35),
-                group: .dampeners
+                group: .dampeners,
+                category: .modifier
             )
         case .timeAdjustment:
             RankingSignalDefinition(
@@ -334,7 +420,8 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 title: "Recency & aging",
                 detail: "Freshness boost, overdue review aging, and stale backlog decay",
                 weight: .range(min: -15, max: 18),
-                group: .time
+                group: .time,
+                category: .time
             )
         case .secondaryCapAdjustment, .fallbackOpen, .aiRefinementOnDevice, .aiRefinementRemote:
             nil
@@ -459,12 +546,44 @@ package enum RankingSignalGroup: String, CaseIterable, Equatable, Sendable {
     case time = "Time Dynamics"
 }
 
+/// Settings toggles that scale a family of signals down while turned off.
+package enum RankingToggle: Equatable, Sendable {
+    case prBlockers
+    case copilotSessions
+    case mentionsAndReviews
+
+    package func isEnabled(in policy: RankingPolicy) -> Bool {
+        switch self {
+        case .prBlockers: policy.prioritizePRBlockers
+        case .copilotSessions: policy.prioritizeCopilotSessions
+        case .mentionsAndReviews: policy.boostMentionsAndReviews
+        }
+    }
+
+    /// Weight scale applied to this toggle's signals while it's off.
+    package var disabledScale: Double {
+        switch self {
+        case .prBlockers: 0.50
+        case .copilotSessions: 0.45
+        case .mentionsAndReviews: 0.70
+        }
+    }
+}
+
 package struct RankingSignalDefinition: Identifiable, Equatable, Sendable {
     package let id: RankingSignalID
     package let title: String
     package let detail: String
     package let weight: RankingSignalWeight
     package let group: RankingSignalGroup
+    /// Category recorded on the signal's `ScoreComponent`.
+    package let category: SignalCategory
+    /// Severity of the signal's `RankingReason` badge, when it shows one.
+    package let severity: ReasonSeverity
+    /// Points added to the base weight under each preset; presets not listed add nothing.
+    package let presetBoosts: [RankingPreset: Double]
+    /// Settings toggle that scales this signal down while off.
+    package let toggle: RankingToggle?
 
     package var baseWeightLabel: String { weight.label }
 
@@ -473,13 +592,21 @@ package struct RankingSignalDefinition: Identifiable, Equatable, Sendable {
         title: String,
         detail: String,
         weight: RankingSignalWeight,
-        group: RankingSignalGroup
+        group: RankingSignalGroup,
+        category: SignalCategory,
+        severity: ReasonSeverity = .normal,
+        presetBoosts: [RankingPreset: Double] = [:],
+        toggle: RankingToggle? = nil
     ) {
         self.id = id
         self.title = title
         self.detail = detail
         self.weight = weight
         self.group = group
+        self.category = category
+        self.severity = severity
+        self.presetBoosts = presetBoosts
+        self.toggle = toggle
     }
 }
 

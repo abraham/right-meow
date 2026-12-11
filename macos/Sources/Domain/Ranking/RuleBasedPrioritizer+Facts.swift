@@ -1,17 +1,11 @@
 import Foundation
 
-// MARK: - Stage 4: Per-Task Facts Shared by Eligibility, Signals, Modifiers & Time Dynamics
+// MARK: - Stage 4: Per-Task Facts Shared by Eligibility, Rules & Time Dynamics
 
 extension RuleBasedPrioritizer {
     /// Kanban labels and project columns that mean "not now", in `normalizedWorkflowTerm` form.
     static let parkedTerms: Set<String> = ["backlog", "icebox", "someday", "later", "onhold"]
     static let blockedTerms: Set<String> = ["blocked"]
-
-    enum ReviewRequest {
-        case direct
-        /// Requested only through a team; a direct request takes precedence.
-        case team
-    }
 
     /// Blocker and ship-readiness facts for an open pull request with known health.
     struct PRFacts {
@@ -20,17 +14,9 @@ extension RuleBasedPrioritizer {
         let hasMergeConflict: Bool
         let failingCheckCount: Int?
         let hasChangesRequested: Bool
-        /// Unresolved review threads without a "changes requested" decision, which takes precedence.
         let hasUnresolvedThreads: Bool
         let isReadyToMerge: Bool
         let isDraftReadyForReview: Bool
-
-        var isAwaitingWorkflowApproval: Bool { workflowsAwaitingApproval > 0 }
-
-        var hasBlocker: Bool {
-            isAwaitingWorkflowApproval || hasMergeConflict || failingCheckCount != nil || hasChangesRequested
-                || hasUnresolvedThreads
-        }
     }
 
     struct SecurityOrBountyMatch: Equatable {
@@ -38,58 +24,47 @@ extension RuleBasedPrioritizer {
         let explanation: String
     }
 
-    /// Facts derived once per task so every stage reads the same answers.
+    /// Facts derived once per task so eligibility, every rule, and time dynamics read the same answers.
     struct TaskFacts {
         let item: TaskItem
         let isUserPR: Bool
         let isDraft: Bool
-        let reviewRequest: ReviewRequest?
+        let hasDirectReviewRequest: Bool
+        let hasTeamReviewRequest: Bool
+        let unreadNotificationReasons: [NotificationReason]
         /// `nil` unless the task is an open pull request with known health.
         let pr: PRFacts?
-        /// Whether PR health shows any blocker, whoever authored the PR. Broader than `pr?.hasBlocker`;
+        /// Whether PR health shows any blocker, whoever authored the PR. Broader than the PR blocker signals;
         /// only the draft-PR eligibility gate uses it.
         let prHealthShowsBlocker: Bool
-        /// Copilot is waiting for the user, finished, failed, or timed out.
-        let hasActionableCopilot: Bool
         let isEpicSubIssue: Bool
         let securityOrBounty: SecurityOrBountyMatch?
         let parkedMarker: String?
         let blockedMarker: String?
 
-        var hasPRBlocker: Bool { pr?.hasBlocker ?? false }
-        var isAwaitingWorkflowApproval: Bool { pr?.isAwaitingWorkflowApproval ?? false }
-        var isReadyToMerge: Bool { pr?.isReadyToMerge ?? false }
-        var isDraftReadyForReview: Bool { pr?.isDraftReadyForReview ?? false }
+        var hasReviewRequest: Bool { hasDirectReviewRequest || hasTeamReviewRequest }
 
-        var isOpenNonDraftReviewRequest: Bool {
-            reviewRequest != nil && item.kind == .pullRequest && !isDraft
-        }
+        var isOpenNonDraftPR: Bool { item.isOpen && item.kind == .pullRequest && !isDraft }
     }
 
     func makeFacts(for item: TaskItem, context: RankingContext, epicHierarchy: EpicHierarchyIndex) -> TaskFacts {
         let isUserPR = isAuthoredOrAssignedPR(item, currentUserLogin: context.currentUserLogin)
         let isDraft = item.prHealth?.isDraft ?? false
-        let reviewRequest: ReviewRequest? =
-            if item.sources.contains(.reviewRequestedDirectly) {
-                .direct
-            } else if item.sources.contains(where: {
-                if case .reviewRequestedViaTeam = $0 { return true }
-                return false
-            }) {
-                .team
-            } else {
-                nil
-            }
-        let copilotState = item.copilotState
         return TaskFacts(
             item: item,
             isUserPR: isUserPR,
             isDraft: isDraft,
-            reviewRequest: reviewRequest,
+            hasDirectReviewRequest: item.sources.contains(.reviewRequestedDirectly),
+            hasTeamReviewRequest: item.sources.contains {
+                if case .reviewRequestedViaTeam = $0 { return true }
+                return false
+            },
+            unreadNotificationReasons: item.sources.compactMap {
+                if case .unreadNotification(let reason) = $0 { return reason }
+                return nil
+            },
             pr: Self.makePRFacts(for: item, isUserPR: isUserPR, isDraft: isDraft),
             prHealthShowsBlocker: Self.prHealthShowsBlocker(item.prHealth),
-            hasActionableCopilot: copilotState == .waitingForUser || copilotState == .completed
-                || copilotState == .failed || copilotState == .timedOut,
             isEpicSubIssue: epicHierarchy.isSubIssueOfAssignedEpic(item),
             securityOrBounty: Self.securityOrBountyMarker(for: item),
             parkedMarker: Self.parkedMarker(in: item.workflow),
@@ -130,7 +105,7 @@ extension RuleBasedPrioritizer {
             hasMergeConflict: isUserPR && hasConflict,
             failingCheckCount: isUserPR ? failingCheckCount : nil,
             hasChangesRequested: isUserPR && hasChangesRequested,
-            hasUnresolvedThreads: isUserPR && !hasChangesRequested && hasUnresolvedThreads,
+            hasUnresolvedThreads: isUserPR && hasUnresolvedThreads,
             isReadyToMerge: isReadyToMerge,
             isDraftReadyForReview: isDraftReadyForReview
         )

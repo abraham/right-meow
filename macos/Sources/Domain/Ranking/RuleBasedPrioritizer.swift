@@ -3,9 +3,9 @@ import Foundation
 /// Pure, deterministic, explainable max-primary + bounded-additive prioritization engine
 /// implementing `docs/prioritization-engine.md`.
 ///
-/// Per-task facts, policy weight resolution, per-channel signal extractors, and modifiers/time dynamics
-/// live in same-folder `RuleBasedPrioritizer+*.swift` extensions; deterministic tie-breaking is shared via
-/// `RankedTaskComparator`.
+/// Each signal and modifier is a declarative `RankingRule` (`RankingRule+Signals.swift`, `RankingRule+Modifiers.swift`).
+/// Per-task facts, rule evaluation, policy weight resolution, and time dynamics live in same-folder
+/// `RuleBasedPrioritizer+*.swift` extensions; deterministic tie-breaking is shared via `RankedTaskComparator`.
 package struct RuleBasedPrioritizer: TaskPrioritizing {
     private static let secondaryScale: Double = 0.35
     private static let secondaryCap: Double = 35.0
@@ -70,7 +70,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
     // MARK: - Stage 4 & 5: Scoring Composition & Reason Selection
 
     private func evaluate(_ facts: TaskFacts, context: RankingContext, policy: RankingPolicy) -> RankedTask {
-        let signals = extractSignals(from: facts, policy: policy)
+        let matches = matchRules(facts, context: context, policy: policy)
+        let signals = matches.signals
 
         // Max-primary + bounded-additive secondary accumulation
         let primarySignal = signals.first
@@ -113,7 +114,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             )
         }
 
-        let modifiers = evaluateModifiers(facts: facts, context: context, policy: policy)
+        let modifiers = matches.modifiers
         let modifiersSum = modifiers.reduce(0) { $0 + $1.component.delta }
         components.append(contentsOf: modifiers.map(\.component))
 

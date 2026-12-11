@@ -50,10 +50,33 @@
   text-decoration: none;
 }
 
-.brand img {
+.brand-logo {
   display: block;
   width: 26px;
   height: 26px;
+  border-radius: 6px;
+}
+
+.brand-logo-dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .brand-logo-light {
+    display: none;
+  }
+
+  :root:not([data-theme='light']) .brand-logo-dark {
+    display: block;
+  }
+}
+
+:root[data-theme='dark'] .brand-logo-light {
+  display: none;
+}
+
+:root[data-theme='dark'] .brand-logo-dark {
+  display: block;
 }
 
 .topbar-meta {

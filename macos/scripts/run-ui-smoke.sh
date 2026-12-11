@@ -8,9 +8,16 @@ BUILD_DIR="$MACOS_ROOT/build"
 APP_BUNDLE="$BUILD_DIR/RightMeow.app"
 APP_CONTENTS="$APP_BUNDLE/Contents"
 APP_MACOS="$APP_CONTENTS/MacOS"
+APP_RESOURCES="$APP_CONTENTS/Resources"
+APP_ICON_SRC="$MACOS_ROOT/Sources/RightMeowApp/Resources/AppIcon.icns"
 REPORT_FILE="$BUILD_DIR/ui-smoke-report.json"
 
-mkdir -p "$APP_MACOS"
+if [[ ! -f "$APP_ICON_SRC" ]]; then
+  echo "error: expected app icon at $APP_ICON_SRC" >&2
+  exit 1
+fi
+
+mkdir -p "$APP_MACOS" "$APP_RESOURCES"
 
 echo "==> Building RightMeow executable with the UITesting trait..."
 swift build --product RightMeow --traits UITesting
@@ -24,6 +31,7 @@ fi
 echo "==> Assembling build/RightMeow.app bundle..."
 cp "$BIN_PATH" "$APP_MACOS/RightMeow"
 chmod +x "$APP_MACOS/RightMeow"
+cp "$APP_ICON_SRC" "$APP_RESOURCES/AppIcon.icns"
 
 cat > "$APP_CONTENTS/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -34,6 +42,8 @@ cat > "$APP_CONTENTS/Info.plist" <<'PLIST'
   <string>en</string>
   <key>CFBundleExecutable</key>
   <string>RightMeow</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
   <string>com.abraham.right-meow</string>
   <key>CFBundleInfoDictionaryVersion</key>

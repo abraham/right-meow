@@ -76,6 +76,9 @@ let package = Package(
                 "Domain", "GitHubAPI", "Storage", "AI", "AppCore", "UI", "AppComposition",
                 .target(name: "TestSupport", condition: .when(traits: ["UITesting"])),
             ],
+            resources: [
+                .copy("Resources/AppIcon.icns")
+            ],
             swiftSettings: strictConcurrencySettings
         ),
         .testTarget(

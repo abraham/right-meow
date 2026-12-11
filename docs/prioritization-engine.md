@@ -229,7 +229,7 @@ Before scoring, candidates must pass hard invariants:
 2. **Local Deferrals (`Storage`):**
    - Exclude items with an active snooze (`snoozedUntil > context.now`).
    - Exclude items skipped in the current session (`skippedIDs.contains(item.canonicalID)`).
-   - *Recently woken snoozes:* If `snoozedUntil <= context.now` and within the 2-hour wake window (`RankingContext.defaultSnoozeWakeWindow`), `WorkspaceCoordinator` passes expiration timestamps via `RankingContext.recentlyExpiredSnoozeDates` so the item receives a trust-preserving `mod.snooze_woke` wake bump.
+   - *Recently woken snoozes:* If `snoozedUntil <= context.now` and within the 2-hour wake window (`RankingTuning.snoozeWakeWindow`), `WorkspaceCoordinator` passes expiration timestamps via `RankingContext.recentlyExpiredSnoozeDates` so the item receives a trust-preserving `mod.snooze_woke` wake bump.
 3. **Actionability Gate (Drop Non-Actionable Items):**
    - Drop closed/merged issues and PRs **unless** they have an unread notification explicitly requiring attention (e.g., failed post-merge CI or unread direct `@mention`). When a closed item *is* surfaced via an unread notification, the Focus Card exposes `[ Reopen Issue ]` / `[ Reopen PR ]`; additionally, closing an open item triggers a brief Undo/Reopen toast ([design.md](./design.md) Screen 10) so accidental closes can be reversed immediately.
    - Drop Copilot cloud agent sessions in `.queued`, `.inProgress`, or `.cancelled` states (unless the linked PR itself has an independent user blocker, in which case the PR remains eligible without a Copilot-action signal).

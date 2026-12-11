@@ -7,13 +7,12 @@ import Foundation
 /// Per-task facts, rule evaluation, policy weight resolution, and time dynamics live in same-folder
 /// `RuleBasedPrioritizer+*.swift` extensions; deterministic tie-breaking is shared via `RankedTaskComparator`.
 package struct RuleBasedPrioritizer: TaskPrioritizing {
-    private static let secondaryScale: Double = 0.35
-    private static let secondaryCap: Double = 35.0
-
     private let deduplicator: TaskDeduplicator
+    let tuning: RankingTuning
 
-    package init(deduplicator: TaskDeduplicator = TaskDeduplicator()) {
+    package init(deduplicator: TaskDeduplicator = TaskDeduplicator(), tuning: RankingTuning = .default) {
         self.deduplicator = deduplicator
+        self.tuning = tuning
     }
 
     package func rank(
@@ -79,21 +78,21 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         var components: [ScoreComponent] = signals.enumerated().map { index, signal in
             ScoreComponent(
                 signalID: signal.signalID,
-                delta: index == 0 ? signal.weight : signal.weight * Self.secondaryScale,
+                delta: index == 0 ? signal.weight : signal.weight * tuning.secondaryScale,
                 explanation: signal.badgeText,
                 category: signal.category,
                 badgeText: signal.badgeText
             )
         }
         let rawSecondary = components.dropFirst().reduce(0) { $0 + $1.delta }
-        let boundedSecondary = min(rawSecondary, Self.secondaryCap)
+        let boundedSecondary = min(rawSecondary, tuning.secondaryCap)
         if rawSecondary - boundedSecondary > 0.001 {
             // Preserve the explainability invariant: sum(components.delta) == deterministicScore.
             components.append(
                 ScoreComponent(
                     signalID: .secondaryCapAdjustment,
                     delta: boundedSecondary - rawSecondary,
-                    explanation: "Secondary signal cap (+\(Int(Self.secondaryCap)))",
+                    explanation: "Secondary signal cap (+\(Int(tuning.secondaryCap)))",
                     category: .modifier
                 )
             )

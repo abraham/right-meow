@@ -19,9 +19,10 @@ extension RuleBasedPrioritizer {
 
     /// Runs every rule in `RankingRule.all` order, skipping rules whose declared suppressors already matched.
     func matchRules(_ facts: TaskFacts, context: RankingContext, policy: RankingPolicy) -> RuleMatches {
+        let environment = RankingRule.Environment(context: context, tuning: tuning)
         var matchedIDs: Set<RankingSignalID> = []
         func evaluate(_ rule: RankingRule) -> (RuleMatch, RankingSignalDefinition)? {
-            guard rule.suppressedBy.isDisjoint(with: matchedIDs), let match = rule.match(facts, context) else {
+            guard rule.suppressedBy.isDisjoint(with: matchedIDs), let match = rule.match(facts, environment) else {
                 return nil
             }
             guard let definition = rule.id.definition else {

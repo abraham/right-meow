@@ -72,11 +72,6 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
         return value
     }
 
-    package var weightRange: ClosedRange<Double>? {
-        guard case .range(let minVal, let maxVal) = definition?.weight else { return nil }
-        return minVal...maxVal
-    }
-
     /// Canonical metadata, base weight, and policy wiring for user-configurable deterministic signals
     /// (`nil` for system/AI signals).
     package var definition: RankingSignalDefinition? {
@@ -354,7 +349,10 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 id: self,
                 title: "Multiple sources",
                 detail: "Task appears across two or more independent channels",
-                weight: .range(min: 6, max: 12),
+                weight: .range(
+                    min: RankingTuning.default.multiSourcePointsPerExtraChannel,
+                    max: RankingTuning.default.multiSourceCap
+                ),
                 group: .boosts,
                 category: .modifier
             )
@@ -419,7 +417,10 @@ package enum RankingSignalID: String, CaseIterable, Codable, Equatable, Hashable
                 id: self,
                 title: "Recency & aging",
                 detail: "Freshness boost, overdue review aging, and stale backlog decay",
-                weight: .range(min: -15, max: 18),
+                weight: .range(
+                    min: RankingTuning.default.timeAdjustmentRange.lowerBound,
+                    max: RankingTuning.default.timeAdjustmentRange.upperBound
+                ),
                 group: .time,
                 category: .time
             )
@@ -746,14 +747,12 @@ package struct RankingPolicy: Codable, Equatable, Sendable {
 }
 
 package struct RankingContext: Equatable, Sendable {
-    package static let defaultSnoozeWakeWindow: TimeInterval = 7_200
-
     package let currentUserLogin: String
     package let scope: WorkspaceScope
     package let now: Date
     package let snoozedIDs: Set<TaskCanonicalID>
     package let skippedIDs: Set<TaskCanonicalID>
-    /// Expiration timestamps for snoozes that recently woke within `defaultSnoozeWakeWindow`.
+    /// Expiration timestamps for snoozes that recently woke within `RankingTuning.snoozeWakeWindow`.
     package let recentlyExpiredSnoozeDates: [TaskCanonicalID: Date]
 
     package init(

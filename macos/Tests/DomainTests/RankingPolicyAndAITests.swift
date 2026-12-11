@@ -427,4 +427,25 @@ struct RankingPolicyAndAITests {
         #expect(ranked.first?.reasons.contains { $0.signalID == .prAuthoredCIFailing } == false)
         #expect(ranked.first?.urgency == .criticalPR)
     }
+
+    @Test("An injected RankingTuning drives both score composition and rule evaluation")
+    func injectedTuningReachesScoringAndRules() async {
+        // Direct review (75) + direct mention (65 × 0.35 = 22.75) across two independent channels.
+        let pr = makeTask(
+            owner: "abraham", number: 1, kind: .pullRequest, sources: [.reviewRequestedDirectly, .directMention])
+        let ctx = RankingContext(currentUserLogin: "abraham", scope: .personal(ownerLogin: "abraham"), now: now)
+        var tuning = RankingTuning.default
+        tuning.secondaryCap = 10
+        tuning.multiSourcePointsPerExtraChannel = 9
+        let prioritizer = RuleBasedPrioritizer(tuning: tuning)
+
+        let ranked = await Task.detached {
+            prioritizer.rank(items: [pr], context: ctx, policy: .balanced)
+        }.value
+
+        let components = ranked.first?.components ?? []
+        let capDelta = components.first { $0.signalID == .secondaryCapAdjustment }?.delta ?? 0
+        #expect(abs(capDelta - (10 - 22.75)) < 0.001)
+        #expect(components.first { $0.signalID == .modMultiSource }?.delta == 9)
+    }
 }

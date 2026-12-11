@@ -9,15 +9,21 @@ import Foundation
 struct RankingRule: Sendable {
     typealias Facts = RuleBasedPrioritizer.TaskFacts
 
+    /// Inputs shared by every task in one ranking pass.
+    struct Environment {
+        let context: RankingContext
+        let tuning: RankingTuning
+    }
+
     let id: RankingSignalID
     /// Rules that switch this one off when they match. Each must come earlier in `RankingRule.all`.
     let suppressedBy: Set<RankingSignalID>
-    let match: @Sendable (_ facts: Facts, _ context: RankingContext) -> RuleMatch?
+    let match: @Sendable (_ facts: Facts, _ environment: Environment) -> RuleMatch?
 
     init(
         _ id: RankingSignalID,
         suppressedBy: Set<RankingSignalID> = [],
-        match: @escaping @Sendable (_ facts: Facts, _ context: RankingContext) -> RuleMatch?
+        match: @escaping @Sendable (_ facts: Facts, _ environment: Environment) -> RuleMatch?
     ) {
         self.id = id
         self.suppressedBy = suppressedBy

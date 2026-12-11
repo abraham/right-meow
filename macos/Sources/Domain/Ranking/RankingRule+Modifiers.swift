@@ -5,31 +5,33 @@ import Foundation
 extension RankingRule {
     /// Modifier rules in score-component order. They run after every signal rule, so they can be suppressed by signals.
     static let modifiers: [RankingRule] = [
-        // Cross-channel convergence: +6 per extra independent actionable channel, capped at +12.
-        RankingRule(.modMultiSource) { facts, _ in
+        // Cross-channel convergence: points per extra independent actionable channel, up to a cap.
+        RankingRule(.modMultiSource) { facts, environment in
             let channels = independentActionableChannelCount(facts.item)
-            guard channels >= 2, let range = RankingSignalID.modMultiSource.weightRange else { return nil }
+            guard channels >= 2 else { return nil }
+            let tuning = environment.tuning
             return .modifier(
                 "Multiple signals (\(channels) sources)",
-                delta: min(Double(channels - 1) * range.lowerBound, range.upperBound)
+                delta: min(Double(channels - 1) * tuning.multiSourcePointsPerExtraChannel, tuning.multiSourceCap)
             )
         },
         // Snooze expired within the wake window, so user-scheduled follow-ups actually resurface.
-        RankingRule(.modSnoozeWoke) { facts, context in
+        RankingRule(.modSnoozeWoke) { facts, environment in
+            let context = environment.context
             let item = facts.item
             guard let wokeAt = item.snoozeExpiredAt ?? context.recentlyExpiredSnoozeDates[item.canonicalID] else {
                 return nil
             }
             let elapsed = context.now.timeIntervalSince(wokeAt)
-            guard elapsed >= 0 && elapsed <= RankingContext.defaultSnoozeWakeWindow else { return nil }
+            guard elapsed >= 0 && elapsed <= environment.tuning.snoozeWakeWindow else { return nil }
             return .modifier("Snooze expired", badge: "Snooze expired")
         },
-        // Review requests with 150 or fewer changed lines are quick unblocking wins.
-        RankingRule(.modSmallPRQuickWin) { facts, _ in
+        // Review requests with small diffs are quick unblocking wins.
+        RankingRule(.modSmallPRQuickWin) { facts, environment in
             guard facts.hasReviewRequest,
                 let additions = facts.item.prHealth?.additions,
                 let deletions = facts.item.prHealth?.deletions,
-                additions + deletions <= 150
+                additions + deletions <= environment.tuning.smallPRMaxChangedLines
             else { return nil }
             return .modifier("Quick small PR review")
         },

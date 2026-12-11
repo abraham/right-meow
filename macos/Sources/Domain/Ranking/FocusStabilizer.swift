@@ -32,16 +32,15 @@ package enum FocusUrgencyTier: Int, Comparable, Equatable, Sendable {
 }
 
 /// Pure Stage 7 anti-thrash focus stabilizer: enforces hard pinning during active user input
-/// and `+12 pt` passive-refresh hysteresis unless a contender enters a higher critical urgency tier.
+/// and `RankingTuning.passiveSwitchHysteresis` (+12 pts) passive-refresh hysteresis unless a contender enters a
+/// higher critical urgency tier.
 package enum FocusStabilizer {
-    package static let passiveSwitchHysteresisPoints: Double = 12.0
-
     package static func stabilize(
         ranked: [RankedTask],
         previousTopID: TaskCanonicalID?,
         isPinned: Bool,
         applyPassiveHysteresis: Bool,
-        hysteresisPoints: Double = passiveSwitchHysteresisPoints
+        tuning: RankingTuning = .default
     ) -> [RankedTask] {
         guard ranked.count > 1,
             let previousTopID,
@@ -56,7 +55,7 @@ package enum FocusStabilizer {
             return moveToFront(at: currentIndex, in: ranked)
         }
 
-        // 2. Passive background refresh hysteresis (+12 pt threshold unless contender enters a higher critical tier).
+        // 2. Passive background refresh hysteresis, unless the contender enters a higher critical tier.
         if applyPassiveHysteresis {
             let contender = ranked[0]
             let existing = ranked[currentIndex]
@@ -64,7 +63,7 @@ package enum FocusStabilizer {
             let existingTier = existing.urgency
             let entersHigherCriticalTier = contenderTier >= .criticalPR && contenderTier > existingTier
             if !entersHigherCriticalTier
-                && (contender.finalScore - existing.finalScore) < hysteresisPoints
+                && (contender.finalScore - existing.finalScore) < tuning.passiveSwitchHysteresis
             {
                 return moveToFront(at: currentIndex, in: ranked)
             }

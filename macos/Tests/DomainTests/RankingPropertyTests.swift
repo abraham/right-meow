@@ -81,7 +81,7 @@ struct RankingPropertyTests {
             let context = RankingContext(currentUserLogin: "abraham", scope: .personal(ownerLogin: "abraham"), now: now)
             let ranked = prioritizer.rank(items: items, context: context, policy: .balanced)
             let tier: AICapabilityTier = Bool.random(using: &rng) ? .onDeviceSimple : .remoteComplex
-            let cap = TaskAIRefinementGuardrails.maxDelta(for: tier)
+            let cap = RankingTuning.default.aiLimits(for: tier).maxDelta
             let refinements = ranked.filter { _ in Bool.random(using: &rng) }.map {
                 AIRefinement(
                     canonicalID: $0.id.rawValue,
@@ -155,7 +155,7 @@ struct RankingPropertyTests {
                 let contenderTier = first.urgency
                 let previousTier = previous.urgency
                 let margin: Double = first.finalScore - previous.finalScore
-                let beatsByMargin = margin >= FocusStabilizer.passiveSwitchHysteresisPoints
+                let beatsByMargin = margin >= RankingTuning.default.passiveSwitchHysteresis
                 let entersHigherCriticalTier =
                     contenderTier >= FocusUrgencyTier.criticalPR && contenderTier > previousTier
                 #expect(beatsByMargin || entersHigherCriticalTier, "passive switch, seed \(seed)")

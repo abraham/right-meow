@@ -36,7 +36,7 @@ jobs:
       - name: Validate and build Astro website
         run: ./website/scripts/lint.sh
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v4.0.0
+        uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: website/dist
 

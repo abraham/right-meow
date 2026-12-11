@@ -1,17 +1,29 @@
 import Foundation
 
-/// Single deterministic 5-level tie-breaking comparator shared by `RuleBasedPrioritizer`
+/// Single deterministic tie-breaking comparator shared by `RuleBasedPrioritizer`
 /// and `TaskAIRefinementGuardrails.apply(...)`.
 package enum RankedTaskComparator {
+    /// Rounds a score to the nearest 0.001 so near-equal scores compare as ties. Comparing these keys exactly
+    /// keeps ties transitive, unlike `abs(lhs - rhs) > 0.001`, which can order three tasks in a cycle.
+    static func scoreKey(_ score: Double) -> Double {
+        (score * 1_000).rounded()
+    }
+
     package static func areInIncreasingOrder(_ lhs: RankedTask, _ rhs: RankedTask) -> Bool {
-        if abs(lhs.finalScore - rhs.finalScore) > 0.001 {
-            return lhs.finalScore > rhs.finalScore
+        let lFinal = scoreKey(lhs.finalScore)
+        let rFinal = scoreKey(rhs.finalScore)
+        if lFinal != rFinal {
+            return lFinal > rFinal
         }
-        if abs(lhs.primarySignalScore - rhs.primarySignalScore) > 0.001 {
-            return lhs.primarySignalScore > rhs.primarySignalScore
+        let lPrimary = scoreKey(lhs.primarySignalScore)
+        let rPrimary = scoreKey(rhs.primarySignalScore)
+        if lPrimary != rPrimary {
+            return lPrimary > rPrimary
         }
-        if abs(lhs.deterministicScore - rhs.deterministicScore) > 0.001 {
-            return lhs.deterministicScore > rhs.deterministicScore
+        let lDeterministic = scoreKey(lhs.deterministicScore)
+        let rDeterministic = scoreKey(rhs.deterministicScore)
+        if lDeterministic != rDeterministic {
+            return lDeterministic > rDeterministic
         }
         if lhs.item.isAuthorBot != rhs.item.isAuthorBot {
             return !lhs.item.isAuthorBot

@@ -86,8 +86,10 @@ extension RuleBasedPrioritizer {
         extractNotificationSignals(for: item, policy: policy, into: &signals)
 
         signals.sort { lhs, rhs in
-            if abs(lhs.weight - rhs.weight) > 0.001 {
-                return lhs.weight > rhs.weight
+            let lWeight = RankedTaskComparator.scoreKey(lhs.weight)
+            let rWeight = RankedTaskComparator.scoreKey(rhs.weight)
+            if lWeight != rWeight {
+                return lWeight > rWeight
             }
             return lhs.signalID < rhs.signalID
         }

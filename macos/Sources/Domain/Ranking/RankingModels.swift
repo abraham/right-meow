@@ -466,12 +466,21 @@ package struct ScoreComponent: Equatable, Sendable {
     package let delta: Double
     package let explanation: String
     package let category: SignalCategory
+    /// Reason badge this component can surface on the Focus Card; `nil` for score-only adjustments.
+    package let badgeText: String?
 
-    package init(signalID: RankingSignalID, delta: Double, explanation: String, category: SignalCategory) {
+    package init(
+        signalID: RankingSignalID,
+        delta: Double,
+        explanation: String,
+        category: SignalCategory,
+        badgeText: String? = nil
+    ) {
         self.signalID = signalID
         self.delta = delta
         self.explanation = explanation
         self.category = category
+        self.badgeText = badgeText
     }
 }
 
@@ -507,6 +516,11 @@ package struct RankedTask: Identifiable, Equatable, Sendable {
     package var primarySignalScore: Double {
         guard let primarySignalID else { return 0 }
         return components.first { $0.signalID == primarySignalID }?.delta ?? 0
+    }
+
+    /// Most urgent tier across every matched signal and modifier, not just the reasons that fit on the card.
+    package var urgency: FocusUrgencyTier {
+        FocusUrgencyTier(signalIDs: [primarySignalID].compactMap { $0 } + components.map(\.signalID))
     }
 
     package init(

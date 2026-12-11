@@ -76,31 +76,16 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         // Max-primary + bounded-additive secondary accumulation
         let primarySignal = signals.first
         let primaryScore = primarySignal?.weight ?? 0
-        var components: [ScoreComponent] = []
-        if let primary = primarySignal {
-            components.append(
-                ScoreComponent(
-                    signalID: primary.signalID,
-                    delta: primary.weight,
-                    explanation: primary.badgeText,
-                    category: primary.category
-                )
+        var components: [ScoreComponent] = signals.enumerated().map { index, signal in
+            ScoreComponent(
+                signalID: signal.signalID,
+                delta: index == 0 ? signal.weight : signal.weight * Self.secondaryScale,
+                explanation: signal.badgeText,
+                category: signal.category,
+                badgeText: signal.badgeText
             )
         }
-
-        var rawSecondary: Double = 0
-        for secondary in signals.dropFirst() {
-            let scaled = secondary.weight * Self.secondaryScale
-            rawSecondary += scaled
-            components.append(
-                ScoreComponent(
-                    signalID: secondary.signalID,
-                    delta: scaled,
-                    explanation: secondary.badgeText,
-                    category: secondary.category
-                )
-            )
-        }
+        let rawSecondary = components.dropFirst().reduce(0) { $0 + $1.delta }
         let boundedSecondary = min(rawSecondary, Self.secondaryCap)
         if rawSecondary - boundedSecondary > 0.001 {
             // Preserve the explainability invariant: sum(components.delta) == deterministicScore.
@@ -115,8 +100,8 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         }
 
         let modifiers = matches.modifiers
-        let modifiersSum = modifiers.reduce(0) { $0 + $1.component.delta }
-        components.append(contentsOf: modifiers.map(\.component))
+        let modifiersSum = modifiers.reduce(0) { $0 + $1.delta }
+        components.append(contentsOf: modifiers)
 
         let timeComponent = evaluateTimeDynamics(
             facts: facts,
@@ -129,7 +114,7 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         }
 
         let totalScore = primaryScore + boundedSecondary + modifiersSum + timeComponent.delta
-        let reasons = selectReasons(signals: signals, modifiers: modifiers)
+        let reasons = Self.selectReasons(from: components)
 
         return RankedTask(
             item: facts.item,
@@ -141,53 +126,34 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
         )
     }
 
-    private func selectReasons(
-        signals: [SignalMatch],
-        modifiers: [ModifierMatch]
-    ) -> [RankingReason] {
-        struct ReasonCandidate {
-            let reason: RankingReason
-            let impact: Double
-            let isDampener: Bool
-        }
-
-        var candidates: [ReasonCandidate] = signals.enumerated().map { idx, signal in
-            let impact = idx == 0 ? signal.weight : signal.weight * Self.secondaryScale
-            return ReasonCandidate(
-                reason: RankingReason(
-                    badgeText: signal.badgeText, severity: signal.severity, signalID: signal.signalID),
-                impact: impact,
-                isDampener: false
-            )
-        }
-        for modifier in modifiers {
-            guard let reason = modifier.reason else { continue }
-            candidates.append(
-                ReasonCandidate(
-                    reason: reason,
-                    impact: abs(modifier.component.delta),
-                    isDampener: modifier.isDampener
-                )
-            )
-        }
-
-        // Actionable positive reasons always precede dampener context badges so dampeners don't steal slot #1.
-        candidates.sort { lhs, rhs in
-            if lhs.isDampener != rhs.isDampener {
-                return !lhs.isDampener
+    /// Top three badged components by impact. Positive reasons always come before dampener context badges so a
+    /// dampener never takes slot #1.
+    private static func selectReasons(from components: [ScoreComponent]) -> [RankingReason] {
+        let badged = components.filter { $0.badgeText != nil }.sorted { lhs, rhs in
+            let lhsIsDampener = lhs.delta < 0
+            let rhsIsDampener = rhs.delta < 0
+            if lhsIsDampener != rhsIsDampener {
+                return !lhsIsDampener
             }
-            let lImpact = RankedTaskComparator.scoreKey(lhs.impact)
-            let rImpact = RankedTaskComparator.scoreKey(rhs.impact)
+            let lImpact = RankedTaskComparator.scoreKey(abs(lhs.delta))
+            let rImpact = RankedTaskComparator.scoreKey(abs(rhs.delta))
             if lImpact != rImpact {
                 return lImpact > rImpact
             }
-            return lhs.reason.signalID < rhs.reason.signalID
+            return lhs.signalID < rhs.signalID
         }
-
-        let topReasons = candidates.prefix(3).map(\.reason)
-        if topReasons.isEmpty {
+        let reasons = badged.prefix(3).compactMap { component in
+            component.badgeText.map {
+                RankingReason(
+                    badgeText: $0,
+                    severity: component.signalID.definition?.severity ?? .normal,
+                    signalID: component.signalID
+                )
+            }
+        }
+        if reasons.isEmpty {
             return [RankingReason(badgeText: "Needs attention", severity: .info, signalID: .fallbackOpen)]
         }
-        return topReasons
+        return reasons
     }
 }

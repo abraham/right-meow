@@ -124,20 +124,15 @@ package struct FocusCardView: View {
     }
 
     private var borderLineWidth: CGFloat {
-        if card.copilotState == .waitingForUser || card.reasons.contains(where: { $0.severity == .critical }) {
-            return 1
-        }
-        return 0.5
+        card.urgency >= .criticalPR ? 1 : 0.5
     }
 
     private var borderTint: Color {
-        if card.copilotState == .waitingForUser {
-            return Theme.copilot.opacity(0.45)
+        switch card.urgency {
+        case .copilotWaiting: Theme.copilot.opacity(0.45)
+        case .criticalPR: Theme.blocker.opacity(0.35)
+        case .high, .standard: Theme.hairline
         }
-        if card.reasons.contains(where: { $0.severity == .critical }) {
-            return Theme.blocker.opacity(0.35)
-        }
-        return Theme.hairline
     }
 
     private var metaHeaderRow: some View {

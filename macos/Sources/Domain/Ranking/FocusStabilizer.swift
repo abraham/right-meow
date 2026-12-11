@@ -13,19 +13,21 @@ package enum FocusUrgencyTier: Int, Comparable, Equatable, Sendable {
         lhs.rawValue < rhs.rawValue
     }
 
-    package static func tier(for task: RankedTask) -> Self {
-        if task.primarySignalID == .copilotWaitingForUser
-            || task.components.contains(where: { $0.signalID == .copilotWaitingForUser })
-        {
-            return .copilotWaiting
+    /// Copilot waiting for the user outranks everything; otherwise the highest definition severity decides.
+    package init(signalIDs: some Sequence<RankingSignalID>) {
+        var tier = Self.standard
+        for signalID in signalIDs {
+            if signalID == .copilotWaitingForUser {
+                self = .copilotWaiting
+                return
+            }
+            switch signalID.definition?.severity {
+            case .critical: tier = max(tier, .criticalPR)
+            case .high: tier = max(tier, .high)
+            case .normal, .info, nil: break
+            }
         }
-        if task.reasons.contains(where: { $0.severity == .critical }) {
-            return .criticalPR
-        }
-        if task.reasons.contains(where: { $0.severity == .high }) {
-            return .high
-        }
-        return .standard
+        self = tier
     }
 }
 
@@ -58,8 +60,8 @@ package enum FocusStabilizer {
         if applyPassiveHysteresis {
             let contender = ranked[0]
             let existing = ranked[currentIndex]
-            let contenderTier = FocusUrgencyTier.tier(for: contender)
-            let existingTier = FocusUrgencyTier.tier(for: existing)
+            let contenderTier = contender.urgency
+            let existingTier = existing.urgency
             let entersHigherCriticalTier = contenderTier >= .criticalPR && contenderTier > existingTier
             if !entersHigherCriticalTier
                 && (contender.finalScore - existing.finalScore) < hysteresisPoints

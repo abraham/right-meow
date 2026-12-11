@@ -112,17 +112,17 @@ struct RankingPropertyTests {
 
     @Test("FocusStabilizer only reorders, honors the pin, and switches passively only past hysteresis or a higher tier")
     func focusStabilizerInvariants() {
-        let severities: [ReasonSeverity] = [.critical, .high, .normal, .info]
+        // One primary signal per urgency tier: Copilot waiting, critical, high, and standard.
+        let primarySignals: [RankingSignalID] = [
+            .copilotWaitingForUser, .prAuthoredCIFailing, .prReviewRequestedDirect, .issueAssigned,
+        ]
         for seed in Self.seeds {
             var rng = SeededGenerator(seed: seed)
             let ranked = (0..<6).map { number in
-                let severity = severities[rng.int(severities.count)]
-                let isCopilotWaiting = rng.int(6) == 0
-                return RankedTask(
+                RankedTask(
                     item: makeItem(number: number, rng: &rng),
-                    primarySignalID: isCopilotWaiting ? .copilotWaitingForUser : .issueAssigned,
-                    deterministicScore: Double(rng.int(120)),
-                    reasons: [RankingReason(badgeText: "Reason", severity: severity, signalID: .issueAssigned)]
+                    primarySignalID: primarySignals[rng.int(primarySignals.count)],
+                    deterministicScore: Double(rng.int(120))
                 )
             }.sorted(by: RankedTaskComparator.areInIncreasingOrder)
             let previousTopID =
@@ -152,8 +152,8 @@ struct RankingPropertyTests {
             } else if !applyPassiveHysteresis {
                 #expect(stabilized == ranked, "seed \(seed)")
             } else if first.id != previousTopID {
-                let contenderTier = FocusUrgencyTier.tier(for: first)
-                let previousTier = FocusUrgencyTier.tier(for: previous)
+                let contenderTier = first.urgency
+                let previousTier = previous.urgency
                 let margin: Double = first.finalScore - previous.finalScore
                 let beatsByMargin = margin >= FocusStabilizer.passiveSwitchHysteresisPoints
                 let entersHigherCriticalTier =

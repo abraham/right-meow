@@ -146,6 +146,8 @@ package struct FocusCardSnapshot: Identifiable, Equatable, Sendable {
     package let failingChecksSummary: String?
     package let copilotState: CopilotSessionState?
     package let reasons: [RankingReason]
+    /// Urgency across every matched signal, including ones without a visible reason badge.
+    package let urgency: FocusUrgencyTier
     package let contextBullets: [ContextBulletSnapshot]
     package let markdownSnippet: AttributedString?
     package let sourceLabels: [String]
@@ -173,6 +175,7 @@ package struct FocusCardSnapshot: Identifiable, Equatable, Sendable {
         failingChecksSummary: String? = nil,
         copilotState: CopilotSessionState? = nil,
         reasons: [RankingReason],
+        urgency: FocusUrgencyTier = .standard,
         contextBullets: [ContextBulletSnapshot] = [],
         markdownSnippet: AttributedString? = nil,
         sourceLabels: [String],
@@ -198,6 +201,7 @@ package struct FocusCardSnapshot: Identifiable, Equatable, Sendable {
         self.failingChecksSummary = failingChecksSummary
         self.copilotState = copilotState
         self.reasons = reasons
+        self.urgency = urgency
         self.contextBullets = contextBullets
         self.markdownSnippet = markdownSnippet
         self.sourceLabels = sourceLabels
@@ -769,6 +773,7 @@ package struct DisplaySnapshotBuilder: Sendable {
             failingChecksSummary: failingChecks,
             copilotState: item.copilotState,
             reasons: Array(ranked.reasons.prefix(3)),
+            urgency: ranked.urgency,
             contextBullets: bullets,
             markdownSnippet: markdownSnippet,
             sourceLabels: sourceLabels,

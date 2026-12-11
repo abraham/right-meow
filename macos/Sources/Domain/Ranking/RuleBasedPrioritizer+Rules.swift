@@ -7,21 +7,14 @@ extension RuleBasedPrioritizer {
         let signalID: RankingSignalID
         let weight: Double
         let badgeText: String
-        let severity: ReasonSeverity
         let category: SignalCategory
-    }
-
-    struct ModifierMatch {
-        let component: ScoreComponent
-        let reason: RankingReason?
-        let isDampener: Bool
     }
 
     struct RuleMatches {
         /// Ordered by resolved weight (then ID), so the first one is the primary signal.
         let signals: [SignalMatch]
-        /// In `RankingRule.modifiers` order.
-        let modifiers: [ModifierMatch]
+        /// Score components in `RankingRule.modifiers` order.
+        let modifiers: [ScoreComponent]
     }
 
     /// Runs every rule in `RankingRule.all` order, skipping rules whose declared suppressors already matched.
@@ -45,7 +38,6 @@ extension RuleBasedPrioritizer {
                 signalID: rule.id,
                 weight: Self.resolvedSignalWeight(for: rule.id, policy: policy),
                 badgeText: match.badgeText ?? match.explanation,
-                severity: definition.severity,
                 category: definition.category
             )
         }
@@ -58,20 +50,14 @@ extension RuleBasedPrioritizer {
             return lhs.signalID < rhs.signalID
         }
 
-        let modifiers: [ModifierMatch] = RankingRule.modifiers.compactMap { rule in
+        let modifiers: [ScoreComponent] = RankingRule.modifiers.compactMap { rule in
             guard let (match, definition) = evaluate(rule) else { return nil }
-            let delta = (match.delta ?? definition.id.baseWeight) * policy.multiplier(for: rule.id)
-            return ModifierMatch(
-                component: ScoreComponent(
-                    signalID: rule.id,
-                    delta: delta,
-                    explanation: match.explanation,
-                    category: definition.category
-                ),
-                reason: match.badgeText.map {
-                    RankingReason(badgeText: $0, severity: definition.severity, signalID: rule.id)
-                },
-                isDampener: delta < 0
+            return ScoreComponent(
+                signalID: rule.id,
+                delta: (match.delta ?? definition.id.baseWeight) * policy.multiplier(for: rule.id),
+                explanation: match.explanation,
+                category: definition.category,
+                badgeText: match.badgeText
             )
         }
 

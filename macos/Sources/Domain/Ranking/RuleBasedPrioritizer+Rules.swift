@@ -37,7 +37,7 @@ extension RuleBasedPrioritizer {
             guard let (match, definition) = evaluate(rule) else { return nil }
             return SignalMatch(
                 signalID: rule.id,
-                weight: Self.resolvedSignalWeight(for: rule.id, policy: policy),
+                weight: policy.resolvedWeight(for: rule.id),
                 badgeText: match.badgeText ?? match.explanation,
                 category: definition.category
             )

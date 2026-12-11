@@ -1,0 +1,70 @@
+---
+import Slide from '../Slide.astro';
+
+export interface Props {
+  index: number;
+  total: number;
+  initialSlide?: number;
+}
+
+const { index, total, initialSlide = 1 } = Astro.props;
+---
+
+<Slide
+  index={index}
+  total={total}
+  initialSlide={initialSlide}
+  window="0:46–1:09"
+  label="One Task on Stage"
+  notes="Instead of a stressful list of 40 unread items, Right Meow centers a single 740-point Focus Card. You see the PR status, checks, diff size, and the top three ranking reasons right on the card, with just a quiet Next Up preview tucked underneath."
+>
+  <div class="slide-copy">
+    <h2>One Task on Stage</h2>
+    <p class="lead">No endless inbox. Only #1 commands the screen—with its status, diff, and why it won.</p>
+  </div>
+
+  <div class="visual-area" aria-hidden="true">
+    <div class="mac-window">
+      <div class="mac-toolbar">
+        <div class="toolbar-left">
+          <span class="traffic-lights">
+            <i></i>
+            <i></i>
+            <i></i>
+          </span>
+          <span class="toolbar-pill">Personal ▾</span>
+        </div>
+        <div class="toolbar-right">
+          <span class="toolbar-icon">⌘K</span>
+          <span class="toolbar-icon">⌘L</span>
+        </div>
+      </div>
+      <div class="hero-stage-body">
+        <div class="focus-card-mock">
+          <div class="card-meta-row">
+            <span class="mono">right-meow #248</span>
+            <span class="badge badge-success">✓ 8/8 checks</span>
+          </div>
+          <h3>Fix keyboard focus after dismissing composer</h3>
+          <div class="card-subline">
+            <span>maya-dev</span>
+            <span class="mono">
+              <span class="diff-add">+18</span> <span class="diff-del">−4</span>
+            </span>
+          </div>
+          <div class="badge-row">
+            <span class="badge badge-accent">Review requested</span>
+            <span class="badge badge-warning">Waiting 2h</span>
+            <span class="badge badge-neutral">Small diff</span>
+          </div>
+        </div>
+        <div class="next-up-strip">
+          <span>
+            <strong>Next Up:</strong> #255 · Mentioned on onboarding copy
+          </span>
+          <span class="mono">→</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</Slide>

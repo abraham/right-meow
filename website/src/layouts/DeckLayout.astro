@@ -1,0 +1,65 @@
+---
+import '../styles/tokens.css';
+import '../styles/deck.css';
+import '../styles/visuals.css';
+import Topbar from '../components/Topbar.astro';
+import PresentationHud from '../components/PresentationHud.astro';
+import { assetHref, normalizeBase } from '../data/slides';
+
+export interface Props {
+  title?: string;
+  description?: string;
+  slideCount: number;
+  initialSlide?: number;
+}
+
+const {
+  title = 'Right Meow — Focus on One GitHub Task. Right Meow.',
+  description = 'Right Meow — a native macOS Swift 6 + SwiftUI app that surfaces the single best GitHub task to act on next.',
+  slideCount,
+  initialSlide = 1,
+} = Astro.props;
+
+const base = normalizeBase(import.meta.env.BASE_URL);
+---
+
+<!doctype html>
+<html lang="en" data-theme="system" data-base={base} data-initial-slide={String(initialSlide)}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title} />
+    <meta
+      property="og:description"
+      content="5-minute lightning-talk overview of Right Meow, a native macOS app for keyboard-first GitHub focus."
+    />
+    <meta property="og:image" content={assetHref('assets/og-card.svg', base)} />
+    <title>{title}</title>
+    <link rel="icon" href={assetHref('assets/favicon.svg', base)} type="image/svg+xml" />
+  </head>
+  <body>
+    <a class="skip-link" href="#presentation">
+      Skip to slideshow
+    </a>
+
+    <Topbar slideCount={slideCount} initialSlide={initialSlide} />
+
+    <main
+      id="presentation"
+      class="presentation"
+      aria-roledescription="carousel"
+      aria-label="Right Meow feature slideshow"
+    >
+      <slot />
+    </main>
+
+    <PresentationHud slideCount={slideCount} initialSlide={initialSlide} />
+
+    <script>
+      import '../scripts/deck';
+      import '../scripts/timer';
+    </script>
+  </body>
+</html>

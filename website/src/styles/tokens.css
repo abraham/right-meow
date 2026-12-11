@@ -1,7 +1,6 @@
 :root {
   color-scheme: light dark;
-  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', system-ui,
-    sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', system-ui, sans-serif;
   --font-mono: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Calibrated to macos/Sources/UI/DesignSystem/Theme.swift (WCAG AA >= 4.5:1) */

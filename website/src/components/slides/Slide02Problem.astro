@@ -1,0 +1,62 @@
+---
+import Slide from '../Slide.astro';
+
+export interface Props {
+  index: number;
+  total: number;
+  initialSlide?: number;
+}
+
+const { index, total, initialSlide = 1 } = Astro.props;
+const catAscii = ' /\\_/\\\n( o.o )\n > ^ <';
+---
+
+<Slide
+  index={index}
+  total={total}
+  initialSlide={initialSlide}
+  window="0:23–0:46"
+  label="GitHub Scatters Your Day"
+  notes="Every workday, GitHub scatters your attention across seven feeds—tabs, review pings, CI failures, mentions, notifications, and Copilot runs. Right Meow funnels that noise down to one clear next step."
+>
+  <div class="slide-copy">
+    <h2>GitHub Scatters Your Day</h2>
+    <p class="lead">
+      Reviews, failing CI, mentions, unread notifications, and Copilot runs pull you in seven directions before you
+      write a line of code.
+    </p>
+  </div>
+
+  <div class="visual-area" aria-hidden="true">
+    <div class="funnel-visual">
+      <div class="noise-cluster">
+        <span class="noise-pill">
+          <span class="status-dot dot-blocker"></span> Failing CI
+        </span>
+        <span class="noise-pill">
+          <span class="status-dot dot-warning"></span> 4 reviews
+        </span>
+        <span class="noise-pill">
+          <span class="status-dot dot-accent"></span> Copilot waiting
+        </span>
+        <span class="noise-pill">
+          <span class="status-dot dot-warning"></span> 18 notifs
+        </span>
+        <span class="noise-pill">
+          <span class="status-dot dot-blocker"></span> Merge conflict
+        </span>
+        <span class="noise-pill">
+          <span class="status-dot dot-accent"></span> @mentions
+        </span>
+      </div>
+      <div class="funnel-arrow">↓</div>
+      <div class="funnel-outcome">
+        <pre class="cat-ascii cat-mark-inline">{catAscii}</pre>
+        <div>
+          <strong>1 Task on Stage</strong>
+          <small>Explainable · Keyboard-first · Native macOS</small>
+        </div>
+      </div>
+    </div>
+  </div>
+</Slide>

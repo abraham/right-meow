@@ -1,0 +1,40 @@
+---
+import { assetHref, normalizeBase, slideHref } from '../data/slides';
+
+export interface Props {
+  slideCount: number;
+  initialSlide?: number;
+}
+
+const { slideCount, initialSlide = 1 } = Astro.props;
+const base = normalizeBase(import.meta.env.BASE_URL);
+---
+
+<header class="topbar">
+  <a class="brand" href={slideHref(1, base)} data-slide-link="1" aria-label="Right Meow, jump to Slide 1">
+    <img
+      class="brand-logo brand-logo-light"
+      src={assetHref('assets/logo-white-on-black.svg', base)}
+      alt=""
+      width="26"
+      height="26"
+    />
+    <img
+      class="brand-logo brand-logo-dark"
+      src={assetHref('assets/logo-black-on-white.svg', base)}
+      alt=""
+      width="26"
+      height="26"
+    />
+    <span>Right Meow</span>
+  </a>
+  <div class="topbar-meta">
+    <span class="deck-tag">
+      <span class="deck-tag-dot" aria-hidden="true"></span>
+      5-minute lightning talk · {slideCount} slides
+    </span>
+    <span id="slide-counter" class="slide-counter" aria-hidden="true">
+      {initialSlide} <span>/</span> {slideCount}
+    </span>
+  </div>
+</header>

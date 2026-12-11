@@ -1,7 +1,7 @@
 .PHONY: build test features ui-smoke check-fixtures format format-check lint run clean ci-local \
         macos-build macos-test macos-features macos-ui-smoke macos-check-fixtures \
         macos-format macos-format-check macos-lint macos-run macos-clean \
-        website-dev website-lint
+        website-dev website-build website-format website-lint
 
 # Convenience aliases (defaulting to the macOS app)
 build: macos-build
@@ -44,9 +44,15 @@ macos-run:
 macos-clean:
 	swift package --package-path macos clean
 
-# Static website targets
+# Static website targets (Astro)
 website-dev:
-	python3 -m http.server 8000 --directory website
+	npm --prefix website start
+
+website-build:
+	npm --prefix website run build
+
+website-format:
+	npm --prefix website run format
 
 website-lint:
 	./website/scripts/lint.sh

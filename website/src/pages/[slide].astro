@@ -1,0 +1,18 @@
+---
+import DeckPage, { SLIDE_ENTRIES } from '../components/DeckPage.astro';
+
+export function getStaticPaths() {
+  return SLIDE_ENTRIES.map((_, idx) => ({
+    params: { slide: String(idx + 1) },
+    props: { slideNumber: idx + 1 },
+  }));
+}
+
+interface Props {
+  slideNumber: number;
+}
+
+const { slideNumber } = Astro.props;
+---
+
+<DeckPage initialSlide={slideNumber} />

@@ -1,0 +1,85 @@
+---
+import Slide from '../Slide.astro';
+
+export interface Props {
+  index: number;
+  total: number;
+  initialSlide?: number;
+}
+
+const { index, total, initialSlide = 1 } = Astro.props;
+
+interface ShortcutExample {
+  key: string;
+  label: string;
+  preview: string;
+}
+
+const shortcuts: ShortcutExample[] = [
+  { key: 'A', label: 'Approve', preview: 'Inline PR review composer ready in Approve mode.' },
+  { key: 'R', label: 'Request changes', preview: 'Inline PR review composer ready in Request Changes mode.' },
+  { key: 'C', label: 'Comment', preview: 'Inline Markdown comment composer expanded.' },
+  {
+    key: 'W',
+    label: 'Approve CI',
+    preview: 'Approves pending GitHub Actions workflows for first-time contributors.',
+  },
+  { key: 'M', label: 'Mark read', preview: 'Marks notification thread read and advances immediately to #2.' },
+  { key: 'O', label: 'Open GitHub', preview: 'Opens PR #248 directly on github.com in your default browser.' },
+];
+---
+
+<Slide
+  index={index}
+  total={total}
+  initialSlide={initialSlide}
+  window="1:55–2:18"
+  label="Act Without Leaving the App"
+  notes="Every common triage move is a single keystroke: C to comment, A to approve, R to request changes, W to approve pending workflows, M to mark read, O to open on GitHub, plus Merge and Close or Reopen with a 5-second Undo toast. Hit Command-Return and the write-through cache moves you straight to task #2."
+>
+  <div class="slide-copy">
+    <h2>Act Without Leaving the App</h2>
+    <p class="lead">
+      Review, comment, merge, approve CI, or close with undo—then hit <kbd>⌘↩</kbd> to advance straight to #2.
+    </p>
+  </div>
+
+  <div class="visual-area">
+    <div class="mac-window">
+      <div class="mac-toolbar">
+        <div class="toolbar-left">
+          <span class="traffic-lights">
+            <i></i>
+            <i></i>
+            <i></i>
+          </span>
+          <span class="mac-title">PR #248 · Keyboard Actions</span>
+        </div>
+        <span class="badge badge-success">Ready to merge</span>
+      </div>
+      <div class="action-body">
+        <div class="keycap-grid" role="group" aria-label="Keyboard shortcut examples">
+          {shortcuts.map((item, idx) => (
+            <button
+              type="button"
+              class="keycap-btn"
+              data-shortcut-preview={item.preview}
+              aria-pressed={idx === 0 ? 'true' : 'false'}
+            >
+              <kbd>{item.key}</kbd> <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+
+        <div class="action-preview-bar">
+          <span id="shortcut-preview-text" class="action-preview-text">
+            {shortcuts[0].preview}
+          </span>
+          <span class="submit-chip">
+            Submit <kbd>⌘↩</kbd>
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+</Slide>

@@ -86,7 +86,7 @@ For building from source, see [Development](#development) below.
 Right Meow is structured as a monorepo (see [Monorepo Architecture](./docs/monorepo.md)):
 
 - `macos/` — Native macOS SwiftPM app (`Package.swift`, `Sources/`, `Tests/`, `Features/`, `scripts/`). Open `macos/Package.swift` directly in Xcode.
-- `website/` — Zero-dependency static HTML/CSS/JS lightning-talk slideshow website (`index.html`, `styles/`, `scripts/`, `assets/`).
+- `website/` — Astro + TypeScript static lightning-talk slideshow website (`src/`, `public/`, `astro.config.mjs`, `package.json`).
 - `Casks/` — Homebrew Cask formula (kept at repository root for `brew tap`).
 - `docs/` — Living engineering and product specifications.
 
@@ -106,8 +106,9 @@ make build      # Build all macOS SwiftPM targets
 make test       # Run unit and Cucumber feature tests
 make ui-smoke   # Run the macOS UI smoke suite
 make format       # Format Swift sources with swift-format
-make website-dev  # Serve the static website locally at http://127.0.0.1:8000
-make website-lint # Validate the static website HTML/ARIA/assets/JS
+make website-dev   # Start the Astro website dev server (npm --prefix website start)
+make website-build # Build the static Astro website into website/dist/
+make website-lint  # Check Prettier formatting, Astro/TS types, build, and dist/ output
 make lint         # Run formatting, website lint, actions lockfile, and fixture checks
 ```
 

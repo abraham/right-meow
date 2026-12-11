@@ -1,0 +1,62 @@
+---
+import Slide from '../Slide.astro';
+
+export interface Props {
+  index: number;
+  total: number;
+  initialSlide?: number;
+}
+
+const { index, total, initialSlide = 1 } = Astro.props;
+---
+
+<Slide
+  index={index}
+  total={total}
+  initialSlide={initialSlide}
+  window="3:04–3:27"
+  label="Pulled Back When Copilot Needs You"
+  class="slide-reverse"
+  notes="While Copilot runs are active, Right Meow switches to a fast 15-second polling cadence—and as soon as Copilot is waiting for your review, it promotes the resulting PR straight to #1 on your Focus Stage."
+>
+  <div class="slide-copy">
+    <h2>Pulled Back When Copilot Needs You</h2>
+    <p class="lead">
+      Active runs stay closely tracked—and the moment Copilot finishes or asks for input, its PR is promoted straight to
+      #1.
+    </p>
+    <div class="stat-pill-row">
+      <span class="hero-metric">15 s</span>
+      <span class="hero-metric-label">active Copilot sync</span>
+    </div>
+  </div>
+
+  <div class="visual-area" aria-hidden="true">
+    <div class="copilot-follow-stack">
+      <div class="copilot-waiting-card">
+        <span class="copilot-waiting-icon">✦</span>
+        <div>
+          <strong>Copilot waiting for you</strong>
+          <small>PR #267 ready for review · promoted to #1</small>
+        </div>
+        <span class="badge badge-accent" style="margin-left: auto">
+          Review ↗
+        </span>
+      </div>
+      <div class="focus-card-mock">
+        <div class="card-meta-row">
+          <span class="mono">right-meow #267</span>
+          <span class="badge badge-accent">✦ Copilot PR</span>
+        </div>
+        <h3>Add keyboard shortcuts to workspace switcher</h3>
+        <div class="card-subline">
+          <span>copilot-swe-agent</span>
+          <span class="mono">
+            <span class="diff-add">+94</span> <span class="diff-del">−12</span>
+          </span>
+          <span class="badge badge-success">✓ Tests green</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</Slide>

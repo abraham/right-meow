@@ -1,0 +1,111 @@
+---
+import Slide from '../Slide.astro';
+
+export interface Props {
+  index: number;
+  total: number;
+  initialSlide?: number;
+}
+
+const { index, total, initialSlide = 1 } = Astro.props;
+---
+
+<Slide
+  index={index}
+  total={total}
+  initialSlide={initialSlide}
+  window="1:32–1:55"
+  label="What Rises to #1"
+  class="slide-reverse"
+  notes="Urgency is transparent and bounded: a waiting Copilot session (+95), merge conflicts (+90), workflows awaiting approval (+88), failing CI (+85), requested changes (+80), direct reviews (+75), and ready-to-merge PRs (+62) rise first. Draft PRs, blocked or parked backlog items, and bot PRs get dampened so noise never crowds out real blockers."
+>
+  <div class="slide-copy">
+    <h2>What Rises to #1</h2>
+    <p class="lead">
+      Actionable blockers and waiting teammates climb to the top—while drafts, bots, and parked backlog stay quiet.
+    </p>
+  </div>
+
+  <div class="visual-area" aria-hidden="true">
+    <div class="mac-popover priority-ladder">
+      <div class="popover-header">
+        <span>Prioritized States</span>
+        <span>Base Weights</span>
+      </div>
+
+      <div class="priority-row is-top">
+        <div class="priority-row-main">
+          <span class="status-dot dot-accent"></span>
+          <div>
+            <strong>Copilot waiting for you</strong>
+            <small>Cloud agent session paused for your input</small>
+          </div>
+        </div>
+        <span class="badge badge-accent priority-score">+95</span>
+      </div>
+
+      <div class="priority-row">
+        <div class="priority-row-main">
+          <span class="status-dot dot-blocker"></span>
+          <div>
+            <strong>Merge conflict</strong>
+            <small>Authored or assigned PR can’t merge cleanly</small>
+          </div>
+        </div>
+        <span class="badge badge-blocker priority-score">+90</span>
+      </div>
+
+      <div class="priority-row">
+        <div class="priority-row-main">
+          <span class="status-dot dot-blocker"></span>
+          <div>
+            <strong>Workflow awaiting approval</strong>
+            <small>GitHub Actions run waiting on maintainer OK</small>
+          </div>
+        </div>
+        <span class="badge badge-blocker priority-score">+88</span>
+      </div>
+
+      <div class="priority-row">
+        <div class="priority-row-main">
+          <span class="status-dot dot-blocker"></span>
+          <div>
+            <strong>Failing CI · Changes requested</strong>
+            <small>Broken checks or review feedback on your PR</small>
+          </div>
+        </div>
+        <span class="badge badge-blocker priority-score">+85 / +80</span>
+      </div>
+
+      <div class="priority-row">
+        <div class="priority-row-main">
+          <span class="status-dot dot-warning"></span>
+          <div>
+            <strong>Direct review requested</strong>
+            <small>Teammate waiting on your code review</small>
+          </div>
+        </div>
+        <span class="badge badge-warning priority-score">+75</span>
+      </div>
+
+      <div class="priority-row">
+        <div class="priority-row-main">
+          <span class="status-dot dot-success"></span>
+          <div>
+            <strong>Ready to merge</strong>
+            <small>Approved, clean, and passing CI—ship it</small>
+          </div>
+        </div>
+        <span class="badge badge-success priority-score">+62</span>
+      </div>
+
+      <div class="priority-dampeners">
+        <span class="priority-dampeners-label">Dampened</span>
+        <span class="badge badge-neutral">Draft −35</span>
+        <span class="badge badge-neutral">Blocked −30</span>
+        <span class="badge badge-neutral">Parked −30</span>
+        <span class="badge badge-neutral">Bot −20</span>
+      </div>
+    </div>
+  </div>
+</Slide>

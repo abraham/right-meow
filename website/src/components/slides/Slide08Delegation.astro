@@ -1,0 +1,73 @@
+---
+import Slide from '../Slide.astro';
+
+export interface Props {
+  index: number;
+  total: number;
+  initialSlide?: number;
+}
+
+const { index, total, initialSlide = 1 } = Astro.props;
+---
+
+<Slide
+  index={index}
+  total={total}
+  initialSlide={initialSlide}
+  window="2:41–3:04"
+  label="Delegate to Copilot Cloud Agent"
+  notes="Press D to assign an issue to Copilot Cloud Agent or start a standalone repository task, complete with base branch, optional model, and .github/agents custom-agent pickers."
+>
+  <div class="slide-copy">
+    <h2>Delegate in One Sheet</h2>
+    <p class="lead">
+      Press <kbd>D</kbd> to assign an issue or start a standalone repo task—choosing base branch, model, and custom
+      agent.
+    </p>
+  </div>
+
+  <div class="visual-area" aria-hidden="true">
+    <div class="mac-window">
+      <div class="mac-toolbar">
+        <div class="toolbar-left">
+          <span class="traffic-lights">
+            <i></i>
+            <i></i>
+            <i></i>
+          </span>
+          <span class="mac-title">Delegate to Copilot</span>
+        </div>
+        <kbd>D</kbd>
+      </div>
+      <div class="sheet-body">
+        <h3>Add keyboard shortcuts to workspace switcher</h3>
+        <div class="picker-grid">
+          <div class="picker-field">
+            <span class="picker-label">Base branch</span>
+            <span class="picker-control mono">
+              main <span>▾</span>
+            </span>
+          </div>
+          <div class="picker-field">
+            <span class="picker-label">Model (optional)</span>
+            <span class="picker-control">
+              Default <span>▾</span>
+            </span>
+          </div>
+          <div class="picker-field is-full">
+            <span class="picker-label">Custom agent (.github/agents)</span>
+            <span class="picker-control">
+              swift-macos-reviewer <span>▾</span>
+            </span>
+          </div>
+        </div>
+        <div class="sheet-footer">
+          <span class="terminal-note">Issue #254 · abraham/right-meow</span>
+          <span class="submit-chip">
+            ✦ Assign to Copilot <kbd>⌘↩</kbd>
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+</Slide>

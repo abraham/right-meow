@@ -4,9 +4,24 @@ set -euo pipefail
 WEBSITE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$WEBSITE_ROOT"
 
-python3 - "$WEBSITE_ROOT" <<'PY'
+if [[ ! -d "$WEBSITE_ROOT/node_modules" ]]; then
+  echo "Website lint failed: node_modules is missing. Run 'npm --prefix website ci' first." >&2
+  exit 1
+fi
+
+echo "==> Checking website formatting (Prettier)..."
+npm run format:check
+
+echo "==> Running Astro & TypeScript checks..."
+npm run check
+
+echo "==> Building Astro static site..."
+npm run build
+
+DIST_DIR="$WEBSITE_ROOT/dist"
+
+python3 - "$DIST_DIR" <<'PY'
 import html.parser
-import os
 import re
 import sys
 from pathlib import Path
@@ -17,13 +32,8 @@ index_path = root / "index.html"
 errors = []
 
 if not index_path.is_file():
-    print("Website lint failed: index.html is missing.", file=sys.stderr)
+    print("Website lint failed: dist/index.html is missing.", file=sys.stderr)
     sys.exit(1)
-
-html_text = index_path.read_text(encoding="utf-8")
-
-if not re.match(r"^\s*<!doctype\s+html>", html_text, re.IGNORECASE):
-    errors.append("index.html must start with <!doctype html>.")
 
 class DeckValidator(html.parser.HTMLParser):
     def __init__(self):
@@ -76,51 +86,80 @@ class DeckValidator(html.parser.HTMLParser):
         if self.in_title:
             self.title_text += data
 
-parser = DeckValidator()
-parser.feed(html_text)
+def validate_page(html_path: Path, expected_active_slide: int) -> int:
+    html_text = html_path.read_text(encoding="utf-8")
+    rel_label = str(html_path.relative_to(root))
 
-if not parser.has_title:
-    errors.append("index.html must contain a non-empty <title>.")
-if not parser.has_main:
-    errors.append("index.html must contain a <main> landmark.")
+    if not re.match(r"^\s*<!doctype\s+html>", html_text, re.IGNORECASE):
+        errors.append(f"{rel_label} must start with <!doctype html>.")
 
-slide_count = len(parser.slides)
-if slide_count < 1 or slide_count > 20:
-    errors.append(f"Expected 1..20 slides, found {slide_count}.")
+    parser = DeckValidator()
+    parser.feed(html_text)
 
-for idx, slide in enumerate(parser.slides, start=1):
-    expected_num = str(idx)
-    expected_id = f"slide-{idx}"
-    if slide.get("data-slide") != expected_num:
-        errors.append(f"Slide {idx} has data-slide={slide.get('data-slide')!r}, expected {expected_num!r}.")
-    if slide.get("id") != expected_id:
-        errors.append(f"Slide {idx} has id={slide.get('id')!r}, expected {expected_id!r}.")
-    if slide.get("aria-roledescription") != "slide":
-        errors.append(f"{expected_id} must set aria-roledescription=\"slide\".")
-    if not (slide.get("aria-label") or "").strip():
-        errors.append(f"{expected_id} must set a non-empty aria-label.")
+    if not parser.has_title:
+        errors.append(f"{rel_label} must contain a non-empty <title>.")
+    if not parser.has_main:
+        errors.append(f"{rel_label} must contain a <main> landmark.")
 
-for tag, attr_name, ref in parser.local_refs:
-    clean = unquote(ref.split("#", 1)[0].split("?", 1)[0])
-    target = (root / clean).resolve()
-    try:
-        target.relative_to(root)
-    except ValueError:
-        errors.append(f"Local reference escapes website/: <{tag} {attr_name}=\"{ref}\">")
+    slide_count = len(parser.slides)
+    if slide_count < 1 or slide_count > 20:
+        errors.append(f"{rel_label}: expected 1..20 slides, found {slide_count}.")
+
+    for idx, slide in enumerate(parser.slides, start=1):
+        expected_num = str(idx)
+        expected_id = f"slide-{idx}"
+        if slide.get("data-slide") != expected_num:
+            errors.append(f"{rel_label}: Slide {idx} has data-slide={slide.get('data-slide')!r}, expected {expected_num!r}.")
+        if slide.get("id") != expected_id:
+            errors.append(f"{rel_label}: Slide {idx} has id={slide.get('id')!r}, expected {expected_id!r}.")
+        if slide.get("aria-roledescription") != "slide":
+            errors.append(f"{rel_label}: {expected_id} must set aria-roledescription=\"slide\".")
+        if not (slide.get("aria-label") or "").strip():
+            errors.append(f"{rel_label}: {expected_id} must set a non-empty aria-label.")
+        classes = (slide.get("class") or "").split()
+        is_active = "is-active" in classes
+        if idx == expected_active_slide and not is_active:
+            errors.append(f"{rel_label}: expected {expected_id} to have class is-active.")
+        if idx != expected_active_slide and is_active:
+            errors.append(f"{rel_label}: {expected_id} should not have class is-active.")
+
+    for tag, attr_name, ref in parser.local_refs:
+        clean = unquote(ref.split("#", 1)[0].split("?", 1)[0])
+        rel = clean.lstrip("/") if clean.startswith("/") else clean
+        target = (root / rel).resolve() if rel else root
+        try:
+            target.relative_to(root)
+        except ValueError:
+            errors.append(f"{rel_label}: local reference escapes website/dist/: <{tag} {attr_name}=\"{ref}\">")
+            continue
+        if tag == "a":
+            exists = target.is_file() or (target.is_dir() and (target / "index.html").is_file())
+        else:
+            exists = target.is_file()
+        if not exists:
+            errors.append(f"{rel_label}: missing built target: <{tag} {attr_name}=\"{ref}\">")
+
+    for ext in parser.external_runtime_refs:
+        errors.append(f"{rel_label}: external runtime dependency is forbidden: {ext}")
+
+    return slide_count
+
+slide_count = validate_page(index_path, expected_active_slide=1)
+
+for slide_num in range(1, slide_count + 1):
+    route_page = root / str(slide_num) / "index.html"
+    if not route_page.is_file():
+        errors.append(f"Missing static slide route: dist/{slide_num}/index.html")
         continue
-    if not target.is_file():
-        errors.append(f"Missing local asset: <{tag} {attr_name}=\"{ref}\">")
+    validate_page(route_page, expected_active_slide=slide_num)
 
-for ext in parser.external_runtime_refs:
-    errors.append(f"External runtime dependency is forbidden: {ext}")
-
-# Scan CSS & JS for external URLs or CDN imports
-for css_file in sorted((root / "styles").glob("*.css")):
+# Scan built CSS & JS under dist/ for external URLs or CDN imports
+for css_file in sorted(root.rglob("*.css")):
     content = css_file.read_text(encoding="utf-8")
     if re.search(r"(?:@import|url\s*\()\s*['\"]?(?:https?:)?//", content, re.IGNORECASE):
         errors.append(f"External URL found in {css_file.relative_to(root)}")
 
-for js_file in sorted((root / "scripts").glob("*.js")):
+for js_file in sorted(root.rglob("*.js")):
     content = js_file.read_text(encoding="utf-8")
     if re.search(r"\b(?:import|export)\b[^;\n]*['\"](?:https?:)?//", content, re.IGNORECASE):
         errors.append(f"External JS import found in {js_file.relative_to(root)}")
@@ -132,12 +171,5 @@ if errors:
         print(f"Website lint error: {err}", file=sys.stderr)
     sys.exit(1)
 
-print(f"Website HTML/ARIA/asset/CDN checks passed ({slide_count} slides).")
+print(f"Website built-output HTML/ARIA/asset/CDN checks passed ({slide_count} slides).")
 PY
-
-if command -v node >/dev/null 2>&1; then
-    for js_file in "$WEBSITE_ROOT"/scripts/*.js; do
-        node --check "$js_file"
-    done
-    echo "Website JavaScript syntax checks passed."
-fi

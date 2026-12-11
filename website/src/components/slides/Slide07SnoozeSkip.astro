@@ -1,0 +1,55 @@
+---
+import Slide from '../Slide.astro';
+
+export interface Props {
+  index: number;
+  total: number;
+  initialSlide?: number;
+}
+
+const { index, total, initialSlide = 1 } = Astro.props;
+---
+
+<Slide
+  index={index}
+  total={total}
+  initialSlide={initialSlide}
+  window="2:18–2:41"
+  label="Snooze & Skip Without Losing Flow"
+  class="slide-reverse"
+  notes="When #1 isn't ready right now, press S to snooze with smart presets—it automatically gets a +15 pt wake bump when due, and you can un-snooze items anytime. Or press Right Arrow to skip for just this session without losing work."
+>
+  <div class="slide-copy">
+    <h2>Snooze &amp; Skip Without Losing Flow</h2>
+    <p class="lead">
+      Press <kbd>S</kbd> to defer until it matters with automatic wake boosts, or <kbd>→</kbd> to skip for this session
+      only.
+    </p>
+  </div>
+
+  <div class="visual-area" aria-hidden="true">
+    <div class="mac-popover single-popover">
+      <div class="popover-header">
+        <span>Snooze or Skip</span>
+        <kbd>S</kbd>
+      </div>
+      <div class="menu-row">
+        <span>Later today</span>
+        <span class="menu-row-end mono">2h</span>
+      </div>
+      <div class="menu-row is-selected">
+        <span>Tomorrow morning</span>
+        <span class="menu-row-end mono">09:00</span>
+      </div>
+      <div class="menu-row">
+        <span>Next week</span>
+        <span class="menu-row-end mono">Mon</span>
+      </div>
+      <div class="menu-divider"></div>
+      <div class="menu-row">
+        <span>Skip for this session</span>
+        <kbd class="menu-row-end">→</kbd>
+      </div>
+    </div>
+  </div>
+</Slide>

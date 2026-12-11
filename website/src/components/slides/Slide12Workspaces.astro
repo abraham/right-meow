@@ -1,0 +1,64 @@
+---
+import Slide from '../Slide.astro';
+
+export interface Props {
+  index: number;
+  total: number;
+  initialSlide?: number;
+}
+
+const { index, total, initialSlide = 1 } = Astro.props;
+---
+
+<Slide
+  index={index}
+  total={total}
+  initialSlide={initialSlide}
+  window="4:13–4:36"
+  label="Instant Multi-Workspace Switching"
+  class="slide-reverse"
+  notes="Press Command-K to switch cleanly between Personal repos and each GitHub organization. Stale-while-revalidate reads from SQLite render in under 10 milliseconds while live GitHub requests validate in the background."
+>
+  <div class="slide-copy">
+    <h2>Instant Multi-Workspace Switching</h2>
+    <p class="lead">
+      Flip between Personal repos and individual GitHub organizations with <kbd>⌘K</kbd>—with instant local loads while
+      fresh data syncs quietly.
+    </p>
+    <div class="stat-pill-row">
+      <span class="hero-metric">&lt; 10 ms</span>
+      <span class="hero-metric-label">instant workspace switch</span>
+    </div>
+  </div>
+
+  <div class="visual-area" aria-hidden="true">
+    <div class="mac-popover single-popover">
+      <div class="popover-header">
+        <span>Workspaces</span>
+        <kbd>⌘K</kbd>
+      </div>
+      <div class="menu-row is-selected">
+        <span class="menu-avatar is-accent">A</span>
+        <div>
+          Personal
+          <small>abraham · 4 tasks</small>
+        </div>
+        <span class="menu-row-end">✓</span>
+      </div>
+      <div class="menu-row">
+        <span class="menu-avatar">G</span>
+        <div>
+          github
+          <small>Org · 11 tasks</small>
+        </div>
+      </div>
+      <div class="menu-row">
+        <span class="menu-avatar">O</span>
+        <div>
+          octo-tools
+          <small>Org · 2 tasks</small>
+        </div>
+      </div>
+    </div>
+  </div>
+</Slide>

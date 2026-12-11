@@ -1,0 +1,34 @@
+---
+export interface Props {
+  index: number;
+  total: number;
+  initialSlide?: number;
+  window: string;
+  label: string;
+  class?: string;
+  notes: string;
+}
+
+const { index, total, initialSlide = 1, window: timeWindow, label, class: extraClass, notes } = Astro.props;
+const isActive = index === initialSlide;
+const isBefore = index < initialSlide;
+const classes = ['slide', extraClass, isActive ? 'is-active' : undefined, isBefore ? 'is-before' : undefined]
+  .filter(Boolean)
+  .join(' ');
+---
+
+<section
+  id={`slide-${index}`}
+  class={classes}
+  data-slide={String(index)}
+  data-window={timeWindow}
+  aria-roledescription="slide"
+  aria-label={`Slide ${index} of ${total}: ${label}`}
+  aria-hidden={isActive ? undefined : 'true'}
+  inert={isActive ? undefined : true}
+>
+  <slot />
+  <aside class="speaker-notes" hidden>
+    {notes}
+  </aside>
+</section>

@@ -1,0 +1,49 @@
+---
+import DeckLayout from '../layouts/DeckLayout.astro';
+import Slide01Hero from './slides/Slide01Hero.astro';
+import Slide02Problem from './slides/Slide02Problem.astro';
+import Slide03FocusStage from './slides/Slide03FocusStage.astro';
+import Slide04Prioritization from './slides/Slide04Prioritization.astro';
+import Slide05PriorityLadder from './slides/Slide05PriorityLadder.astro';
+import Slide06Actions from './slides/Slide06Actions.astro';
+import Slide07SnoozeSkip from './slides/Slide07SnoozeSkip.astro';
+import Slide08Delegation from './slides/Slide08Delegation.astro';
+import Slide09CopilotFollowThrough from './slides/Slide09CopilotFollowThrough.astro';
+import Slide10EventStreams from './slides/Slide10EventStreams.astro';
+import Slide11ActivityLog from './slides/Slide11ActivityLog.astro';
+import Slide12Workspaces from './slides/Slide12Workspaces.astro';
+import Slide13Install from './slides/Slide13Install.astro';
+
+export interface Props {
+  initialSlide?: number;
+}
+
+export const SLIDE_ENTRIES = [
+  { component: Slide01Hero, title: 'Focus on One GitHub Task. Right Meow.' },
+  { component: Slide02Problem, title: 'GitHub Scatters Your Day' },
+  { component: Slide03FocusStage, title: 'One Task on Stage' },
+  { component: Slide04Prioritization, title: 'Explainable Prioritization' },
+  { component: Slide05PriorityLadder, title: 'What Rises to #1' },
+  { component: Slide06Actions, title: 'Act Without Leaving the App' },
+  { component: Slide07SnoozeSkip, title: 'Snooze & Skip Without Losing Flow' },
+  { component: Slide08Delegation, title: 'Delegate to Copilot Cloud Agent' },
+  { component: Slide09CopilotFollowThrough, title: 'Pulled Back When Copilot Needs You' },
+  { component: Slide10EventStreams, title: 'Live PR Event Streams' },
+  { component: Slide11ActivityLog, title: 'Transparent Activity Log' },
+  { component: Slide12Workspaces, title: 'Instant Multi-Workspace Switching' },
+  { component: Slide13Install, title: 'Try It Right Meow' },
+] as const;
+
+const total = SLIDE_ENTRIES.length;
+const requested = Astro.props.initialSlide ?? 1;
+const initialSlide = Math.max(1, Math.min(total, requested));
+const activeEntry = SLIDE_ENTRIES[initialSlide - 1];
+const pageTitle =
+  initialSlide === 1 ? 'Right Meow — Focus on One GitHub Task. Right Meow.' : `${activeEntry.title} — Right Meow`;
+---
+
+<DeckLayout title={pageTitle} slideCount={total} initialSlide={initialSlide}>
+  {SLIDE_ENTRIES.map(({ component: SlideComponent }, idx) => (
+    <SlideComponent index={idx + 1} total={total} initialSlide={initialSlide} />
+  ))}
+</DeckLayout>

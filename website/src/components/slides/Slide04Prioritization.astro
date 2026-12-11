@@ -1,0 +1,60 @@
+---
+import Slide from '../Slide.astro';
+
+export interface Props {
+  index: number;
+  total: number;
+  initialSlide?: number;
+}
+
+const { index, total, initialSlide = 1 } = Astro.props;
+---
+
+<Slide
+  index={index}
+  total={total}
+  initialSlide={initialSlide}
+  window="1:09–1:32"
+  label="Explainable Prioritization"
+  class="slide-stacked"
+  notes="Every sync runs five concurrent GraphQL work searches alongside REST notifications and Copilot tasks, deduplicates overlapping alerts into one canonical item, and ranks failing CI, merge conflicts, waiting Copilot sessions, and stale reviews. Focus pinning and +12 pt hysteresis guarantee #1 never jumps while you're typing a reply."
+>
+  <div class="slide-copy slide-copy-centered">
+    <h2>Explainable Prioritization</h2>
+    <p class="lead">Seven GitHub feeds merge into one transparent queue—and #1 never jumps while you type.</p>
+  </div>
+
+  <div class="visual-area" aria-hidden="true">
+    <div class="pipeline-wrap pipeline-wide">
+      <div class="pipeline-row">
+        <div class="pipeline-card">
+          <span class="pipeline-step-num">01</span>
+          <h3>Fetch 7 Feeds</h3>
+          <p>5 GraphQL searches + notifications &amp; Copilot</p>
+        </div>
+        <div class="pipeline-arrow">→</div>
+        <div class="pipeline-card">
+          <span class="pipeline-step-num">02</span>
+          <h3>Dedupe</h3>
+          <p>One canonical task per issue or PR</p>
+        </div>
+        <div class="pipeline-arrow">→</div>
+        <div class="pipeline-card is-featured">
+          <span class="pipeline-step-num">03</span>
+          <h3>Score &amp; Pin</h3>
+          <p>Clear urgency weights + steady focus pin</p>
+        </div>
+      </div>
+
+      <div class="signal-bar">
+        <span class="signal-bar-title">Top Boosts</span>
+        <div class="signal-pills">
+          <span class="badge badge-blocker">● Failing CI</span>
+          <span class="badge badge-blocker">● Merge conflict</span>
+          <span class="badge badge-accent">✦ Copilot waiting</span>
+          <span class="badge badge-warning">● Stale review</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</Slide>

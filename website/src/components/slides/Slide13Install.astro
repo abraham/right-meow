@@ -1,0 +1,87 @@
+---
+import Slide from '../Slide.astro';
+
+export interface Props {
+  index: number;
+  total: number;
+  initialSlide?: number;
+}
+
+const { index, total, initialSlide = 1 } = Astro.props;
+const catAscii = ' /\\_/\\\n( o.o )\n > ^ <';
+const installCommands = [
+  'brew tap abraham/right-meow https://github.com/abraham/right-meow',
+  'brew install --cask abraham/right-meow/right-meow',
+];
+---
+
+<Slide
+  index={index}
+  total={total}
+  initialSlide={initialSlide}
+  window="4:36–5:00"
+  label="Try It Right Meow"
+  class="slide-final"
+  notes="Try it right meow in two lines with Homebrew Cask—it requires macOS 26+ on Apple Silicon, and the full source and specs are open on github.com/abraham/right-meow. Thank you!"
+>
+  <div class="slide-copy">
+    <h2>
+      Try It <span class="accent-text">Right Meow</span>
+    </h2>
+    <p class="lead">Two Homebrew lines—and your attention is back on one task.</p>
+    <div class="cta-meta">
+      <span class="badge badge-success">macOS 26+</span>
+      <span class="badge badge-neutral">Apple Silicon</span>
+      <span class="badge badge-neutral">MIT Licensed</span>
+    </div>
+    <div class="hero-actions">
+      <a
+        class="button button-primary"
+        href="https://github.com/abraham/right-meow"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        github.com/abraham/right-meow ↗
+      </a>
+    </div>
+  </div>
+
+  <div class="visual-area">
+    <div class="install-stack">
+      <div class="mac-window">
+        <div class="mac-toolbar">
+          <div class="toolbar-left">
+            <span class="traffic-lights">
+              <i></i>
+              <i></i>
+              <i></i>
+            </span>
+            <span class="mac-title">Homebrew Cask Install</span>
+          </div>
+          <span class="badge badge-neutral mono">zsh</span>
+        </div>
+        <div class="terminal-body">
+          <pre class="terminal-code"><code><span class="prompt">$ </span>{installCommands[0]}{'\n'}<span class="prompt">$ </span>{installCommands[1]}</code></pre>
+          <div class="terminal-actions">
+            <button id="copy-install" type="button" class="copy-button" data-copy={installCommands.join('\n')}>
+              Copy
+            </button>
+            <span id="copy-status" class="terminal-note" role="status" aria-live="polite">
+              macOS 26+ · Apple Silicon
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div class="final-footer-row">
+        <div class="final-cat-lockup" aria-hidden="true">
+          <pre class="cat-ascii final-cat-ascii">{catAscii}</pre>
+          <span class="final-cat-wordmark">right meow</span>
+        </div>
+        <button type="button" class="restart-button" data-action="first">
+          ↺ Replay from Slide 1
+        </button>
+      </div>
+    </div>
+  </div>
+</Slide>

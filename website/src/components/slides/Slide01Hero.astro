@@ -1,0 +1,45 @@
+---
+import Slide from '../Slide.astro';
+import { normalizeBase, slideHref } from '../../data/slides';
+
+export interface Props {
+  index: number;
+  total: number;
+  initialSlide?: number;
+}
+
+const { index, total, initialSlide = 1 } = Astro.props;
+const base = normalizeBase(import.meta.env.BASE_URL);
+const catAscii = ' /\\_/\\\n( o.o )\n > ^ <';
+---
+
+<Slide
+  index={index}
+  total={total}
+  initialSlide={initialSlide}
+  window="0:00–0:23"
+  label="Focus on One GitHub Task. Right Meow."
+  class="slide-stacked slide-hero"
+  notes="Meet Right Meow: a native Swift 6 and SwiftUI macOS app built to turn a noisy GitHub workday into one clear next action."
+>
+  <div class="slide-copy slide-copy-centered">
+    <div class="cat-mark hero-cat-badge" aria-hidden="true">
+      <pre class="cat-ascii">{catAscii}</pre>
+      <span class="cat-mark-label">Native macOS · Swift 6 + SwiftUI</span>
+    </div>
+    <h1>
+      Focus on One GitHub Task.
+      <br />
+      <span class="accent-text">Right Meow.</span>
+    </h1>
+    <p class="lead">A calm, keyboard-first macOS app that surfaces the single best GitHub task to act on next.</p>
+    <div class="hero-actions hero-actions-centered">
+      <a class="button button-primary" href={slideHref(total, base)} data-slide-link={String(total)}>
+        Install via Homebrew ↗
+      </a>
+      <span class="micro-hint">
+        <kbd>→</kbd> or <kbd>Space</kbd> to advance
+      </span>
+    </div>
+  </div>
+</Slide>

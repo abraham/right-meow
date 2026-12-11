@@ -1,0 +1,77 @@
+---
+import Slide from '../Slide.astro';
+
+export interface Props {
+  index: number;
+  total: number;
+  initialSlide?: number;
+}
+
+const { index, total, initialSlide = 1 } = Astro.props;
+---
+
+<Slide
+  index={index}
+  total={total}
+  initialSlide={initialSlide}
+  window="3:27–3:50"
+  label="Live PR Event Streams"
+  notes="Right Meow watches up to five open PRs in your active workspace over GitHub Event Streams SSE—catching reviews, check suites, conflicts, pushes, and merges in real time. 1-second burst debouncing, 45-second idle watchdogs, and automatic macOS sleep, lock, and offline pause/resume keep it calm and battery-friendly."
+>
+  <div class="slide-copy">
+    <h2>Live PR Event Streams</h2>
+    <p class="lead">
+      Watches your top 5 open PRs in real time for reviews, checks, conflicts, and merges—and pauses automatically on
+      sleep, lock, or offline.
+    </p>
+  </div>
+
+  <div class="visual-area" aria-hidden="true">
+    <div class="mac-popover stream-popover">
+      <div class="popover-header">
+        <span>Live Updates</span>
+        <span class="badge badge-success">
+          <span class="status-dot dot-success"></span> ● 5 / 5
+        </span>
+      </div>
+      <div class="stream-item">
+        <span class="stream-badge badge-success">●</span>
+        <div>
+          <strong>
+            Fix keyboard focus <span class="badge badge-accent">Focused</span>
+          </strong>
+          <small>right-meow#248 · review received</small>
+        </div>
+        <time>now</time>
+      </div>
+      <div class="stream-item">
+        <span class="stream-badge badge-success">●</span>
+        <div>
+          <strong>Fix macos-26 release workflow</strong>
+          <small>right-meow#231 · checks passed</small>
+        </div>
+        <time>12s</time>
+      </div>
+      <div class="stream-item">
+        <span class="stream-badge badge-warning">●</span>
+        <div>
+          <strong>Refactor reconnect backoff</strong>
+          <small>right-meow#241 · merge conflict</small>
+        </div>
+        <time>38s</time>
+      </div>
+      <div class="stream-item">
+        <span class="stream-badge badge-success">●</span>
+        <div>
+          <strong>Workspace switcher shortcuts</strong>
+          <small>right-meow#267 · commits pushed</small>
+        </div>
+        <time>1m</time>
+      </div>
+      <div class="popover-footnote" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line)">
+        <span>Click any PR to open</span>
+        <span>Auto-pause on sleep / offline</span>
+      </div>
+    </div>
+  </div>
+</Slide>

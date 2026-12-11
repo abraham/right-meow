@@ -39,19 +39,24 @@ website/
 │   ├── layouts/
 │   │   └── DeckLayout.astro        # Document shell (`<!doctype html>`, meta/OG tags, styles, chrome, client scripts)
 │   ├── components/
+│   │   ├── DeckPage.astro          # Shared full-deck page shell accepting `initialSlide` (pre-renders active slide & title per route)
 │   │   ├── Slide.astro             # Reusable slide `<section>` wrapper (`id`, `data-slide`, ARIA attrs, `inert`, speaker notes slot)
 │   │   ├── Topbar.astro            # Brand lockup (theme-switching ASCII cat logo), deck tag, slide counter
 │   │   ├── PresentationHud.astro   # Bottom controls, pacing timer panel, speaker notes drawer, overview modal
 │   │   └── slides/                 # Focused per-slide `.astro` components (`Slide01Hero.astro` … `Slide13Install.astro`)
+│   ├── data/
+│   │   └── slides.ts               # Base-aware URL helpers (`normalizeBase`, `slideHref`, `assetHref`)
 │   ├── styles/
 │   │   ├── tokens.css              # Light/dark macOS color tokens, typography scale, spacing & motion vars
 │   │   ├── deck.css                # Viewport slide stage, transitions, progress bar, HUD, responsive & print rules
 │   │   └── visuals.css             # Pure HTML/CSS Right Meow window mockups (Focus Card, Streams, Activity Log, keycaps)
 │   ├── scripts/
-│   │   ├── deck.ts                 # Keyboard/touch/button navigation, hash routing, overview grid, fullscreen, notes, theme toggle, copy-to-clipboard
+│   │   ├── events.ts               # Typed deck/timer CustomEvent contracts
+│   │   ├── deck.ts                 # Keyboard/touch/button navigation, path routing (`pushState`/`popstate`), overview grid, fullscreen, notes, theme toggle, copy-to-clipboard
 │   │   └── timer.ts                # 23 s/slide + 5:00 talk pacing timer & optional Ignite-style auto-advance
 │   └── pages/
-│       └── index.astro             # Composes `DeckLayout` + ordered slide components into the static deck page
+│       ├── index.astro             # Root route (`/`) pre-rendering Slide 1 via `DeckPage`
+│       └── [slide].astro           # Static `getStaticPaths()` routes (`/1` … `/13`) pre-rendering each slide via `DeckPage`
 └── scripts/
     └── lint.sh                     # Self-resolving CI & local validator (`format:check`, `astro check`, `astro build`, and built `dist/` checks)
 ```
@@ -149,7 +154,7 @@ Client interactivity is authored as strict TypeScript ES modules (`src/scripts/d
 | Touch swipe (`≥ 40 px` horizontal) | Next / previous slide on trackpad or mobile |
 | On-screen HUD buttons | Previous, Next, Overview, Timer, Notes, Theme, Fullscreen (auto-dim when mouse is idle in presentation mode) |
 
-- **Deep-linking:** Active slide syncs with the URL hash (`#slide-1` … `#slide-13`) via `history.replaceState` and responds to `hashchange`, so browser back/forward and shared links land on the exact slide.
+- **Path-based deep-linking:** Each slide is pre-rendered as a static Astro route (`/` for Slide 1; `/2` … `/13` for Slides 2–13, plus `/1` normalizing to `/`). Active slide navigation updates the URL path via `history.pushState` and responds to `popstate` so browser back/forward and shared links land directly on the right slide with HTTP 200 and zero URL fragments (`#slide-N`). Legacy `#slide-N` hashes normalize cleanly to `/N` on load via `history.replaceState`.
 - **Focus & input safety:** Keyboard shortcuts ignore events when focus is inside an interactive text input or when modifier keys (`⌘`, `Ctrl`, `Alt`) are held, except `Shift+A` and `Shift+R`.
 - **Copy-to-clipboard (Slide 13):** `[ Copy ]` button on the Homebrew install snippet uses `navigator.clipboard.writeText` with a `1.2 s` `[ ✓ Copied ]` feedback morph matching Right Meow's Screen 2 behavior.
 
@@ -253,7 +258,7 @@ Self-resolving script (`WEBSITE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." &
 2. **Local dev & static preview:** `npm --prefix website start` (`astro dev`) starts the dev server cleanly, and `npm --prefix website run preview` serves the built `website/dist/` output identically.
 3. **Interactive & timing verification:**
    - All 13 slides render cleanly at `1280×720` (projector), `1440×900` (laptop), and `390×844` (mobile) in both light and dark modes, with the adaptive ASCII cat header logo switching cleanly between light and dark themes.
-   - Keyboard navigation (`←`/`→`, `Space`, `1`–`0`, `Home`/`End`, `G`, `N`, `T`, `P`, `R`, `Shift+R`, `Shift+A`, `L`, `Esc`) and `#slide-N` URL deep-linking work without console errors.
+   - Keyboard navigation (`←`/`→`, `Space`, `1`–`0`, `Home`/`End`, `G`, `N`, `T`, `P`, `R`, `Shift+R`, `Shift+A`, `L`, `Esc`), path-based deep-linking (`/`, `/2` … `/13`), and browser Back/Forward (`popstate`) work without console errors.
    - Pacing timer accurately counts down `0:23` per slide (`5:00` total) and advances on `0:00` in Auto-Advance mode, stopping at Slide 13.
    - `prefers-reduced-motion: reduce` disables slide transitions; `@media print` paginates cleanly to 13 landscape pages.
 4. **CI isolation:** A `website/`-only PR skips `swift-lint` and `build-and-test`, runs `website-ci` + `lint`, and passes `ci-required`.

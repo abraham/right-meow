@@ -1,0 +1,117 @@
+---
+export interface Props {
+  slideCount: number;
+  initialSlide?: number;
+}
+
+const { slideCount, initialSlide = 1 } = Astro.props;
+---
+
+<div id="slide-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+<aside id="notes-panel" class="notes-panel" aria-label="Speaker notes" hidden>
+  <div class="notes-panel-header">
+    <span>
+      Speaker Notes <kbd>N</kbd>
+    </span>
+    <button type="button" class="icon-close" data-action="notes" aria-label="Close speaker notes">
+      ×
+    </button>
+  </div>
+  <p id="notes-content"></p>
+</aside>
+
+<section id="overview" class="overview" role="dialog" aria-modal="true" aria-label="Slide overview" inert hidden>
+  <div class="overview-heading">
+    <div>
+      <p class="eyebrow">
+        <span class="eyebrow-dot"></span> {slideCount} Slides · 5:00 Lightning Talk
+      </p>
+      <h2>Slide Overview</h2>
+    </div>
+    <button type="button" class="icon-close" data-action="overview" aria-label="Close overview">
+      ×
+    </button>
+  </div>
+  <div id="overview-grid" class="overview-grid"></div>
+  <p class="overview-hint">
+    Click any slide or press <kbd>Esc</kbd> to return
+  </p>
+</section>
+
+<div id="timer-panel" class="timer-panel" aria-label="Lightning-talk pacing timer" hidden>
+  <span id="timer-slide" class="timer-slide" title="Per-slide countdown (23 s)">
+    0:23
+  </span>
+  <span class="timer-sep">|</span>
+  <span id="timer-total" title="Total talk timer (5:00)">
+    0:00 / 5:00
+  </span>
+  <span class="timer-sep timer-slide-index">|</span>
+  <span id="timer-slide-index" class="timer-slide-index">
+    {initialSlide} / {slideCount}
+  </span>
+  <button id="timer-play" type="button" aria-label="Start timer" title="Start / Pause (P)">
+    ▶
+  </button>
+  <button id="timer-reset" type="button" aria-label="Reset slide timer" title="Reset slide (R) · Shift+R full reset">
+    ↺
+  </button>
+  <button id="timer-auto" type="button" aria-pressed="false" title="Ignite Auto-Advance (Shift+A)">
+    Auto <kbd>⇧A</kbd>
+  </button>
+</div>
+
+<div id="timer-progress" class="timer-progress" aria-hidden="true">
+  <span></span>
+</div>
+
+<nav class="deck-controls" aria-label="Presentation controls">
+  <div class="control-group">
+    <button type="button" data-action="previous" aria-label="Previous slide" title="Previous (←)">
+      ←
+    </button>
+    <button type="button" data-action="next" aria-label="Next slide" title="Next (→)">
+      →
+    </button>
+  </div>
+
+  <div class="control-group">
+    <button
+      type="button"
+      data-action="overview"
+      aria-label="Toggle overview grid"
+      aria-pressed="false"
+      title="Overview (G)"
+    >
+      ▦
+    </button>
+    <button type="button" data-action="timer" aria-label="Toggle pacing timer" aria-pressed="false" title="Timer (T)">
+      ◷
+    </button>
+    <button
+      type="button"
+      data-action="notes"
+      aria-label="Toggle speaker notes"
+      aria-pressed="false"
+      title="Speaker notes (N)"
+    >
+      ▤
+    </button>
+    <button type="button" data-action="theme" aria-label="Cycle color theme" title="Theme (L)">
+      ◐{' '}
+      <span id="theme-chip" class="theme-chip">
+        system
+      </span>
+    </button>
+    <button
+      type="button"
+      data-action="fullscreen"
+      aria-label="Toggle fullscreen"
+      aria-pressed="false"
+      title="Fullscreen (F)"
+    >
+      ⛶
+    </button>
+  </div>
+</nav>

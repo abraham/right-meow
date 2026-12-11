@@ -1,0 +1,65 @@
+---
+import Slide from '../Slide.astro';
+
+export interface Props {
+  index: number;
+  total: number;
+  initialSlide?: number;
+}
+
+const { index, total, initialSlide = 1 } = Astro.props;
+---
+
+<Slide
+  index={index}
+  total={total}
+  initialSlide={initialSlide}
+  window="3:50–4:13"
+  label="Transparent Activity Log"
+  notes="Press Command-L to slide open the translucent Activity Log sidebar. Every GraphQL query, REST request, and SSE lifecycle event is traced in plain sight with credentials automatically scrubbed."
+>
+  <div class="slide-copy">
+    <h2>Transparent Activity Log</h2>
+    <p class="lead">
+      Press <kbd>⌘L</kbd> anytime to inspect every GraphQL, REST, and SSE call—with tokens and secrets redacted
+      automatically.
+    </p>
+  </div>
+
+  <div class="visual-area" aria-hidden="true">
+    <div class="mac-popover log-drawer-card">
+      <div class="popover-header">
+        <span>Activity Log</span>
+        <kbd>⌘L</kbd>
+      </div>
+      <div class="log-row">
+        <div class="log-row-top">
+          <span>HTTP 200</span>
+          <span>11:04:21</span>
+        </div>
+        <strong>GraphQL pullRequests</strong>
+        <small>28 items · 142 ms · workspace: github</small>
+      </div>
+      <div class="log-row">
+        <div class="log-row-top">
+          <span style="color: var(--warning)">HTTP 403</span>
+          <span>11:04:22</span>
+        </div>
+        <strong>REST notifications</strong>
+        <small>Rate limit cooldown · Bearer [REDACTED]</small>
+      </div>
+      <div class="log-row">
+        <div class="log-row-top">
+          <span style="color: var(--success)">SSE</span>
+          <span>11:04:24</span>
+        </div>
+        <strong>Event Streams connected</strong>
+        <small>5 open PR channels active</small>
+      </div>
+      <div class="popover-footnote" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line)">
+        <span>Bounded in-memory ring</span>
+        <span class="badge badge-success">Secrets redacted</span>
+      </div>
+    </div>
+  </div>
+</Slide>

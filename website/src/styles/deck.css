@@ -143,11 +143,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-stage);
   background:
-    radial-gradient(
-      ellipse at 82% 32%,
-      color-mix(in srgb, var(--accent) 6%, transparent),
-      transparent 44%
-    ),
+    radial-gradient(ellipse at 82% 32%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 44%),
     var(--surface);
   box-shadow: var(--shadow-stage);
   opacity: 0;
@@ -171,11 +167,7 @@
 
 .slide-hero {
   background:
-    radial-gradient(
-      ellipse at 78% 44%,
-      color-mix(in srgb, var(--accent) 10%, transparent),
-      transparent 46%
-    ),
+    radial-gradient(ellipse at 78% 44%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 46%),
     var(--surface);
 }
 

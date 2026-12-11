@@ -35,28 +35,15 @@ package protocol TaskAIRefining: Sendable {
 
 /// Pure closed-world validator & applier for AI refinements in `Domain`.
 package enum TaskAIRefinementGuardrails {
-    package static func maxCandidates(for tier: AICapabilityTier) -> Int {
-        switch tier {
-        case .onDeviceSimple: 8
-        case .remoteComplex: 20
-        }
-    }
-
-    package static func maxDelta(for tier: AICapabilityTier) -> Double {
-        switch tier {
-        case .onDeviceSimple: 15.0
-        case .remoteComplex: 25.0
-        }
-    }
-
     /// Validates closed-world ID allowlist, rejects non-finite scores, clamps deltas to tier bounds,
     /// and truncates rationale length.
     package static func validate(
         refinements: [AIRefinement],
         allowedIDs: Set<TaskCanonicalID>,
-        tier: AICapabilityTier
+        tier: AICapabilityTier,
+        tuning: RankingTuning = .default
     ) -> Result<[AIRefinement], AIValidationFailure> {
-        let cap = maxDelta(for: tier)
+        let cap = tuning.aiLimits(for: tier).maxDelta
         var seen = Set<String>()
         var sanitized: [AIRefinement] = []
 
@@ -91,7 +78,8 @@ package enum TaskAIRefinementGuardrails {
     package static func apply(
         refinements: [AIRefinement],
         tier: AICapabilityTier,
-        to tasks: [RankedTask]
+        to tasks: [RankedTask],
+        tuning: RankingTuning = .default
     ) -> [RankedTask] {
         assertNotMainThread()
         guard !refinements.isEmpty else { return tasks }
@@ -99,7 +87,7 @@ package enum TaskAIRefinementGuardrails {
 
         let updated = tasks.map { task -> RankedTask in
             guard let ref = byID[task.id.rawValue] else { return task }
-            let cap = maxDelta(for: tier)
+            let cap = tuning.aiLimits(for: tier).maxDelta
             let clamped = min(max(ref.scoreDelta, -cap), cap)
             var components = task.components
             components.append(

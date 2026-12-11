@@ -21,7 +21,7 @@
 | :--- | :--- |
 | **Used today** column | The request and field path Right Meow sends now. GraphQL paths are relative to the selected node; REST paths are JSON keys. |
 | **REST** / **GraphQL** column | The same data on the other API. *GraphQL only* / *REST only* means no equivalent exists. |
-| Signal IDs (`pr.authored.ci_failing`) | Ranking signals from [prioritization-engine.md](./prioritization-engine.md); weights in §11. |
+| Signal IDs (`pr.authored.ci_failing`) | Ranking signals from [prioritization-engine.md](./prioritization-engine.md); weights in §6. |
 | `UI:` | Display-only use (Focus Card, sheets, pickers). |
 
 All REST paths are relative to `https://api.github.com`. `{o}/{r}` is `{owner}/{repo}`; `{n}` is the issue or PR number.

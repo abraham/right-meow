@@ -34,6 +34,7 @@ package enum SnapshotFixtures {
             RankingReason(badgeText: "2 checks failing", severity: .critical, signalID: .prAuthoredCIFailing),
             RankingReason(badgeText: "Changes requested", severity: .high, signalID: .prAuthoredChangesRequested),
         ],
+        urgency: .criticalPR,
         contextBullets: [
             ContextBulletSnapshot(
                 id: "branch", symbolName: "arrow.triangle.branch",
@@ -69,6 +70,7 @@ package enum SnapshotFixtures {
             RankingReason(
                 badgeText: "Copilot waiting for you", severity: .critical, signalID: .copilotWaitingForUser)
         ],
+        urgency: .copilotWaiting,
         contextBullets: [
             ContextBulletSnapshot(
                 id: "copilot", symbolName: "sparkles", plainText: "Copilot state: waiting_for_user (updated 6m ago)",
@@ -93,6 +95,7 @@ package enum SnapshotFixtures {
             RankingReason(badgeText: "Direct mention", severity: .high, signalID: .mentionDirect),
             RankingReason(badgeText: "Assigned to you", severity: .normal, signalID: .issueAssigned),
         ],
+        urgency: .high,
         sourceLabels: ["Assigned Issue", "Direct Mention"],
         hasUnreadNotification: true,
         author: TaskPersonSnapshot(login: "sara"),

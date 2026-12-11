@@ -403,4 +403,49 @@ struct RankingPolicyAndAITests {
         )
         #expect(hardPinned.first?.id == highA.id)
     }
+
+    @Test(
+        "Urgency counts every matched signal, so a critical signal without a visible badge still marks the task critical"
+    )
+    func urgencyIncludesSignalsBeyondVisibleReasons() async {
+        // Review (75), mention, and unread activity outrank failing CI scaled to 0.1×, pushing it to the 4th badge.
+        let pr = makeTask(
+            owner: "abraham",
+            number: 1,
+            kind: .pullRequest,
+            sources: [.authoredPR, .reviewRequestedDirectly, .directMention, .unreadNotification(reason: .comment)],
+            checks: .known(.failing(count: 1))
+        )
+        let policy = RankingPolicy(signalMultipliers: [.prAuthoredCIFailing: 0.1])
+        let ctx = RankingContext(currentUserLogin: "abraham", scope: .personal(ownerLogin: "abraham"), now: now)
+
+        let ranked = await Task.detached {
+            self.prioritizer.rank(items: [pr], context: ctx, policy: policy)
+        }.value
+
+        #expect(ranked.first?.components.contains { $0.signalID == .prAuthoredCIFailing } == true)
+        #expect(ranked.first?.reasons.contains { $0.signalID == .prAuthoredCIFailing } == false)
+        #expect(ranked.first?.urgency == .criticalPR)
+    }
+
+    @Test("An injected RankingTuning drives both score composition and rule evaluation")
+    func injectedTuningReachesScoringAndRules() async {
+        // Direct review (75) + direct mention (65 × 0.35 = 22.75) across two independent channels.
+        let pr = makeTask(
+            owner: "abraham", number: 1, kind: .pullRequest, sources: [.reviewRequestedDirectly, .directMention])
+        let ctx = RankingContext(currentUserLogin: "abraham", scope: .personal(ownerLogin: "abraham"), now: now)
+        var tuning = RankingTuning.default
+        tuning.secondaryCap = 10
+        tuning.multiSourcePointsPerExtraChannel = 9
+        let prioritizer = RuleBasedPrioritizer(tuning: tuning)
+
+        let ranked = await Task.detached {
+            prioritizer.rank(items: [pr], context: ctx, policy: .balanced)
+        }.value
+
+        let components = ranked.first?.components ?? []
+        let capDelta = components.first { $0.signalID == .secondaryCapAdjustment }?.delta ?? 0
+        #expect(abs(capDelta - (10 - 22.75)) < 0.001)
+        #expect(components.first { $0.signalID == .modMultiSource }?.delta == 9)
+    }
 }

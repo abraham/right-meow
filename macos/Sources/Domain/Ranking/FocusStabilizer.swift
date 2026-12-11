@@ -13,33 +13,34 @@ package enum FocusUrgencyTier: Int, Comparable, Equatable, Sendable {
         lhs.rawValue < rhs.rawValue
     }
 
-    package static func tier(for task: RankedTask) -> Self {
-        if task.primarySignalID == .copilotWaitingForUser
-            || task.components.contains(where: { $0.signalID == .copilotWaitingForUser })
-        {
-            return .copilotWaiting
+    /// Copilot waiting for the user outranks everything; otherwise the highest definition severity decides.
+    package init(signalIDs: some Sequence<RankingSignalID>) {
+        var tier = Self.standard
+        for signalID in signalIDs {
+            if signalID == .copilotWaitingForUser {
+                self = .copilotWaiting
+                return
+            }
+            switch signalID.definition?.severity {
+            case .critical: tier = max(tier, .criticalPR)
+            case .high: tier = max(tier, .high)
+            case .normal, .info, nil: break
+            }
         }
-        if task.reasons.contains(where: { $0.severity == .critical }) {
-            return .criticalPR
-        }
-        if task.reasons.contains(where: { $0.severity == .high }) {
-            return .high
-        }
-        return .standard
+        self = tier
     }
 }
 
 /// Pure Stage 7 anti-thrash focus stabilizer: enforces hard pinning during active user input
-/// and `+12 pt` passive-refresh hysteresis unless a contender enters a higher critical urgency tier.
+/// and `RankingTuning.passiveSwitchHysteresis` (+12 pts) passive-refresh hysteresis unless a contender enters a
+/// higher critical urgency tier.
 package enum FocusStabilizer {
-    package static let passiveSwitchHysteresisPoints: Double = 12.0
-
     package static func stabilize(
         ranked: [RankedTask],
         previousTopID: TaskCanonicalID?,
         isPinned: Bool,
         applyPassiveHysteresis: Bool,
-        hysteresisPoints: Double = passiveSwitchHysteresisPoints
+        tuning: RankingTuning = .default
     ) -> [RankedTask] {
         guard ranked.count > 1,
             let previousTopID,
@@ -54,15 +55,15 @@ package enum FocusStabilizer {
             return moveToFront(at: currentIndex, in: ranked)
         }
 
-        // 2. Passive background refresh hysteresis (+12 pt threshold unless contender enters a higher critical tier).
+        // 2. Passive background refresh hysteresis, unless the contender enters a higher critical tier.
         if applyPassiveHysteresis {
             let contender = ranked[0]
             let existing = ranked[currentIndex]
-            let contenderTier = FocusUrgencyTier.tier(for: contender)
-            let existingTier = FocusUrgencyTier.tier(for: existing)
+            let contenderTier = contender.urgency
+            let existingTier = existing.urgency
             let entersHigherCriticalTier = contenderTier >= .criticalPR && contenderTier > existingTier
             if !entersHigherCriticalTier
-                && (contender.finalScore - existing.finalScore) < hysteresisPoints
+                && (contender.finalScore - existing.finalScore) < tuning.passiveSwitchHysteresis
             {
                 return moveToFront(at: currentIndex, in: ranked)
             }

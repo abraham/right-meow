@@ -6,9 +6,11 @@ import Foundation
 /// and executes it through `AIPipelineExecuting` (`docs/ai.md`).
 package struct PipelineTaskAIRefiner: TaskAIRefining {
     private let pipeline: any AIPipelineExecuting
+    private let tuning: RankingTuning
 
-    package init(pipeline: any AIPipelineExecuting) {
+    package init(pipeline: any AIPipelineExecuting, tuning: RankingTuning = .default) {
         self.pipeline = pipeline
+        self.tuning = tuning
     }
 
     package func refine(
@@ -21,7 +23,7 @@ package struct PipelineTaskAIRefiner: TaskAIRefining {
             return .unavailable(.unavailable(reason: "No candidates to refine"))
         }
 
-        let maxK = TaskAIRefinementGuardrails.maxCandidates(for: tier)
+        let maxK = tuning.aiLimits(for: tier).maxCandidates
         let bounded = Array(topCandidates.prefix(maxK))
         let allowedIDs = Set(bounded.map(\.id))
 
@@ -48,7 +50,8 @@ package struct PipelineTaskAIRefiner: TaskAIRefining {
                 TaskAIRefinementGuardrails.validate(
                     refinements: refinements,
                     allowedIDs: allowedIDs,
-                    tier: tier
+                    tier: tier,
+                    tuning: tuning
                 )
             }
         )

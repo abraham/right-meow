@@ -64,7 +64,7 @@ extension WorkspaceCoordinator {
             activeSnoozes = try await userStateStore.activeSnoozes(scope: scope, now: timestamp)
             expiredSnoozes = try await userStateStore.recentlyExpiredSnoozes(
                 scope: scope,
-                within: RankingContext.defaultSnoozeWakeWindow,
+                within: RankingTuning.default.snoozeWakeWindow,
                 now: timestamp
             )
         } catch {

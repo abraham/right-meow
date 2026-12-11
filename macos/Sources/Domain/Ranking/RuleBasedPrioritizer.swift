@@ -229,8 +229,10 @@ package struct RuleBasedPrioritizer: TaskPrioritizing {
             if lhs.isDampener != rhs.isDampener {
                 return !lhs.isDampener
             }
-            if abs(lhs.impact - rhs.impact) > 0.001 {
-                return lhs.impact > rhs.impact
+            let lImpact = RankedTaskComparator.scoreKey(lhs.impact)
+            let rImpact = RankedTaskComparator.scoreKey(rhs.impact)
+            if lImpact != rImpact {
+                return lImpact > rImpact
             }
             return lhs.reason.signalID < rhs.reason.signalID
         }

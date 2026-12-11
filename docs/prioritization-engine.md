@@ -311,12 +311,13 @@ Time adjustment is bounded to `[-15, +18]` so recency breaks ties and rewards re
 
 ### 6.4 Deterministic Tie-Breaking
 
-When two items have scores within `0.001`:
+Scores are compared after rounding to the nearest `0.001`, so tasks whose `finalScore`s round to the same value tie. Rounding (rather than treating any two scores within `0.001` as equal) keeps ties transitive, so the order never depends on input order. Ties fall through, in order, to:
 1. Higher `primarySignalScore` (true blocker beats accumulated minor signals).
-2. Human-authored activity before bot-authored activity.
-3. More recent `lastHumanActivityAt ?? updatedAt`.
-4. Smaller PR diff size (if both are PR reviews with known diff stats).
-5. Stable lexicographical order on `canonicalID` (guarantees zero jitter across refreshes).
+2. Higher `deterministicScore` (when an AI refinement moved `finalScore`).
+3. Human-authored activity before bot-authored activity.
+4. More recent `lastHumanActivityAt ?? updatedAt`.
+5. Smaller PR diff size (when both tasks have known diff stats).
+6. Stable lexicographical order on `canonicalID` (guarantees zero jitter across refreshes).
 
 ---
 
